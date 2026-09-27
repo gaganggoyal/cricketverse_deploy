@@ -19,7 +19,6 @@ venv/
 
 # OS / editor
 .DS_Store
-.claude/
 
 # Logs
 *.log

@@ -5,12 +5,6 @@
 **Live at [quickcric.online](https://quickcric.online)** — playable in the
 browser right now.
 
-> Built AI-first, and openly so — AI pair-programming is how one person ships
-> a 3D game, a physics sim and a realtime backend solo. Every design call
-> (what gets simulated, how, and what it costs) was mine.
-> [More ↓](#how-one-person-built-this) · Portfolio:
-> [gagan.indiaoffers.in](https://gagan.indiaoffers.in)
-
 [![CI](https://github.com/gaganggoyal/cricketverse_deploy/actions/workflows/ci.yml/badge.svg)](https://github.com/gaganggoyal/cricketverse_deploy/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
@@ -364,25 +358,20 @@ npx cap open android     # opens Android Studio → Build → APK
 
 ---
 
-## How one person built this
+## Design decisions
 
-No pretending otherwise: this was built with AI pair-programming, a workflow
-I trained myself in — it's the only way a solo builder ships a Babylon.js
-stadium, a Python simulation engine and a realtime multiplayer backend in
-one project. The judgment calls, though, don't come from any scaffold:
+I built this on my own: the Babylon.js stadium, the Python simulation engine
+and the realtime multiplayer backend. The choices that shape it:
 
-- **Stats drive everything** — the rule that Bumrah's yorker, Kohli's strike
-  rate and Rashid's googly must behave like their *real* career numbers is
-  the product thesis. A generic sim rolls dice; this one respects the
-  scorecard.
-- **Pressure index, stamina, pitch and weather** made the cut because
-  they're what actually decides real matches — a cricket watcher's call,
-  not a template's.
-- **The pricing tiers** are an operator's decision about what's free and
-  what's worth ₹299 — I've priced digital products for a decade.
+- **Stats drive everything.** Bumrah's yorker, Kohli's strike rate and
+  Rashid's googly have to behave like their real career numbers. A generic
+  sim rolls dice; this one follows the scorecard.
+- **Pressure index, stamina, pitch and weather** made the cut because they
+  are what actually decides real matches.
+- **The pricing tiers.** Deciding what's free and what's worth ₹299 is
+  something I've done for digital products for ten years.
 
-Built to learn by shipping something people actually play. The whole stack
-is here to read.
+The whole stack is here to read.
 
 ---
 
