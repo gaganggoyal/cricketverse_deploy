@@ -1,0 +1,94 @@
+"""Read-only smoke test for the local QuickCric standalone production build."""
+import json
+import time
+from html.parser import HTMLParser
+from pathlib import Path
+from urllib.error import URLError
+from urllib.parse import quote, urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
+ORIGIN = "http://127.0.0.1:3617"
+PAGES = [
+    "/", "/setup", "/setup/teams", "/setup/captain", "/setup/batting-order",
+    "/setup/bowling-overs", "/setup/bowling-order", "/setup/toss", "/setup/review",
+    "/match/showcase", "/match/showcase?view=players", "/matches", "/tournament",
+    "/multiplayer", "/studio", "/privacy", "/auth/login",
+]
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class Assets(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.paths = set()
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if name in ("href", "src") and value and value.startswith(("/_next/static/", "/icons/")):
+                self.paths.add(urlsplit(value).path)
+
+
+client = build_opener(ProxyHandler({}), NoRedirect())
+
+
+def get(path, media=False):
+    headers = {"Range": "bytes=0-31"} if media else {}
+    with client.open(Request(ORIGIN + path, headers=headers), timeout=10) as response:
+        assert response.status == (206 if media else 200), (path, response.status)
+        body = response.read()
+        assert body, path
+        if media:
+            assert response.headers.get("Content-Range", "").startswith("bytes 0-31/"), path
+            assert len(body) == 32 and response.headers.get_content_type().startswith("audio/"), path
+        return body, response.headers
+
+
+def check():
+    for attempt in range(40):
+        try:
+            get("/manifest.json")
+            break
+        except URLError:
+            if attempt == 39:
+                raise
+            time.sleep(0.25)
+    assets = Assets()
+    for path in PAGES:
+        html, headers = get(path)
+        assert headers.get_content_type() == "text/html" and b"</html>" in html, path
+        assert b'__next_error__' not in html, path
+        assets.feed(html.decode())
+    assert any(path.endswith(".js") for path in assets.paths)
+    # Include lazy chunks such as the WebGL engine even though this probe runs no JS.
+    static = FRONTEND / ".next/static"
+    for file in static.rglob("*"):
+        if file.is_file() and file.suffix in {".js", ".css", ".woff2"}:
+            assets.paths.add("/_next/static/" + quote(file.relative_to(static).as_posix()))
+    for icon in json.loads(get("/manifest.json")[0])["icons"]:
+        assert icon["src"].startswith("/icons/")
+        assets.paths.add(icon["src"])
+    for file in (FRONTEND / "public/arena").iterdir():
+        if file.is_file() and not file.name.startswith("."):
+            assets.paths.add("/arena/" + file.name)
+    assets.paths.update({"/sw.js", "/commentary/open-0.mp3", "/commentary/4-0.mp3"})
+    for path in sorted(assets.paths):
+        _, headers = get(path, media=path.endswith(".mp3"))
+        assert headers.get_content_type() != "text/html", path
+    assert json.loads(get("/api/auth/me")[0])["user"] is None
+    for path in ["/api/players?limit=11", "/api/stadiums"]:
+        data, headers = get(path)
+        rows = json.loads(data)
+        assert isinstance(rows, list) and rows and all(row.get("name") for row in rows), path
+        if path.startswith("/api/players"):
+            assert len(rows) == 11
+        print(path, len(rows), headers.get("X-QuickCric-Source", "database"))
+    print(f"Passed {len(PAGES)} pages, {len(assets.paths)} resources and 3 guest API checks")
+
+
+if __name__ == "__main__":
+    check()

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const { NullEngine }=require('@babylonjs/core/Engines/nullEngine')
 const { CricketEngine }=require('../src/components/match/MatchEngine3D')
 const { stands }=require('../src/components/match/stands')
-const { createGame, quickSetup, advance, current, showcase }=require('../src/game/engine')
+const { createGame, quickSetup, advance, current, showcase, startChase }=require('../src/game/engine')
 const { release, contact }=require('../src/game/flight')
 const { Vector3 }=require('@babylonjs/core/Maths/math.vector')
 
@@ -55,4 +55,49 @@ test('Babylon staging, cameras and animated joints remain finite through a deliv
   assert.ok(new Set(changes).size>500)
   assert.ok(changes.some(y=>y>.3)&&changes.some(y=>y<0))
   scene.dispose()
+})
+
+test('replaying two mixed-team innings reuses Babylon resources after warming each cast',t=>{
+  global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
+  let disconnected=false
+  global.ResizeObserver=class {observe(){} disconnect(){disconnected=true}}
+  const engine=new NullEngine({renderWidth:960,renderHeight:540,textureSize:2048})
+  engine.createCanvas=(width,height)=>({width,height,getContext:()=>({
+    clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}
+  })})
+  const tv=new CricketEngine({},'#004BA0','#FFCB05',true,engine,false,'Compact')
+  t.after(()=>{if(!tv.scene.isDisposed)tv.dispose()})
+  const setup=quickSetup('MI','CSK','T20')
+  const women=new Set()
+  for(const [side,players] of [['A',setup.team_a],['B',setup.team_b]]){
+    players.forEach((p,i)=>{
+      const name='Player '+side+i
+      players[i]={...p,name}
+      if(i%2===0)women.add(name)
+    })
+  }
+  const interval=advance(createGame(setup,'scene-reuse',9821),'innings')
+  const match=advance(startChase(interval),'innings')
+  const resources=()=>['meshes','materials','textures','transformNodes','geometries']
+    .map(key=>[key,tv.scene[key].length])
+  const checkpoint=[]
+  for(let pass=0;pass<2;pass++){
+    let index=0
+    for(const frame of match.innings){
+      for(const e of frame.events){
+        tv.lineup({striker:e.batter,partner:e.non_striker,bowler:e.bowler,
+          keeper:frame.side==='A'?'Keeper One':'Keeper Two',women})
+        tv.setPitch(setup.pitch,(frame.target?match.innings[0].balls:0)+6*e.over+e.ball-1)
+        tv.draw(e,index%2?release:contact,'player',e.over<6)
+        assert.ok(tv.ball.position.asArray().every(Number.isFinite))
+        index++
+      }
+    }
+    assert.ok(index>120)
+    checkpoint.push(resources())
+  }
+  assert.deepEqual(checkpoint[1],checkpoint[0])
+  tv.dispose()
+  assert.ok(disconnected&&tv.scene.isDisposed)
+  assert.equal(engine.scenes.length,0)
 })

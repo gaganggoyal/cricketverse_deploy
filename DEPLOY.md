@@ -8,7 +8,7 @@ The full 3D TV broadcast match works standalone — no server, no keys.
 
 ## Local development (Docker)
 ```bash
-cp .env.example .env        # fill in DB_* + Anthropic keys
+cp -n .env.example .env     # keep existing configuration
 bash start.sh               # or: docker compose up -d --build
 # Frontend    → http://localhost:3000
 # 3D match    → http://localhost:3000/watch
@@ -51,9 +51,15 @@ Events: `checkout.session.completed`, `customer.subscription.deleted`, `invoice.
 cd sim-engine && CRICAPI_KEY=xxx python cricapi_sync.py
 ```
 
-## Minimum env vars to boot
+## Configuration for the current release
 | Var | Needed for |
 |---|---|
-| NEXT_PUBLIC_SUPABASE_URL / ANON_KEY | auth, DB, everything |
+| DB_USER / DB_PASSWORD / DB_NAME | Server-side MySQL accounts, history and shared data |
+| DB_SOCKET or DB_HOST / DB_PORT | MySQL connection through a mounted socket or TCP |
+| NEXT_PUBLIC_APP_URL / NEXT_PUBLIC_SIM_URL / NEXT_PUBLIC_MP_URL | Frontend build. Use the public HTTPS and WSS values from [the VPS guide](DEPLOY-VPS.md) |
+| CORS_ORIGINS | Allowed public origins for the backend services |
 | ANTHROPIC_API_KEY | AI coach + commentary |
-| Everything else | optional (Stripe, CricAPI, ElevenLabs) |
+| Provider keys | Optional billing, cricket data and voice integrations |
+
+Quick matches and bundled squads work without MySQL. Check account and sync
+features separately against a configured database before rolling out a build.
