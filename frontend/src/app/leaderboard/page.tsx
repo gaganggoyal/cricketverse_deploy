@@ -13,13 +13,16 @@ interface LeaderEntry {
 
 export default function LeaderboardPage() {
   const router   = useRouter()
-  const [tab, setTab]           = useState<'batters'|'bowlers'|'allrounders'>('batters')
+  const [tab, setTab]           = useState<'batters'|'bowlers'>('batters')
   const [data, setData]         = useState<LeaderEntry[]>([])
+  const [failed,setFailed] = useState(false)
   const [loading, setLoading]   = useState(true)
 
   useEffect(() => { loadLeaderboard() }, [tab])
 
   const loadLeaderboard = async () => {
+    setFailed(false)
+    setData([])
     setLoading(true)
     try {
       // The aggregation used to happen here in the browser, over 500 raw
@@ -45,8 +48,7 @@ export default function LeaderboardPage() {
         })))
       }
     } catch (e) {
-      // Fallback with static sample data
-      setData(SAMPLE_LEADERBOARD[tab])
+      setFailed(true)
     } finally {
       setLoading(false)
     }
@@ -66,7 +68,7 @@ export default function LeaderboardPage() {
 
       {/* Tabs */}
       <div className="flex gap-2 mb-5">
-        {(['batters', 'bowlers', 'allrounders'] as const).map(t => (
+        {(['batters', 'bowlers'] as const).map(t => (
           <button
             key={t}
             onClick={() => setTab(t)}
@@ -92,7 +94,10 @@ export default function LeaderboardPage() {
 
       {loading && <div className="text-center py-12 text-[var(--muted)] text-sm">Loading...</div>}
 
-      {!loading && data.length === 0 && (
+      {failed && <div role="status" className="text-center py-8">Rankings are temporarily unavailable.
+        <button className="block mx-auto p-3 text-[var(--gold)]" onClick={loadLeaderboard}>Retry</button>
+      </div>}
+      {!failed && !loading && data.length === 0 && (
         <div className="text-center py-12 text-[var(--muted)] text-sm">
           Play some matches to see the leaderboard!
         </div>
@@ -121,37 +126,4 @@ export default function LeaderboardPage() {
       </div>
     </div>
   )
-}
-
-const SAMPLE_LEADERBOARD = {
-  batters: [
-    { player_name:'Virat Kohli',      flag:'🇮🇳', country:'India',       value:2847, sub:'1842 balls · SR 154' },
-    { player_name:'Rohit Sharma',     flag:'🇮🇳', country:'India',       value:2614, sub:'1698 balls · SR 154' },
-    { player_name:'Babar Azam',       flag:'🇵🇰', country:'Pakistan',    value:2441, sub:'1820 balls · SR 134' },
-    { player_name:'Jos Buttler',      flag:'🏴󠁧󠁢󠁥󠁮󠁧󠁿', country:'England',     value:2198, sub:'1452 balls · SR 151' },
-    { player_name:'Heinrich Klaasen', flag:'🇿🇦', country:'S. Africa',   value:1987, sub:'1214 balls · SR 164' },
-    { player_name:'Suryakumar Yadav', flag:'🇮🇳', country:'India',       value:1874, sub:'1120 balls · SR 167' },
-    { player_name:'Glenn Maxwell',    flag:'🇦🇺', country:'Australia',   value:1654, sub:'1018 balls · SR 162' },
-    { player_name:'Nicholas Pooran',  flag:'🏳️', country:'West Indies', value:1542, sub:'958 balls · SR 161' },
-  ],
-  bowlers: [
-    { player_name:'Jasprit Bumrah',   flag:'🇮🇳', country:'India',       value:142, sub:'48.2 overs · SR 11.8' },
-    { player_name:'Rashid Khan',      flag:'🇦🇫', country:'Afghanistan', value:138, sub:'52.4 overs · SR 12.1' },
-    { player_name:'Shaheen Afridi',   flag:'🇵🇰', country:'Pakistan',    value:124, sub:'44.5 overs · SR 13.2' },
-    { player_name:'Mitchell Starc',   flag:'🇦🇺', country:'Australia',   value:118, sub:'41.2 overs · SR 13.6' },
-    { player_name:'Kagiso Rabada',    flag:'🇿🇦', country:'S. Africa',   value:112, sub:'40.0 overs · SR 13.9' },
-    { player_name:'Adil Rashid',      flag:'🏴󠁧󠁢󠁥󠁮󠁧󠁿', country:'England',     value:98,  sub:'38.1 overs · SR 15.1' },
-    { player_name:'Adam Zampa',       flag:'🇦🇺', country:'Australia',   value:94,  sub:'36.2 overs · SR 15.8' },
-    { player_name:'Tabraiz Shamsi',   flag:'🇿🇦', country:'S. Africa',   value:88,  sub:'34.0 overs · SR 16.2' },
-  ],
-  allrounders: [
-    { player_name:'Shakib Al Hasan',  flag:'🇧🇩', country:'Bangladesh',  value:1840, sub:'892 runs + 84 wkts' },
-    { player_name:'Hardik Pandya',    flag:'🇮🇳', country:'India',       value:1620, sub:'780 runs + 76 wkts' },
-    { player_name:'Ben Stokes',       flag:'🏴󠁧󠁢󠁥󠁮󠁧󠁿', country:'England',     value:1480, sub:'720 runs + 68 wkts' },
-    { player_name:'Glenn Maxwell',    flag:'🇦🇺', country:'Australia',   value:1420, sub:'860 runs + 48 wkts' },
-    { player_name:'Ravindra Jadeja',  flag:'🇮🇳', country:'India',       value:1380, sub:'640 runs + 88 wkts' },
-    { player_name:'Shadab Khan',      flag:'🇵🇰', country:'Pakistan',    value:1240, sub:'580 runs + 72 wkts' },
-    { player_name:'Jason Holder',     flag:'🏳️', country:'West Indies', value:1180, sub:'520 runs + 64 wkts' },
-    { player_name:'Mohammad Nabi',    flag:'🇦🇫', country:'Afghanistan', value:1120, sub:'498 runs + 60 wkts' },
-  ],
 }

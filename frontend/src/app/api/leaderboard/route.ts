@@ -13,9 +13,14 @@ export const GET = handler(async (req: NextRequest) => {
   const type  = req.nextUrl.searchParams.get('type') === 'bowlers' ? 'bowlers' : 'batters'
   const limit = clampLimit(req.nextUrl.searchParams.get('limit'), 20, 100)
 
-  const rows = type === 'bowlers'
+  try {
+    const rows = type === 'bowlers'
     ? await query(`SELECT * FROM leaderboard_bowlers LIMIT ?`, [limit])
     : await query(`SELECT * FROM leaderboard_batters LIMIT ?`, [limit])
 
-  return ok(rows)
+    return ok(rows)
+  } catch {
+    console.warn('[leaderboard] Database unavailable')
+    return ok({error:'Rankings temporarily unavailable'}, { status:503 })
+  }
 })

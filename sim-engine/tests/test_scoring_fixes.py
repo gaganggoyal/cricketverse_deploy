@@ -59,7 +59,7 @@ def test_ball_count_matches_events():
     for overs in (5, 10, 20):
         sim = CricketSimulator(_team(), _team(), total_overs=overs)
         inn = sim.simulate_innings("A")
-        assert inn["balls"] == len(inn["ball_events"])
+        assert inn["balls"] == sum(e.outcome.value not in ('WD', 'NB') for e in inn["ball_events"])
         # overs string must decode back to the same ball count
         whole, part = inn["overs"].split(".")
         assert int(whole) * 6 + int(part) == inn["balls"]

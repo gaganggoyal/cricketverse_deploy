@@ -1,0 +1,160 @@
+'use client'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { CricketEngine } from '@/components/match/MatchEngine3D'
+import { fieldingPlan } from '@/components/match/fielding'
+import { FRANCHISES } from '@/data/teams'
+import { current, legal, nameOf, nextBowler, opposite, overs, phaseOf, result, type Delivery, type Frame, type Game } from '@/game/engine'
+import { contact, deliveryTrace, field, finish, keeperStation, lerp, release, trajectory, unit } from '@/game/flight'
+import type { MatchSetup } from '@/types'
+import type { FrameMeter, Quality } from './Picture'
+
+export type Clip = { e:Delivery; frame:Frame; next?:Game; duration:number; alternate?:boolean }
+export type Camera = 'TV' | 'Player' | 'Side' | 'Field' | 'Stumps' | 'Aerial'
+export const franchise = (name:string) => FRANCHISES.find(t=>t.name===name||t.name+' ('+t.league+')'===name)
+export const short = (name:string) => franchise(name)?.short_name ?? name.slice(0,5).toUpperCase()
+const colour = (name:string,backup:string) => name==='Harbour Blues'?'#004BA0':name==='Sun Kings'?'#FFCB05':franchise(name)?.color ?? backup
+const moment = (e:Delivery) => e.call==='hat'?'Hat-trick':e.call==='hundred'?'Century':e.call==='fifty'?'Fifty':
+  e.is_wicket ? e.wicket_type : e.outcome==='6' ? `Six · ${Math.round(Math.hypot(e.landing.x,8.15+e.landing.z))} m` :
+  ({'4':'Four','WD':'Wide','NB':'No ball','B':'Bye','LB':'Leg bye','0':'Dot ball','1':'Single','2':'Two runs','3':'Three runs'} as Record<string,string>)[e.outcome]
+
+function Introduction({game,frame,e}:{game:Game;frame:Frame;e:Delivery}) {
+  const prev=frame.events.at(-1)
+  const batter=frame.batting[frame.striker]
+  if(prev?.over===e.over && (batter.balls||!prev.is_wicket))return null
+  const figures=frame.bowling.find(b=>b.name===e.bowler)
+  const newcomer=prev?.is_wicket && batter.balls===0
+  return <div className="qc-introduction">
+    <small>{newcomer?'In to bat':`Over ${e.over+1} · ${phaseOf(game,e.over)}`}</small>
+    <strong>{newcomer?e.batter:e.bowler}</strong>
+    <span>{newcomer?frame.teamName:figures?`${figures.wickets}/${figures.runs} from ${figures.overs}`:nameOf(game.setup,opposite(frame.side))}</span>
+  </div>
+}
+
+function Field({clip,t,power}: {clip?:Clip;t:number;power:boolean}) {
+  const e=clip?.e
+  const plan=useMemo(()=>e?fieldingPlan(e,power):undefined,[e,power])
+  const play=plan?.(t)
+  const [x,,z]=play&&t>contact?play.ball:e?trajectory(e,t):[0,0,0]
+  const positions=field(e,power)
+  positions[0]=keeperStation(e,t)
+  if(play){
+    positions[play.index]=[play.position.x,0,play.position.z]
+    if(play.keeper)positions[0]=[play.keeper.x,0,play.keeper.z]
+  }
+  // Retain the path to the pickup. From there, trace the actual return
+  // separately so a throw to the keeper cannot look like a second shot.
+  const returns=play&&(play.kind==='return'||play.kind==='runout')
+  const trace=e?deliveryTrace(e,play?Math.min(contact,t):t):[]
+  if(play&&t>contact){
+    trace.push(play.elapsed<play.pickup?[x,0,z]:[play.end.x,0,play.end.z])
+  }
+  const runs=e && (e.wicket_type==='Run out'||(e.runs>0&&e.runs<4&&!['NB','WD'].includes(e.outcome)))
+  const distance=runs?unit(((t-contact)/(finish-contact)-.095)*(e.wicket_type==='Run out'?1.023:1.12))*(e.runs||1):0
+  const traverse=1-Math.abs(1-distance%2)
+  return <svg className="qc-field" viewBox="-126 -70 252 140" aria-label="Overhead shot tracker">
+    <defs><pattern id="grass" x="0" y="0" width="22" height="22" patternUnits="userSpaceOnUse"><rect width="22" height="22" fill="#2c713f"/><rect width="11" height="22" fill="#347c48"/></pattern></defs>
+    <circle r="66" fill="url(#grass)" stroke="#efffd3" strokeWidth=".7"/>
+    <circle r="27" fill="none" stroke="#fff9" strokeDasharray="1 1" strokeWidth=".4"/>
+    <rect x="-2.2" y="-11" width="4.4" height="22" fill="#e3be82"/>
+    {positions.map(([px,,pz],i)=><circle key={i} cx={px} cy={-pz} r="1.55" stroke="#15243d" strokeWidth=".45" fill="#ffcc42"/>)}
+    <circle cx="-1" cy="10" r="1.7" fill="#ffcf4a"/>
+    <circle cx="-1.5" cy={lerp(-9,9,traverse)} r="1.8" fill="#629cff"/><circle cx="1.8" cy={lerp(9,-9,traverse)} r="1.8" fill="#629cff"/>
+    {e&&t>=release&&<><polyline points={trace.map(([px,,pz])=>px+','+(-pz)).join(' ')} stroke="#ffffa4" fill="none" strokeWidth=".7"/>
+      {returns&&play.elapsed>=play.release&&<line x1={play.end.x} y1={-play.end.z} x2={x} y2={-z} stroke="#fff" strokeWidth=".6" strokeDasharray="1 1"/>}
+      <circle cx={x} cy={-z} r="1.2" fill="white"/></>}
+  </svg>
+}
+
+type Playback={clip?:Clip;t:number;camera:Camera;paused:boolean;meter:FrameMeter;quality:Quality}
+function Pitch({m,frame,clip,t,camera,power,paused,meter,quality}:Playback & {m:MatchSetup;frame:Frame;power:boolean}) {
+  const canvas=useRef<HTMLCanvasElement>(null)
+  const scene=useRef<CricketEngine>()
+  const [ready,setReady]=useState(false)
+  const [failed,setFailed]=useState(false)
+  const women=(frame.side==='A'?m.team_a:m.team_b).some(p=>p.skill_description?.includes("Women's"))
+  const bat=colour(frame.teamName,'#166ada')
+  const bowl=colour(nameOf(m,opposite(frame.side)),'#ffd424')
+  const night=['night','evening'].includes(m.time_of_play)
+  const enabled=camera!=='Field'
+  useEffect(()=>{
+    if(!enabled){meter.setup('Field');return}
+    meter.setup('Loading')
+    let active=true
+    setFailed(false)
+    import('@/components/match/MatchEngine3D').then(({CricketEngine})=>{
+      if(!active||!canvas.current) return
+      scene.current=new CricketEngine(canvas.current,bat,bowl,night,undefined,women,quality)
+      meter.setup('3D',scene.current.spectators)
+      setReady(true)
+    }).catch(()=>{if(active){meter.setup('Fallback');setFailed(true)}})
+    return ()=>{active=false;scene.current?.dispose();scene.current=undefined;setReady(false)}
+  },[bat,bowl,night,enabled,women,meter,quality])
+  useEffect(()=>meter.pause(),[meter,camera])
+  useEffect(()=>{
+    if(paused||!clip||!ready)meter.pause()
+    if(ready&&!failed&&scene.current&&canvas.current){
+      const angle=camera==='Aerial'?'aerial':camera==='Stumps'?'stumps':camera==='Player'?'player':camera==='Side'
+      const hold=!clip&&camera==='TV'?frame.events.at(-1):undefined
+      try {
+        scene.current.draw(clip?.e??hold,hold?1:t,angle,power)
+        if(clip&&!paused)meter.draw(clip,performance.now(),canvas.current.width,canvas.current.height)
+      } catch {
+        meter.setup('Fallback')
+        scene.current.dispose()
+        scene.current=undefined
+        setFailed(true)
+      }
+    }
+  },[ready,failed,clip,t,camera,power,frame,paused,meter])
+  const play=ready&&!failed
+  const e=clip?.e
+  // The cutaways show a single team. Use the terraces for other kit colours.
+  const blue=bat==='#004BA0', yellow=bowl==='#FFCB05'
+  const action=women?'women':'men'
+  const reaction = !play && e && camera==='TV' && (e.is_wicket || e.runs>=4) && t>.96
+  const intro = !play && camera==='TV' && e?.ball===1 && t<.12 && yellow
+  const showField = !enabled || failed || (clip && !play && !intro && !reaction)
+  const usePitch = !women && blue && yellow && !clip
+  const showStadium = reaction ? (e.is_wicket?!yellow:!blue) : !yellow && !blue
+  const tile = reaction ? (e.is_wicket?'100% 100%':e.runs===6?'0 100%':'100% 0') : yellow?'0 0':'100% 0'
+  return <>
+    {enabled && <canvas key={quality} className="qc-canvas" ref={canvas} aria-label="3D match broadcast" />}
+    {showField ? <Field clip={clip} t={t} power={power}/> :
+      (!play||reaction||intro) && <div className="qc-still" style={showStadium?{backgroundImage:'url(/arena/stadium.webp)'}:
+        usePitch?{backgroundImage:'url(/arena/pitch.webp)'}:{backgroundImage:`url(/arena/${action}.webp)`,backgroundPosition:tile,backgroundSize:'202% 202%'}}/>}
+  </>
+}
+
+export function Telecast({game,clip,t,camera,paused,meter,quality}:Playback & {game:Game}) {
+  const live=current(game), f=clip?.frame??live, m=game.setup
+  const active=game.state==='playing'
+  const e=clip?.e
+  const replay=clip&&!clip.next
+  const delivered=t>=.89 && e
+  const score = delivered?e.score:f.score, wickets=delivered?e.wickets:f.wickets
+  const balls = e ? e.over*6 + e.ball - 1 + Number(!!delivered && legal(e.outcome)) : f.balls
+  const left=m.total_overs*6-balls
+  const bowler = e?.bowler ?? (active?nextBowler(game).name:live.events.at(-1)?.bowler)
+  const creased=f.batting[f.striker]
+  const stripe=colour(f.teamName,'#066dda')
+  return <div className="qc-tv">
+    <Pitch m={m} frame={f} clip={clip} t={t} paused={paused} meter={meter} quality={quality}
+      camera={clip?.alternate&&camera==='TV'?(e?.wicket_type==='Bowled'?'Stumps':'Side'):camera} power={phaseOf(game,e?.over)==='Powerplay'}/>
+    <span className={'qc-live'+(replay?' replay':'')}>{clip?.alternate?'Action replay':replay?'Replay':active?game.showcase?'Showcase':'Simulated live':game.state==='break'?'Interval':'Result'}</span>
+    <span className="qc-watermark">QC <strong>TV</strong></span>
+    {camera==='TV' && !replay && e && t<.4 && <Introduction game={game} frame={f} e={e}/>}
+    {clip&&t>contact&&<span className="qc-speed">{e?.delivery_type} · {e?.speed_kmh} km/h</span>}
+    {delivered && <span className={'qc-splash '+(e.is_wicket?'wkt':'')}>{moment(e)}</span>}
+    {!clip&&!active&&<div className="qc-banner"><span className="qc-kicker">{game.state==='complete'?'Full time':'Innings break'}</span>
+      <strong>{result(game)?.text??`${nameOf(m,opposite(f.side))} need ${f.score+1} to win`}</strong>
+      <span>{game.innings.map(inn=>`${short(inn.teamName)} ${inn.score}/${inn.wickets} (${inn.overs})`).join('   ·   ')}</span>
+    </div>}
+    <div className="qc-bug">
+      <div className="qc-total" style={{borderLeftColor:stripe}}><b>{short(f.teamName)}</b> <strong>{score}/{wickets}</strong><small>{overs(balls)} ov</small></div>
+      <div className="qc-striker"><b>{e?.batter??creased.name} {!replay && !delivered && <>{creased.runs} ({creased.balls})</>}</b>
+        <span>{bowler} bowling</span></div>
+      <div className="qc-equation">{replay?'Ball '+e?.label:!active?'Final score':(delivered?clip?.next&&current(clip.next).freeHit:f.freeHit)?'Free hit':f.target?
+        (score>=f.target||!left||wickets===10?`Target ${f.target}`:`Need ${f.target-score} off ${left}`):phaseOf(game,e?.over)}</div>
+    </div>
+  </div>
+}

@@ -1,0 +1,76 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {Vector3:V,Quaternion}=require('@babylonjs/core/Maths/math.vector')
+const {NullEngine}=require('@babylonjs/core/Engines/nullEngine')
+const {CricketEngine}=require('../src/components/match/MatchEngine3D')
+const {runningPose}=require('../src/components/match/athlete')
+const {bowlingPose}=require('../src/components/match/bowling')
+const {advance,current,showcase}=require('../src/game/engine')
+const {actionTimes,playback,release}=require('../src/game/flight')
+
+const [opening,pace]=current(advance(showcase('win'),'innings')).events
+const spin={...pace,spin:true,speed_kmh:86}
+const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-6,a+' vs '+b)
+
+test('pace and spin keep arm lengths, shoulder spacing and continuous wrists through the delivery',()=>{
+  for(const event of [opening,pace,spin]){
+    const {approach,total}=actionTimes(event)
+    let previous
+    for(let tick=-120;tick<=96;tick++){
+      const seconds=tick/120
+      const t=playback(event,(approach+seconds)/total)
+      const gait=runningPose(10.6+seconds*(event.spin?2.75:5.9))
+      const action=bowlingPose(event,t,gait,1,0)
+      const q=Quaternion.FromEulerAngles(action.lean,action.yaw,action.roll)
+      const hands=[-1,1].map((side,j)=>{
+        const shoulder=new V(.192*side,.454,0).applyRotationQuaternionInPlace(q).add(new V(0,.99,0))
+        const {bend,grip,axis}=action.arm(j,shoulder)
+        near(V.Distance(shoulder,bend),.34)
+        near(V.Distance(bend,grip),.36)
+        near(axis.length(),1)
+        near(V.Dot(axis,grip.subtract(bend)),0)
+        if(previous){
+          assert.ok(V.Dot(previous[j].axis,axis)>.94,'wrist flip at '+seconds)
+          assert.ok(V.Distance(previous[j].grip,grip)<.22,'hand jump at '+seconds)
+        }
+        return {shoulder,grip,axis}
+      })
+      const span=V.Distance(hands[0].shoulder,hands[1].shoulder)
+      assert.ok(span>.35&&span<.46)
+      assert.ok(V.Distance(hands[0].grip,hands[1].grip)>.13)
+      previous=hands
+    }
+  }
+})
+
+test('the leading arm pulls down and the bowling hand carries the ball through release on a rewind',t=>{
+  global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
+  global.ResizeObserver=class {observe(){} disconnect(){}}
+  const engine=new NullEngine({renderWidth:960,renderHeight:540,textureSize:2048})
+  engine.createCanvas=(width,height)=>({width,height,getContext:()=>({
+    clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}
+  })})
+  const tv=new CricketEngine({},'#004BA0','#FFCB05',true,engine)
+  t.after(()=>tv.dispose())
+  for(const event of [opening,pace,spin]){
+    const {approach,total}=actionTimes(event)
+    const draw=seconds=>{
+      tv.draw(event,seconds===0?release:playback(event,(approach+seconds)/total))
+      const [left,right]=tv.bowler.joints
+      const position=tv.bowler.handsOnBall[1].getAbsolutePosition()
+      if(seconds<=0)near(V.Distance(position,tv.ball.position),0)
+      if(seconds>=-.06&&seconds<=.04)near(V.Distance(right.shoulder,right.grip),.7)
+      return [left.grip.asArray(),right.grip.asArray()]
+    }
+    const gather=draw(-.19)
+    assert.ok(gather[0][1]>1.95&&gather[1][1]<1.1)
+    const rising=draw(-.06)
+    assert.ok(rising[1][2]<0)
+    const delivered=draw(0)
+    assert.ok(delivered[0][1]<1.2)
+    assert.ok(draw(.04)[1][2]>delivered[1][2])
+    assert.ok(draw(.21)[1][0]<-.2)
+    assert.deepEqual(draw(-.19),gather)
+    assert.deepEqual(draw(0),delivered)
+  }
+})

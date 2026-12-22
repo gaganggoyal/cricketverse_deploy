@@ -2,7 +2,7 @@
 import { MetadataRoute } from 'next'
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const base = 'https://cricketverse.app'
+  const base = 'https://quickcric.online'
   const now  = new Date()
 
   const static_pages = [

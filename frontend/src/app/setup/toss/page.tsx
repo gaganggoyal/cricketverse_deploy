@@ -1,7 +1,8 @@
 'use client'
 import { useState, useMemo, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { v4 as uuidv4 } from 'uuid'
+import { launch as newMatch } from '@/game/save'
+import type { MatchSetup } from '@/types'
 import { useSetupStore } from '@/lib/store'
 import { WizardHeader } from '@/components/setup/WizardShell'
 
@@ -21,6 +22,7 @@ export default function TossPage() {
   const [winner, setWinner]     = useState<'A' | 'B' | null>(null)
   const [launching, setLaunching] = useState(false)
 
+  const [error,setError]=useState('')
   const teamAName = setup.team_a_name ?? 'My Team'
   const teamBName = setup.team_b_name ?? 'Opponent'
 
@@ -40,8 +42,12 @@ export default function TossPage() {
   const launch = () => {
     if (launching) return
     setLaunching(true)
-    const matchId = uuidv4()
-    router.push(`/match/${matchId}`)
+    try {
+      router.push(newMatch(setup as MatchSetup))
+    } catch (e) {
+      setLaunching(false)
+      setError(e instanceof Error ? e.message : 'Check the match setup.')
+    }
   }
 
   const decided = !!setup.toss_decision
@@ -65,6 +71,7 @@ export default function TossPage() {
           </div>
         </div>
 
+        {error && <p role="alert" className="mb-4">{error}</p>}
         <div className="coin-wrap mb-10">
           <div className={`coin ${flipping ? 'flipping' : ''}`}>
             <div className="coin-face heads">🪙</div>

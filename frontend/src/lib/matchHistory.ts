@@ -27,6 +27,7 @@ export interface ScorecardBowlRow {
 }
 
 export interface InningsCard {
+  extras?: { WD: number; NB: number; B: number; LB: number }
   teamName: string
   score: number
   wickets: number

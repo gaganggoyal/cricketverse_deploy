@@ -1,0 +1,106 @@
+import { Vector3 as V } from '@babylonjs/core/Maths/math.vector'
+import type { Delivery } from '@/game/engine'
+import { actionTimes, lerp, secondsAt, unit } from '@/game/flight'
+import type { runningPose } from './athlete'
+
+const smooth=(n:number)=>unit(n)**2*(3-2*unit(n))
+const upper=.34, forearm=.36 // metres to the centre of the grip
+const deliveryAngle=-Math.PI-.25
+const elevation=.28
+
+// Arm angles start at the hip. Positive swings towards the batter. Keep
+// the bowling arm angle unwrapped through the full overarm revolution.
+function direction(angle:number,out:number,side:number){
+  const lift=Math.cos(out)
+  return new V(side*Math.sin(out),-lift*Math.cos(angle),lift*Math.sin(angle))
+}
+const releasePoint=new V(.25,2.18,.30)
+const deliveryDirection=direction(deliveryAngle,elevation,1)
+
+// Local seconds around release, spine pitch/yaw/roll, then swing and
+// outward tilt for each upper arm and forearm. Raise the leading arm
+// first, pull the elbow to the ribs and carry the right hand across the
+// front hip. The delivery elbow is straight through the high arc.
+const frames=[
+  //                             bowling arm                       leading arm
+  [-.43, .09, .24,-.05,      .83, .18, 2.38,-.55,                .68, .25, 2.30,-.46],
+  [-.31, .01, .48,-.14,      .14, .26, 1.63,-.17,               1.26, .23, 2.39,-.28],
+  [-.20,-.12, .72,-.25,     -.65, .23,  .18, .09,               2.36, .24, 2.87,-.14],
+  [-.13,-.10, .68,-.22,    -1.12, .22,-1.04, .20,               2.39, .23, 2.82,-.20],
+  [-.07, .02, .34,-.05,    -1.88, .22,-1.88, .22,               1.45, .24, 2.51,-.37],
+  [-.04, .09, .03, .07,    -2.43, .23,-2.43, .23,                .69, .27, 2.22,-.49],
+  [   0, .18,-.48, .225, deliveryAngle,elevation,deliveryAngle,elevation, -.11, .21, 1.76,-.53],
+  [ .04, .34,-.77, .34,    -4.26, .21,-4.26, .21,               -.55, .17, 1.13,-.31],
+  [ .07, .46,-.9,  .37,    -4.92, .06,-4.92, .06,               -.71, .13,  .78,-.13],
+  [ .14, .54,-.96, .22,    -5.89,-.38,-5.38,-.64,               -.98, .12, -.18, .14],
+  [ .23, .50,-.74, .11,    -6.15,-.49,-5.30,-.76,               -.84, .16, -.22, .22],
+  [ .39, .33,-.28, .04,    -6.27,-.12,-5.21,-.42,               -.42, .22,  .61, .07],
+  [ .57, .17,-.05, .01,    -6.43, .08,-5.14,-.16,               -.15, .21,  .79,-.05],
+]
+
+// Monotone Hermite curves ease direction changes without overshooting a
+// straight elbow. Precompute slopes once, with the actual key spacing.
+const slopes=frames.map((row,i)=>row.map((value,k)=>{
+  if(!i||i===frames.length-1)return 0
+  const a=frames[i-1],b=frames[i+1]
+  const before=(value-a[k])/(row[0]-a[0]),after=(b[k]-value)/(b[0]-row[0])
+  return before*after>0?2*before*after/(before+after):0
+}))
+// Equal arm angles also need equal angular velocity at both ends of the
+// straight section, or interpolation introduces a small backwards bend.
+frames.forEach((row,i)=>{
+  if(row[4]===row[6]&&row[5]===row[7]){
+    slopes[i][6]=slopes[i][4]
+    slopes[i][7]=slopes[i][5]
+  }
+})
+
+export function bowlingPose(e:Delivery|undefined,t:number,gait:ReturnType<typeof runningPose>,running:number,celebrate:number){
+  // Using the normalized replay clock directly slows the wind-up on the
+  // featured opening ball and speeds it up abruptly when the ball leaves.
+  const seconds=e?(secondsAt(e,t)-actionTimes(e).approach)/(e.spin?1.26:1):-1
+  const action=smooth((seconds+.72)/.29)*smooth((.57-seconds)/.24)
+  let i=0
+  while(i<frames.length-2&&seconds>frames[i+1][0])i++
+  const a=frames[i],b=frames[i+1],dt=b[0]-a[0],u=unit((seconds-a[0])/dt)
+  const angle=(k:number)=>lerp(a[k],b[k],smooth(u))+dt*u*(1-u)*((1-u)*slopes[i][k]-u*slopes[i+1][k])
+  const rise=smooth(celebrate)
+  const jog=running*(1-rise)
+  const across=gait(1,4).subtract(gait(0,4))
+  const lean=lerp(.06+.06*jog,angle(1),action)
+  const yaw=lerp(-Math.atan2(across.z,across.x)*jog,angle(2),action)
+  const roll=lerp(Math.atan2(across.y,across.x)*jog,angle(3),action)
+
+  function arm(j:number,shoulder:V){
+    const side=j*2-1,k=j?4:8
+    const segment=(joint:number,key:number,rest:V)=>{
+      const run=gait(j,joint).subtract(gait(j,joint-1)).normalize()
+      const base=V.Lerp(rest,run,jog).normalize()
+      return V.Lerp(base,direction(angle(key),angle(key+1),side),action).normalize()
+    }
+    const elbow=segment(5,k,direction(.04+rise*2.19,.22+rise*.41,side))
+    const hand=segment(6,k+2,direction(.30+rise*2.48,.06+rise*.36,side))
+    if(j&&Math.abs(seconds)<.11){
+      // Elevate the shoulder along the line of reach. Correct only the
+      // arc's aim so the hand passes through the fixed release point
+      // without losing its forward momentum or stretching either bone.
+      const weight=1-smooth(Math.abs(seconds)/.11)
+      const line=releasePoint.subtract(shoulder)
+      const lift=line.length()-upper-forearm
+      line.normalize()
+      shoulder.addInPlace(line.scale(lift*weight))
+      const offset=line.subtract(deliveryDirection).scale(weight)
+      elbow.addInPlace(offset).normalize()
+      hand.addInPlace(offset).normalize()
+    }
+    const bend=shoulder.add(elbow.scale(upper))
+    // A forward reference flips the hand whenever the forearm points
+    // down the pitch. Start palm-in, then roll the fingers behind the
+    // seam on the way up and smoothly unwind across the chest.
+    const across=V.Cross(hand,V.Left()).normalize()
+    const turn=j?1.34*smooth((seconds+.22)/.2)*smooth((.22-seconds)/.2):0
+    const axis=across.scale(Math.cos(turn)).add(V.Cross(hand,across).scale(Math.sin(turn)))
+    return {bend,grip:bend.add(hand.scale(forearm)),axis}
+  }
+  return {lean,yaw,roll,arm}
+}

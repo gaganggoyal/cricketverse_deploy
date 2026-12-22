@@ -1,0 +1,395 @@
+'use client'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import Link from 'next/link'
+import { ArrowLeft, FastForward, Maximize, Minimize, Pause, Play, RotateCcw, SkipForward, StepForward, Volume2, VolumeX } from 'lucide-react'
+import { Analysis } from './Analysis'
+import { Brand } from './Brand'
+import { Picture, FrameMeter, type Quality } from './Picture'
+import { Telecast, short, type Camera, type Clip } from './Telecast'
+import { advance, bowl, current, legal, nameOf, nextBowler, options, phaseOf, remaining, requiredRate, result, setBowler, showcase, startChase, type Delivery, type Frame, type Game, type Tactics } from '@/game/engine'
+import { launch, remember, snapshot } from '@/game/save'
+import { loadCup, record, storeCup } from '@/game/cup'
+import { Booth, leadIn } from '@/game/audio'
+import { callTime, contact, loftCall, playback, timing, decisionTime, release, deliveryPhysics } from '@/game/flight'
+import { frameStep, replayFraction, replayPose, reviewPoint } from '@/game/replay'
+import { takes } from '@/game/showcase'
+import { v4 as uuid } from 'uuid'
+import { endCrowd, playBounce, playContact, playCrowdReaction } from '@/lib/crowdSound'
+import { saveMatch } from '@/lib/matchHistory'
+import { InningsScorecard } from '@/components/match/InningsScorecard'
+import type { CommentaryLang } from '@/types'
+
+const labels:Record<string,string> = { W:'W', WD:'Wd', NB:'Nb', B:'B', LB:'Lb', '0':'•' }
+function Pip({e}:{e?:Delivery}) {
+  return <span className={'qc-pip p'+(e?.outcome??'empty')} title={e?.commentary}>{e&&(labels[e.outcome]??e.outcome)}</span>
+}
+
+function Situation({game}:{game:Game}) {
+  const f=current(game), last=f.events.at(-1), next=nextBowler(game)
+  const thisOver=f.events.filter(e=>e.over===last?.over)
+  const rate=requiredRate(game)
+  const figures=f.bowling.find(b=>b.name===next.name)
+  const saved=snapshot(game)
+  return <div className="qc-situation">
+    <div className="qc-matchline"><b>{f.teamName}</b><strong>{f.score}/{f.wickets}</strong></div>
+    <div className="qc-metrics">
+      <span>Overs<b>{f.overs} / {game.setup.total_overs}</b></span>
+      <span>Run rate<b>{f.balls?(6*f.score/f.balls).toFixed(2):'0.00'}</b></span>
+      <span>{rate?'Required':'Partnership'}<b>{rate?rate.toFixed(2):f.partnership}</b></span>
+    </div>
+    {game.state==='playing'?<>
+      {[f.striker,f.partner].map((idx,i)=>{
+        const p=f.batting[idx]
+        return <div className="qc-stat" key={idx}><b>{p.name}{i===0&&<em> *</em>}</b><span>{p.runs} <small>({p.balls})</small></span></div>
+      })}
+      <div className="qc-stat bowler"><b>{next.name}<small> {next.bowl_type}</small></b><span>{figures?.wickets??0}/{figures?.runs??0} <small>({figures?.overs??'0.0'})</small></span></div>
+    </>:<div className="qc-stat">{saved?.potm?`Player of the match · ${saved.potm.name} ${saved.potm.line}`:result(game)?.text??`Target ${f.score+1}`}</div>}
+    <div className="qc-over"><span>Over {(last?.over??0)+1}</span>{thisOver.map((e,i)=><Pip key={i} e={e}/>)}{Array.from({length:6-thisOver.filter(e=>legal(e.outcome)).length},(_,i)=><Pip key={'empty'+i}/>)}</div>
+  </div>
+}
+
+const choices = {
+  intent:['Anchor','Balanced','Attack'],
+  length:['Auto','Full','Short','Change-up','Yorker'],
+  field:['Catching','Balanced','Boundary'],
+}
+function Captain({game,change,locked}:{game:Game;locked:boolean;change:(g:Game)=>void}) {
+  const available=locked?[]:options(game)
+  return <div className="qc-captain">
+    <label>Bowler<select disabled={!available.length} value={nextBowler(game).id} onChange={e=>change(setBowler(game,e.target.value))}>
+      {(available.length?available:[nextBowler(game)]).map(p=><option key={p.id} value={p.id}>{p.name} · {p.bowl_type||'Medium'}</option>)}
+    </select></label>
+    <p>{available.length?'Choose the bowler before the over begins.':'The bowler is set until the end of this over.'}</p>
+    {(Object.keys(choices) as (keyof Tactics)[]).map(k=><div key={k}>
+      <h3>{{intent:'Batting intent',length:'Delivery',field:'Field'}[k]}</h3>
+      <div className="qc-options">{choices[k].map(c=><button key={c} aria-pressed={game.tactics[k]===c} onClick={()=>change({...game,tactics:{...game.tactics,[k]:c}})}>{c}</button>)}</div>
+    </div>)}
+    <p>Attack increases boundary and wicket chances. Yorkers limit sixes but risk wides. A deep field gives away more singles.</p>
+  </div>
+}
+
+// Only the camera and seek bar need to paint on every animation frame.
+// The scorecard, ball log and controls stay idle until a delivery changes.
+type ScreenRef = { seek: (progress:number)=>void }
+const Screen = forwardRef<ScreenRef,{game:Game;clip?:Clip;camera:Camera;paused:boolean;scrub:(pose:number)=>void;meter:FrameMeter;quality:Quality}>(function Screen(props,ref){
+  const [progress,seek]=useState(0)
+  useImperativeHandle(ref,()=>({seek}),[])
+  return <>
+    <Telecast {...props} t={progress}/>
+    {props.clip&&props.paused&&!props.clip.next?<div className="qc-scrub">
+      <input aria-label="Seek replay" type="range" min="0" max="1" step=".001" value={progress}
+        onChange={event=>props.scrub(Number(event.target.value))}/>
+      <div>
+        <button aria-label="Back one frame" title="Back 1/60 second" onClick={()=>props.scrub(frameStep(props.clip!.e,progress,-1))}>−1f</button>
+        {[['Release',release],['Bounce',deliveryPhysics(props.clip.e).landAt],['At batter',contact],reviewPoint(props.clip.e)].map(([label,at])=>
+          <button key={label} onClick={()=>props.scrub(Number(at))}>{label}</button>)}
+        <button aria-label="Forward one frame" title="Forward 1/60 second" onClick={()=>props.scrub(frameStep(props.clip!.e,progress,1))}>+1f</button>
+      </div>
+    </div>:<div className="qc-progress"><div style={{width:(progress*100)+'%'}}/></div>}
+  </>
+})
+
+export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>void}) {
+  const [game, setGame]=useState(initial)
+  // A shareable close-up preview. The match mounts after the route loads
+  // its game on the client. Read the preset once, before creating WebGL.
+  const [players]=useState(()=>!!initial.showcase&&typeof window!=='undefined'&&
+    new URLSearchParams(window.location?.search).get('view')==='players')
+  const [camera,setCamera]=useState<Camera>(players?'Player':'TV')
+  const [meter]=useState(()=>new FrameMeter())
+  const [quality,setQuality]=useState<Quality>(players?'Full':'Auto')
+  const [instant,setInstant]=useState(true)
+  const [clip,setClip]=useState<Clip>()
+  const [auto,setAuto]=useState(false)
+  const [paused,setPaused]=useState(false)
+  const [speed,setSpeed]=useState(1)
+  const [tab,setTab]=useState('Live')
+  const [sound,setSound]=useState(true)
+  const [lang,setLang]=useState<CommentaryLang>('en')
+  const [issue,setIssue]=useState('')
+  const [unsaved,setUnsaved]=useState(false)
+  const screen=useRef<ScreenRef>(null)
+  const [announced,setAnnounced]=useState(false)
+  const [wide,setWide]=useState(false)
+  const panel=useRef<HTMLDivElement>(null)
+  const clock=useRef(0)
+  const playlist=useRef<Clip[]>([])
+  const booth=useRef<Booth>()
+  const f=current(game), m=game.setup, done=game.state==='complete', active=game.state==='playing'
+  const last=f.events.at(-1)
+  const busy=!!clip
+  const soundRef=useRef({lang,sound})
+  soundRef.current={lang,sound}
+  const showReplay=useRef(false)
+  showReplay.current=instant&&camera==='TV'&&speed===1&&auto
+  const completed=useRef(initial.state==='complete')
+  useEffect(()=>{
+    booth.current=new Booth(setIssue)
+    void booth.current.loadVoices(leadIn(initial), initial.initialSeed)
+    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setCamera('Field')
+    const pause=()=>{if(document.hidden){setPaused(true);setAuto(false);booth.current?.mute()}}
+    const resize=()=>setWide(!!document.fullscreenElement)
+    const exit=(e:KeyboardEvent)=>{if(e.key==='Escape')setWide(false)}
+    document.addEventListener('visibilitychange',pause)
+    document.addEventListener('fullscreenchange',resize)
+    document.addEventListener('keydown',exit)
+    return ()=>{
+      booth.current?.dispose()
+      document.removeEventListener('visibilitychange',pause)
+      document.removeEventListener('fullscreenchange',resize)
+      document.removeEventListener('keydown',exit)
+    }
+  },[initial])
+  useEffect(()=>{
+    if(game.showcase)return
+    setUnsaved(!remember(game))
+    if(game.state==='complete'&&!completed.current){
+      completed.current=true
+      const cup=game.mode==='tournament'&&loadCup()
+      if(cup)storeCup(record(cup,game))
+      const scorecard=snapshot(game)
+      if(scorecard)void saveMatch(scorecard)
+    }
+  },[game])
+
+  useEffect(()=>{
+    if(!busy&&!auto)endCrowd()
+  },[busy,auto])
+
+  function start(c:Clip) {
+    clock.current=0
+    screen.current?.seek(0)
+    setAnnounced(false)
+    setPaused(false)
+    setClip(c)
+  }
+  function scrub(pose:number) {
+    if(!paused||!clip||clip.next)return
+    clock.current=replayFraction(clip.e,pose)
+    screen.current?.seek(pose)
+    setAnnounced(pose>=.89)
+  }
+  function deliver() {
+    const next=bowl(game)
+    const e=current(next).events.at(-1)!
+    start({e,frame:f,next,duration:timing(e)/speed})
+  }
+  function begin(continuous:boolean) {
+    if(sound){
+      booth.current?.unlock()
+      const line=leadIn(game)
+      if(line)booth.current?.say(lang,line,undefined,speed)
+    }
+    setAuto(continuous)
+    deliver()
+  }
+  useEffect(()=>{
+    if(!auto||clip||paused||game.state!=='playing')return
+    const timer=setTimeout(()=>{
+      if(soundRef.current.sound&&speed===1) {
+        const line=leadIn(game)
+        if(line)booth.current?.say(soundRef.current.lang,line)
+      }
+      deliver()
+    },650/speed)
+    return ()=>clearTimeout(timer)
+    // deliver uses the latest tactics when a captain changes the next ball.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  },[game,auto,clip,paused,speed])
+
+  useEffect(()=>{
+    if(!clip||paused)return
+    let handle=0
+    const startAt=performance.now()-clock.current*clip.duration
+    const bounce=deliveryPhysics(clip.e).landAt
+    function run(now:number) {
+      if(!clip)return
+      const fraction=Math.max(0, Math.min(1,(now-startAt)/clip.duration))
+      const sample=clip.next?playback:replayPose
+      const prev=sample(clip.e,clock.current)
+      clock.current=fraction
+      const p=sample(clip.e,fraction)
+      screen.current?.seek(p)
+      if(prev<.89&&p>=.89)setAnnounced(true)
+      const {sound,lang}=soundRef.current
+      const reaction=decisionTime(clip.e)
+      if(sound&&prev<bounce&&p>=bounce&&p<contact)playBounce(clip.e.speed_kmh,clip.e.surface)
+      if(sound&&prev<contact&&p>=contact) playContact(clip.e.outcome,clip.e.wicket_type)
+      if(sound&&prev<reaction&&p>=reaction) playCrowdReaction(clip.e.outcome,clip.e.wicket_type,clip.e.pressure_index,clip.e.cue,clip.alternate)
+      const high=clip.e.cue==='win'||clip.e.cue==='catch'
+      if(sound&&lang==='en'&&high&&clip.next&&prev<loftCall&&p>=loftCall&&clip.duration>5800)
+        booth.current?.say('en','show-high')
+      const callAt=callTime(clip.e)
+      if(sound&&!clip.alternate&&prev<callAt&&p>=callAt) {
+        const r=clip.next&&result(clip.next)
+        if(r&&!(clip.e.cue&&lang==='en')) booth.current?.say(lang,!r.side?'tie':r.side===clip.frame.side?'finish':'defend')
+        else if(clip.duration>1500||clip.e.runs>=4||clip.e.is_wicket)
+          booth.current?.say(lang,clip.e.call,clip.e,timing(clip.e)/clip.duration)
+      }
+      if(fraction<1)handle=requestAnimationFrame(run)
+      else {
+        if(clip.next) {
+          setGame(clip.next)
+          if(clip.next.state!=='playing'){setAuto(false);setTab('Live')}
+          if(showReplay.current && (clip.next.state==='playing'||clip.next.showcase) && (clip.e.is_wicket||clip.e.outcome==='6')){
+            // Score once and reuse the recorded event from a second camera.
+            start({e:clip.e,frame:clip.frame,duration:7200,alternate:true})
+            return
+          }
+        }
+        const next=playlist.current.shift()
+        if(next)start(next)
+        else {setClip(undefined);screen.current?.seek(0);setAnnounced(false)}
+      }
+    }
+    handle=requestAnimationFrame(run)
+    return ()=>cancelAnimationFrame(handle)
+  },[clip,paused])
+
+  function cut() {
+    playlist.current=[]
+    if(!clip?.alternate)setAuto(false)
+    setPaused(false)
+    if(!clip?.alternate)booth.current?.mute()
+    if(clip?.next){
+      setGame(clip.next)
+      if(clip.next.state!=='playing')setTab('Live')
+    }
+    setClip(undefined)
+    screen.current?.seek(0)
+    setAnnounced(false)
+  }
+  function replay(entries:{frame:Frame;e:Delivery}[]) {
+    if(busy||!entries.length)return
+    setAuto(false)
+    if(sound)booth.current?.unlock()
+    playlist.current=entries.map(({frame,e})=>({e,frame:{...frame,score:e.score-e.runs,wickets:e.wickets-Number(e.is_wicket)},duration:entries.length===1?7400:4200/speed}))
+    start(playlist.current.shift()!)
+    panel.current?.scrollIntoView?.({block:'nearest'})
+  }
+  function skip(unit:'over'|'innings') {
+    cut()
+    const end=advance(game,unit)
+    setGame(end)
+    setTab('Live')
+    if(sound){
+      const r=result(end)
+      const e=current(end).events.at(-1)!
+      booth.current?.say(lang,r ? (!r.side?'tie':r.side===current(end).side?'finish':'defend') : end.state==='break'?'innings':legal(e.outcome)?'over':e.call)
+    }
+  }
+  function fullscreen() {
+    if(wide) {
+      if(document.fullscreenElement)void document.exitFullscreen()
+      setWide(false)
+    } else {
+      setWide(true)
+      panel.current?.requestFullscreen?.().catch(()=>{})
+    }
+  }
+  const log=game.innings.flatMap(frame=>frame.events.map(e=>({frame,e})))
+  const highlights=log.filter(({e},i)=>e.runs>=4||e.is_wicket||i===log.length-1||e.call==='fifty'||e.call==='hundred')
+  const tabs=active&&!game.showcase?['Live','Tactics','Scorecard','Stats','Highlights']:['Live','Scorecard','Stats','Highlights']
+  const playing=busy&&!paused
+  const handoff=announced&&clip?.next?clip.next:game
+  const toss=m.toss_winner??'A'
+  const welcome=game.showcase?'Harbour Blues need 12 off six. Watch the scripted over or take control to play your own chase.':game.mode==='daily'?'Daily challenge · Chase 12 runs in six legal balls.':`${nameOf(m,toss)} won the toss and chose to ${m.toss_decision??'bat'}.`
+  function takeControl(){
+    setAuto(false)
+    booth.current?.mute()
+    // A paused handoff retains exactly the score shown on the TV strip.
+    const g={...(handoff.state==='complete'?showcase():handoff),id:uuid(),showcase:undefined}
+    g.seed=g.initialSeed=Math.floor(Math.random()*4294967296)
+    remember(g)
+    navigate('/match/'+g.id)
+  }
+  return <div className="qc qc-watch">
+    <header className="qc-header"><div className="qc-wrap"><Brand/>
+      <div className="qc-fixture">{short(m.team_a_name)} v {short(m.team_b_name)} <i/> {game.showcase?'The final over':game.mode==='daily'?'Daily challenge':m.format}</div>
+      <Link className="qc-account" href={game.mode==='tournament'?'/tournament':'/'}><ArrowLeft size={16}/>{game.mode==='tournament'?'Cup':'Home'}</Link>
+    </div></header>
+    <main className="qc-wrap">
+      <div className="qc-grid">
+        <section>
+          <div className={'qc-panel'+(wide?' wide':'')} ref={panel}>
+            <Screen ref={screen} game={game} clip={clip} camera={camera} paused={paused} scrub={scrub} meter={meter} quality={quality}/>
+            <div className="qc-controls">
+              {busy||auto?<button className="qc-action" onClick={()=>{
+                if(!busy)setAuto(false)
+                else {setPaused(!paused);if(playing)booth.current?.mute();else if(sound)booth.current?.unlock()}
+              }}>{paused?<Play size={17}/>:<Pause size={17}/>} {paused?'Resume':'Pause'}</button>
+              :active?<button className="qc-action" onClick={()=>begin(true)}><Play size={17} fill="currentColor"/>{last?'Play':game.showcase?'Watch over':'Play live'}</button>
+              :game.showcase?<button className="qc-action" onClick={()=>{cut();setGame(showcase(game.showcase));setTab('Live')}}><RotateCcw size={16}/>Restart</button>
+              :done?<button className="qc-action" onClick={()=>navigate(game.mode==='tournament'?'/tournament':launch(m,game.mode,game.mode==='daily'?game.initialSeed:undefined))}>
+                <RotateCcw size={17}/>{game.mode==='tournament'?'Cup':game.mode==='daily'?'Retry':'Rematch'}</button>
+              :<button className="qc-action" onClick={()=>{setGame(startChase(game));setTab('Live')}}><Play size={16}/>Start chase</button>}
+              {busy?<button className="qc-ghost" onClick={cut}><SkipForward size={16}/>Skip</button>:
+                active&&<button className="qc-ghost" onClick={()=>begin(false)}><StepForward size={16}/>Next ball</button>}
+              <button className="qc-icon" disabled={busy||!last} title="Slow-motion replay" aria-label="Replay last ball" onClick={()=>last&&replay([{e:last,frame:f}])}><RotateCcw size={17}/></button>
+              <button className="qc-icon" title="Playback speed from next ball" onClick={()=>setSpeed(speed===4?1:speed*2)}>{speed}×</button>
+              <button className="qc-icon" title={sound?'Mute audio':'Enable audio'} aria-label={sound?'Mute audio':'Enable audio'} onClick={()=>{
+                setIssue('')
+                if(sound)booth.current?.mute()
+                else{if(busy||auto)booth.current?.unlock();if(last)booth.current?.say(lang,last.call,last);else booth.current?.say(lang,'open')}
+                setSound(!sound)
+              }}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
+              <button className="qc-icon" title="Full screen" aria-label="Toggle full screen" onClick={fullscreen}>{wide?<Minimize size={18}/>:<Maximize size={18}/>}</button>
+            </div>
+          </div>
+          <div className="qc-caption" aria-live="polite">
+            {busy&&!announced?`${clip.e.bowler} to ${clip.e.batter}${clip.e.free_hit?' · Free hit':''}`:
+              busy?clip.e.commentary:result(game)?.text??(last?`${last.label}  ·  ${last.bowler} to ${last.batter} — ${last.commentary}`:f.target&&game.mode!=='daily'?`Target ${f.target} from ${remaining(game)} balls.`:welcome)}
+          </div>
+          <div className="qc-producer">
+            <div className="qc-options qc-cameras" role="group" aria-label="Camera angle">{(['TV','Player','Side','Stumps','Aerial','Field'] as const).map(c=><button key={c} aria-pressed={camera===c} onClick={()=>setCamera(c)}>{c}</button>)}</div>
+            {camera==='TV'&&active&&<button className="qc-auto-replay" aria-pressed={instant} onClick={()=>setInstant(!instant)}
+              title="Show sixes and wickets a second time during continuous TV play at 1×">
+              <RotateCcw size={14}/>Auto replay {instant?'on':'off'}
+            </button>}
+            <select aria-label="Commentary language" value={lang} onChange={e=>{setLang(e.target.value as CommentaryLang);setIssue('');booth.current?.stopCall()}}>
+              <option value="en">English · Duo</option><option value="hi">हिन्दी · Device</option><option value="pa">ਪੰਜਾਬੀ · Device</option>
+            </select>
+            {active&&!game.showcase&&<div className="qc-skip"><button disabled={busy} onClick={()=>skip('over')}><FastForward size={15}/>Over</button>
+              <button disabled={busy} onClick={()=>skip('innings')}><FastForward size={15}/>Innings</button></div>}
+          </div>
+          {game.showcase&&<div className="qc-takes">
+            <label>Scripted finish<select value={game.showcase} disabled={busy||auto} onChange={e=>{
+              const ending=takes.find(k=>k===e.target.value)!
+              cut()
+              setGame(done?showcase(ending):{...game,showcase:ending})
+              setTab('Live')
+            }}>{takes.map((k,i)=><option value={k} key={k}>Take {i+1}</option>)}</select></label>
+            <button disabled={playing} className="qc-action" onClick={takeControl}>{playing?'Pause to take control':handoff.state==='complete'?'Play your chase':'Take control'}</button>
+            <Link href="/studio">Commentary studio</Link>
+          </div>}
+          {(issue||unsaved)&&<p className="qc-warning" role="status">{issue} {unsaved&&'Browser storage unavailable. Progress will be lost on refresh.'}</p>}
+          <div className="qc-ground">{m.stadium?.name} · {m.pitch} pitch · {m.time_of_play} · {phaseOf(game)} · <a className="underline" target="_blank" rel="noreferrer" href="/arena/credits.txt">Production credits</a></div>
+          <Picture meter={meter} quality={quality} change={setQuality} locked={playing}
+            mix={(voice,stadium)=>booth.current?.levels(voice,stadium)} muted={!sound}/>
+        </section>
+        <aside className="qc-side">
+          <nav aria-label="Match details">{tabs.map(item=><button key={item} aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>)}</nav>
+          {tab==='Stats'?<Analysis game={game} locked={busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{game.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={card}/>)}</div>
+            :tab==='Tactics'?<Captain game={game} locked={busy} change={next=>{
+              if(clip?.next){
+                setClip({...clip,next:{...clip.next,tactics:next.tactics}})
+              }
+              setGame(next)
+            }}/>
+            :<>
+              {tab==='Live'&&<Situation game={game}/>}
+              <div className="qc-rail">
+                {tab==='Highlights'&&<button className="qc-action" disabled={busy||!highlights.length} onClick={()=>replay(highlights)}><Play size={16}/>Play highlights</button>}
+                <h3>{tab==='Live'?'Ball by ball':'Key moments'}</h3>
+                {!log.length&&<p>{welcome}</p>}
+                {(tab==='Live'?log:highlights).slice().reverse().map(({e,frame})=>
+                  <button key={frame.side+'-'+frame.events.indexOf(e)} disabled={busy} onClick={()=>replay([{e,frame}])}>
+                    <small>{short(frame.teamName)}<br/>{e.label}</small><Pip e={e}/><span><b>{e.bowler} to {e.batter}</b>{e.commentary}</span>
+                  </button>)}
+              </div>
+            </>}
+        </aside>
+      </div>
+    </main>
+  </div>
+}

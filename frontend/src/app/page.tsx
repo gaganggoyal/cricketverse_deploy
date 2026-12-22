@@ -1,130 +1,86 @@
 'use client'
-import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { getSavedMatches, SavedMatch } from '@/lib/matchHistory'
-import { InstallAppButton } from '@/components/ui/InstallAppButton'
 
-const STEPS = [
-  { n: '01', title: 'Pick your teams',   desc: 'IPL & WPL squads or your own custom XI from 200+ real players' },
-  { n: '02', title: 'Set the stage',     desc: 'Stadium, pitch, time of day — every choice changes the game' },
-  { n: '03', title: 'Win the toss',      desc: 'Captains, batting order, bowling plans. Then flip the coin' },
-  { n: '04', title: 'Watch it live',     desc: '3D broadcast with Hindi & English ball-by-ball commentary' },
-]
+import Link from 'next/link'
+import { useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { ArrowRight, ChevronRight, CircleUserRound, Gamepad2, History, MapPin, Moon, Play, Radio, SlidersHorizontal, Trophy, X } from 'lucide-react'
+import { Brand } from '@/components/arena/Brand'
+import { InstallAppButton } from '@/components/ui/InstallAppButton'
+import { FRANCHISES, FRANCHISE_BY_ID } from '@/data/teams'
+import { FALLBACK_STADIUMS } from '@/data/stadiums'
+import { formats, quickSetup, type Game } from '@/game/engine'
+import { daily, launch, persisted, summary } from '@/game/save'
+import type { Format } from '@/types'
 
 export default function Home() {
   const router = useRouter()
-  const [navigating, setNavigating] = useState<'build' | 'matches' | null>(null)
-  const [lastMatch, setLastMatch] = useState<SavedMatch | null>(null)
-
-  // Match history: MySQL when signed in, localStorage otherwise —
-  // read after mount. New users (no matches yet) see no history button.
-  useEffect(() => {
-    getSavedMatches()
-      .then(saved => { if (saved.length > 0) setLastMatch(saved[0]) })
-      .catch(() => {})
-  }, [])
-
-  return (
-    <div className="min-h-screen bg-[var(--dark)] overflow-hidden relative">
-
-      {/* Decorative field arcs */}
-      <div className="absolute -top-40 -right-40 w-[500px] h-[500px] rounded-full border-[3px] border-[rgba(22,115,199,0.12)] pointer-events-none" />
-      <div className="absolute -top-24 -right-24 w-[320px] h-[320px] rounded-full border-[3px] border-[rgba(22,115,199,0.18)] pointer-events-none" />
-      <div className="absolute -bottom-48 -left-48 w-[560px] h-[560px] rounded-full border-[3px] border-[rgba(45,138,24,0.12)] pointer-events-none" />
-      <div className="absolute -bottom-28 -left-28 w-[340px] h-[340px] rounded-full border-[3px] border-[rgba(45,138,24,0.18)] pointer-events-none" />
-
-      <div className="relative max-w-4xl mx-auto px-5 sm:px-6 pt-14 sm:pt-20 pb-16 flex flex-col items-center text-center">
-
-        {/* Wordmark */}
-        <div className="text-[10px] tracking-[4px] text-[var(--gold)] mb-5 flex items-center gap-3 font-semibold">
-          <span className="w-6 sm:w-10 h-px bg-[var(--gold)]" /> REAL PLAYERS · AI POWERED · LIVE 3D <span className="w-6 sm:w-10 h-px bg-[var(--gold)]" />
+  const [recent, setRecent] = useState<Game | null>(null)
+  const [config, setConfig] = useState({ a: 'MI', b: 'CSK', format: 'T5' as Format, ground: 4 })
+  const [draft, setDraft] = useState(config)
+  const dialog = useRef<HTMLDialogElement>(null)
+  const league = FRANCHISE_BY_ID[draft.a].league
+  const ground = FALLBACK_STADIUMS[config.ground]
+  useEffect(() => { setRecent(persisted()) }, [])
+  function play() {
+    router.push(launch(quickSetup(config.a, config.b, config.format, config.ground)))
+  }
+  return <div className="qc qc-home">
+    <header className="qc-header"><div className="qc-wrap">
+      <Brand />
+      <nav aria-label="Main">
+        <Link aria-current="page" href="/"><Gamepad2 size={18}/>Play</Link>
+        <Link href="/tournament"><Trophy size={16}/>Tournament</Link>
+        <Link href="/matches"><History size={17}/>Match history</Link>
+      </nav>
+      <Link className="qc-account" href="/dashboard"><CircleUserRound size={20}/>Account</Link>
+    </div></header>
+    <main className="qc-wrap">
+      {recent && <Link className="qc-resume" href={'/match/' + recent.id}><Radio size={18}/><b>Resume</b><span>{summary(recent)}</span><ChevronRight size={17}/></Link>}
+      <section className="qc-hero">
+        <div className="qc-intro">
+          <div className="qc-kicker"><span className="qc-stripes"/>Cricket simulator</div>
+          <h1>Quick <em>Match</em></h1>
+          <div className="qc-pair">{[config.a, config.b].map((id,i) => {
+            const t = FRANCHISE_BY_ID[id]
+            return <span key={id}>{i === 1 && <small>vs</small>}<i style={{background:t.color}}/>{t.short_name}</span>
+          })}<span className="qc-format">{config.format}</span></div>
+          <div className="qc-place"><MapPin size={15}/>{ground.name}<span>·</span><Moon size={14}/>Night</div>
+          <div className="qc-buttons">
+            <button className="qc-action" onClick={play}><Play size={19} fill="currentColor"/>Play match</button>
+            <button className="qc-ghost" onClick={() => {setDraft(config); dialog.current?.showModal()}}><SlidersHorizontal size={17}/>Match settings</button>
+          </div>
         </div>
-        <h1 className="text-5xl sm:text-7xl font-black mb-1 leading-none tracking-tight">
-          <span className="text-[var(--gold)]">Quick</span><span className="text-[var(--cream)]">Cric</span>
-        </h1>
-        <div className="text-sm tracking-[3px] text-[var(--muted)] mb-8 font-medium">ANY MATCH. ANY TIME. YOURS.</div>
-
-        <p className="text-lg sm:text-xl text-[var(--cream)] max-w-xl mb-3 leading-relaxed font-medium">
-          Why wait for the next real fixture? Build the match you want to see
-          and watch it live in 3D — in minutes.
-        </p>
-        <p className="text-sm text-[var(--muted)] max-w-md mb-10 leading-relaxed">
-          Every ball simulated from actual career statistics — Bumrah genuinely bowls like Bumrah,
-          Kohli genuinely chases like Kohli.
-        </p>
-
-        <button
-          onClick={() => { setNavigating('build'); router.push('/setup') }}
-          disabled={!!navigating}
-          className="w-full sm:w-auto px-8 sm:px-12 py-4 bg-[var(--gold)] text-white rounded-xl font-bold tracking-widest text-base sm:text-lg hover:bg-[var(--gold-light)] hover:scale-[1.02] transition-all shadow-[0_8px_24px_rgba(22,115,199,0.35)] disabled:opacity-70 disabled:hover:scale-100"
-        >
-          {navigating === 'build'
-            ? <span className="inline-flex items-center gap-3"><span className="w-5 h-5 border-2 border-white/40 border-t-white rounded-full animate-spin" /> SETTING UP...</span>
-            : 'BUILD YOUR MATCH →'}
-        </button>
-
-        <InstallAppButton />
-
-        {/* Previous matches — only shown once the user has actually played one */}
-        {lastMatch && (
-          <button
-            onClick={() => { setNavigating('matches'); router.push('/matches') }}
-            disabled={!!navigating}
-            className="mt-6 flex items-stretch rounded-lg overflow-hidden shadow-[0_4px_20px_rgba(0,40,80,0.15)] border border-[rgba(0,0,0,0.06)] hover:border-[var(--border-hi)] hover:shadow-[0_6px_24px_rgba(0,40,80,0.2)] transition-all text-left disabled:opacity-70"
-          >
-            <div className="bg-white px-5 py-3 flex flex-col justify-center border-l-4 border-l-[var(--gold)]">
-              <div className="text-[9px] text-[var(--muted)] tracking-widest font-semibold">LAST MATCH</div>
-              <div className="text-sm font-bold text-[var(--cream)] leading-tight">
-                {lastMatch.winnerName} won by {lastMatch.margin}
-              </div>
-              <div className="text-[10px] text-[var(--muted)]">
-                {lastMatch.innings[0].teamName} {lastMatch.innings[0].score}/{lastMatch.innings[0].wickets} · {lastMatch.innings[1].teamName} {lastMatch.innings[1].score}/{lastMatch.innings[1].wickets}
-              </div>
-            </div>
-            <div className="bg-[var(--gold)] px-4 flex flex-col items-center justify-center">
-              {navigating === 'matches'
-                ? <span className="w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin" />
-                : <>
-                    <div className="text-[9px] font-black tracking-widest text-white leading-tight text-center">YOUR PREVIOUS<br/>MATCHES</div>
-                    <div className="text-white text-sm mt-0.5">→</div>
-                  </>}
-            </div>
-          </button>
-        )}
-
-        {/* How it works */}
-        <div className="mt-14 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 w-full">
-          {STEPS.map(({ n, title, desc }) => (
-            <div key={n} className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 text-left hover:shadow-[0_4px_16px_rgba(0,40,80,0.1)] transition-shadow">
-              <div className="font-mono text-xs font-bold text-[var(--gold)] mb-2">{n}</div>
-              <div className="text-sm font-bold text-[var(--cream)] mb-1">{title}</div>
-              <div className="text-xs text-[var(--muted)] leading-relaxed">{desc}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* Stats */}
-        <div className="mt-12 flex flex-wrap justify-center gap-x-10 gap-y-6 text-center">
-          {[
-            { n: '200+', l: 'Real players' },
-            { n: '15', l: 'IPL & WPL squads' },
-            { n: '6', l: 'Match conditions' },
-            { n: '2', l: 'Commentary languages' },
-          ].map(({ n, l }) => (
-            <div key={l}>
-              <div className="text-3xl font-mono font-bold text-[var(--gold)]">{n}</div>
-              <div className="text-xs text-[var(--muted)] mt-1">{l}</div>
-            </div>
-          ))}
-        </div>
-
-        {/* Footer */}
-        <div className="mt-14 pt-6 border-t border-[var(--border)] w-full flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-[11px] text-[var(--muted)]">
-          <span>© {new Date().getFullYear()} QuickCric</span>
-          <a href="/privacy" className="hover:text-[var(--cream)] underline">Privacy policy</a>
-          <a href="mailto:indiaoffers.in@gmail.com" className="hover:text-[var(--cream)] underline">Contact</a>
-        </div>
-      </div>
-    </div>
-  )
+      </section>
+      <Link className="qc-feature" href="/match/showcase">
+        <span className="qc-air"><Radio size={17}/> QC TV</span>
+        <span><strong>The final over</strong><small>12 off 6 · Watch or captain the chase</small></span>
+        <span className="qc-air-action"><Play size={14} fill="currentColor"/>Watch now</span>
+      </Link>
+      <div className="qc-subhead"><h2>Game modes</h2><Link href="/matches">Match history <ArrowRight size={15}/></Link></div>
+      <section className="qc-modes" aria-label="Game modes">
+        {[
+          {title:'Daily challenge', sub:'Chase 12 off 6', href:''},
+          {title:'Custom match', sub:'Build your XI', href:'/setup'},
+          {title:'Tournament', sub:'Play for the cup', href:'/tournament'},
+          {title:'Multiplayer', sub:'Challenge a friend', href:'/multiplayer'},
+        ].map(({title,sub,href},i) => <button className="qc-mode" key={title} onClick={() => router.push(href || daily())}>
+          <span aria-hidden className={'qc-tile tile'+i}/>
+          <span className="qc-mode-text"><strong>{title}</strong><span>{sub}</span></span><ChevronRight size={20}/>
+        </button>)}
+      </section>
+      <InstallAppButton />
+      <footer><span>QuickCric · Simulated matches</span><Link href="/studio">Commentary studio</Link><a href="/arena/final-over.mp3" target="_blank" rel="noreferrer">Hear commentary</a><a href="/arena/credits.txt" target="_blank" rel="noreferrer">Production credits</a><Link href="/privacy">Privacy</Link><a href="mailto:indiaoffers.in@gmail.com">Contact</a></footer>
+    </main>
+    <dialog className="qc-modal" ref={dialog} aria-labelledby="settings">
+      <div className="qc-subhead"><h2 id="settings">Match settings</h2><button className="qc-icon" aria-label="Close" onClick={()=>dialog.current?.close()}><X/></button></div>
+      <div className="qc-options">{['IPL','WPL'].map(l => <button key={l} aria-pressed={league===l} onClick={()=>setDraft({...draft,...(l==='IPL'? {a:'MI',b:'CSK'} : {a:'MIW',b:'DCW'})})}>{l}</button>)}</div>
+      {(['a','b'] as const).map(side => <label key={side}>{side === 'a' ? 'Batting first' : 'Chasing'}
+        <select value={draft[side]} onChange={e=>setDraft({...draft,[side]:e.target.value})}>
+          {FRANCHISES.filter(t=>t.league===league).map(t=><option key={t.id} value={t.id} disabled={t.id===draft[side==='a'?'b':'a']}>{t.name}</option>)}
+        </select></label>)}
+      <label>Venue<select value={draft.ground} onChange={e=>setDraft({...draft,ground:+e.target.value})}>{FALLBACK_STADIUMS.map((s,i)=><option key={s.id} value={i}>{s.name} · {s.city}</option>)}</select></label>
+      <div className="qc-options">{(Object.keys(formats) as Format[]).map(format=><button key={format} aria-pressed={draft.format===format} onClick={()=>setDraft({...draft,format})}>{format}</button>)}</div>
+      <button className="qc-action" onClick={()=>{setConfig(draft); dialog.current?.close()}}>Apply settings</button>
+    </dialog>
+  </div>
 }

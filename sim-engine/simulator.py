@@ -26,6 +26,8 @@ class Outcome(str, Enum):
     WICKET = "W"
     WIDE   = "WD"
     NO_BALL = "NB"
+    BYE = "B"
+    LEG_BYE = "LB"
 
 class PitchType(str, Enum):
     FLAT    = "flat"
@@ -112,6 +114,7 @@ class BallEvent:
     pressure_index: float
     batter_stamina: int
     bowler_stamina: int
+    free_hit: bool = False
 
 
 # ─────────────────────────────────────────────
@@ -233,401 +236,198 @@ class CricketSimulator:
         pitch: PitchType = PitchType.NEUTRAL,
         time_of_play: TimeOfPlay = TimeOfPlay.AFTERNOON,
         stadium_name: str = "Unknown Stadium",
+        bowling_schedules: Optional[dict] = None,
     ):
         self.teams = {"A": team_a_players, "B": team_b_players}
         self.total_overs = total_overs
         self.pitch = pitch
         self.time_of_play = time_of_play
         self.stadium_name = stadium_name
+        self.schedules = bowling_schedules or {}
+        self.chasing = False
         self.pitch_mod = PITCH_MODIFIERS[pitch]
         self.time_mod = TIME_MODIFIERS[time_of_play]
         self.innings_results: list[dict] = []
 
     # ── PUBLIC: simulate one innings ────────────────────────────────
 
-    def simulate_innings(
-        self,
-        batting_team: str,
-        target: Optional[int] = None,
-        over_by_over_callback=None,
-    ) -> dict:
-        """
-        Simulate a full innings. Yields ball events if callback provided.
-        Returns innings summary dict.
-        """
-        bowling_team = "B" if batting_team == "A" else "A"
-        batters = [BatterState(p) for p in self.teams[batting_team]]
-        bowlers = [
-            BowlerState(p)
-            for p in self.teams[bowling_team]
-            if p.bowl_avg is not None or p.role in ["Bowler", "All-rounder"]
-        ]
-        
-        # Ensure we have enough bowlers
-        if len(bowlers) < 4:
-            extras = [BowlerState(p) for p in self.teams[bowling_team] if p not in [b.player for b in bowlers]]
-            bowlers.extend(extras[:4 - len(bowlers)])
+    def simulate_innings(self, batting_team: str, target=None, over_by_over_callback=None):
+        other = "B" if batting_team == "A" else "A"
+        bat = [BatterState(p) for p in self.teams[batting_team]]
+        bowling = self.teams[other]
+        order = self.schedules.get(other)
+        pool = [p for p in bowling if p.bowl_avg or p.role in ("Bowler", "All-rounder")]
+        if order:
+            pool = [p for p in bowling if p.id in order]
+        elif len(pool) < 5:
+            pool += [p for p in bowling if p not in pool][:5-len(pool)]
+        if not bat or not pool:
+            raise ValueError("Both teams need players")
+        bowl = [BowlerState(p) for p in pool]
+        striker, partner = 0, min(1, len(bat)-1)
+        next_in = min(2, len(bat))
+        runs = wickets = balls = 0
+        limit = max(1, len(bat)-1)
+        events, falls, totals = [], [], []
+        extras = {key: 0 for key in ("WD", "NB", "B", "LB")}
+        previous = None
+        free_hit = False
+        self.chasing = target is not None
 
-        bat1_idx = 0
-        bat2_idx = 1 if len(batters) > 1 else 0  # Fallback for 1-player testing
-        next_bat_idx = 2
-        total_runs = 0
-        total_wickets = 0
-        total_balls = 0
-        legal_balls = 0  # deliveries actually bowled — the true ball count
-        ball_events: list[BallEvent] = []
-        fall_of_wickets = []
-        over_runs = []
-        cur_bowler_idx = 0
-        prev_bowler_idx = -1
-        partnership_runs = 0
-        partnership_balls = 0
-        max_overs_per_bowler = math.ceil(self.total_overs / 5)
-
-        def next_bowler():
-            nonlocal cur_bowler_idx, prev_bowler_idx
-            
-            # 1. Ideal candidates: didn't bowl the last over AND haven't exceeded max overs
-            candidates = [
-                (i, b) for i, b in enumerate(bowlers)
-                if i != prev_bowler_idx
-                and b.overs_bowled < max_overs_per_bowler
-            ]
-            
-            # 2. First Fallback: Anyone who didn't bowl the last over (ignores max overs limit)
-            if not candidates:
-                candidates = [(i, b) for i, b in enumerate(bowlers) if i != prev_bowler_idx]
-            
-            # 3. Last Resort Fallback: If the team literally only has 1 bowler, let them bowl again
-            if not candidates:
-                candidates = [(i, b) for i, b in enumerate(bowlers)]
-            
-            # Safety check (should only hit this if the team has 0 players)
-            if not candidates:
-                return
-                
-            # Pick the bowler with the fewest overs bowled. 
-            # If tied, pick the one with the best economy rate.
-            candidates.sort(key=lambda x: (x[1].overs_bowled, x[1].runs_conceded / max(x[1].balls_bowled, 1)))
-            
-            # Update pointers
-            prev_bowler_idx = cur_bowler_idx
-            cur_bowler_idx = candidates[0][0]
+        def finished():
+            return wickets >= limit or (target is not None and runs >= target)
 
         for over in range(self.total_overs):
-            # Dynamic wicket check (allows teams with fewer than 11 players)
-            if total_wickets >= max(1, len(batters) - 1):
+            if finished():
                 break
-            
-            over_run_total = 0
-            next_bowler()
-            bowler_state = bowlers[cur_bowler_idx]
-            bowler_state.overs_bowled += 1
-
-            for ball_in_over in range(1, 7):
-                if total_wickets >= max(1, len(batters) - 1):
-                    break
-                if target and total_runs >= target:
-                    break
-
-                batter_state  = batters[bat1_idx]
-                non_striker_state = batters[bat2_idx] if bat2_idx < len(batters) else batter_state
-                bowler_state  = bowlers[cur_bowler_idx]
-                total_balls   = over * 6 + (ball_in_over - 1)
-                over_label    = f"{over}.{ball_in_over}"
-                pressure      = self._pressure_index(total_runs, total_wickets, total_balls, target)
-                event         = self._simulate_ball(
-                    batter_state, non_striker_state, bowler_state, pressure, over, ball_in_over, over_label
+            if order:
+                bowler = next(b for b in bowl if b.player.id == order[over])
+            else:
+                # Round-robin always leaves a legal final over with five or more options.
+                candidates = [b for b in bowl if b is not previous] or bowl
+                bowler = min(candidates, key=lambda b: b.balls_bowled)
+            previous = bowler
+            start = runs
+            charged = bowler.runs_conceded
+            legal = 0
+            while legal < 6 and not finished():
+                batter = bat[striker]
+                label = f"{over}.{legal + 1}"
+                event = self._simulate_ball(
+                    batter, bat[partner], bowler, self._pressure_index(runs, wickets, balls, target),
+                    over, legal + 1, label, free_hit, wickets
                 )
-                ball_events.append(event)
-                bowler_state.balls_bowled += 1
-                legal_balls += 1
-                over_run_total += event.runs
-
-                if event.is_wicket:
-                    total_wickets += 1
-                    # The delivery was faced, so it counts as a ball for the
-                    # dismissed batter's strike rate.
-                    batter_state.balls += 1
-                    # Credit the bowler — but a run-out is not their wicket.
-                    if event.wicket_type != "Run out":
-                        bowler_state.wickets += 1
-                    fall_of_wickets.append({
-                        "wicket": total_wickets,
-                        "score": total_runs + event.runs,
-                        "over": over_label,
-                        "batter": batter_state.player.name,
-                    })
-                    batter_state.out = True
-                    partnership_runs = 0
-                    partnership_balls = 0
-                    
-                    if next_bat_idx < len(batters):
-                        bat1_idx = next_bat_idx
-                        next_bat_idx += 1
-                    else:
-                        break  # End the over immediately if no batters left
+                events.append(event)
+                value = event.outcome
+                illegal = value in (Outcome.WIDE, Outcome.NO_BALL)
+                free_hit = value == Outcome.NO_BALL or (free_hit and illegal)
+                if not illegal:
+                    legal += 1
+                    balls += 1
+                    bowler.balls_bowled += 1
+                if value != Outcome.WIDE:
+                    batter.balls += 1
+                if value not in (Outcome.BYE, Outcome.LEG_BYE):
+                    bowler.runs_conceded += event.runs
+                if value.value in extras:
+                    extras[value.value] += event.runs
                 else:
-                    total_runs += event.runs
-                    batter_state.runs += event.runs
-                    batter_state.balls += 1
-                    partnership_runs += event.runs
-                    partnership_balls += 1
-                    bowler_state.runs_conceded += event.runs
-
-                    if event.runs in [4]:
-                        batter_state.fours += 1
-                    elif event.runs == 6:
-                        batter_state.sixes += 1
-
-                    # Rotate strike on odd runs
-                    if event.runs % 2 == 1:
-                        bat1_idx, bat2_idx = bat2_idx, bat1_idx
-
-                # Decay stamina
-                batter_state.stamina = max(0, batter_state.stamina - self._stamina_decay_bat(event))
-                bowler_state.stamina = max(0, bowler_state.stamina - 0.5)
-
+                    batter.runs += event.runs
+                    batter.fours += int(event.runs == 4)
+                    batter.sixes += int(event.runs == 6)
+                runs += event.runs
+                batter.stamina = max(0, batter.stamina - self._stamina_decay_bat(event))
+                bowler.stamina = max(0, bowler.stamina - 0.5)
+                if event.is_wicket:
+                    wickets += 1
+                    batter.out = True
+                    bowler.wickets += int(event.wicket_type != "Run out")
+                    falls.append(dict(wicket=wickets, score=runs, over=label, batter=batter.player.name))
+                    if next_in < len(bat) and not finished() and balls < self.total_overs * 6:
+                        striker = next_in
+                        next_in += 1
+                elif not illegal and event.runs % 2:
+                    striker, partner = partner, striker
                 if over_by_over_callback:
-                    over_by_over_callback(event, total_runs, total_wickets, over_label)
+                    over_by_over_callback(event, runs, wickets, label)
+            totals.append(runs-start)
+            if legal == 6:
+                striker, partner = partner, striker
+                bowler.maidens += int(bowler.runs_conceded == charged)
+            bowler.overs_bowled = bowler.balls_bowled // 6
 
-            # End of over — rotate strike
-            bat1_idx, bat2_idx = bat2_idx, bat1_idx
-            over_runs.append(over_run_total)
+        def overs(n):
+            return f"{n//6}.{n%6}"
 
-            # Check maiden
-            if over_run_total == 0:
-                bowler_state.maidens += 1
-
-        # Batting scorecard
-        batting_scorecard = [
-            {
-                "player_id": b.player.id,
-                "name": b.player.name,
-                "runs": b.runs,
-                "balls": b.balls,
-                "fours": b.fours,
-                "sixes": b.sixes,
-                "out": b.out,
-                "sr": round((b.runs / b.balls * 100) if b.balls > 0 else 0, 1),
-            }
-            for b in batters[:next_bat_idx]
-        ]
-
-        # Bowling figures
-        bowling_figures = [
-            {
-                "player_id": bw.player.id,
-                "name": bw.player.name,
-                "overs": f"{bw.overs_bowled}.{bw.balls_bowled % 6}",
-                "runs": bw.runs_conceded,
-                "wickets": bw.wickets,
-                "economy": round(bw.runs_conceded / bw.overs_bowled if bw.overs_bowled > 0 else 0, 2),
-                "maidens": bw.maidens,
-            }
-            for bw in bowlers if bw.overs_bowled > 0
-        ]
-
-        result = {
-            "batting_team": batting_team,
-            "bowling_team": bowling_team,
-            "total": total_runs,
-            "wickets": total_wickets,
-            "overs": f"{legal_balls // 6}.{legal_balls % 6}",
-            "balls": legal_balls,
-            "target": (total_runs + 1) if not target else None,
-            "over_runs": over_runs,
-            "fall_of_wickets": fall_of_wickets,
-            "batting_scorecard": batting_scorecard,
-            "bowling_figures": bowling_figures,
-            "ball_events": ball_events,
-            "top_scorer": max(batting_scorecard, key=lambda x: x["runs"]) if batting_scorecard else None,
-            "best_bowler": max(bowling_figures, key=lambda x: x["wickets"]) if bowling_figures else None,
-        }
+        batting = [dict(player_id=b.player.id, name=b.player.name, runs=b.runs,
+                        balls=b.balls, fours=b.fours, sixes=b.sixes, out=b.out,
+                        sr=round(100*b.runs/max(1, b.balls), 1)) for b in bat[:next_in]]
+        figures = [dict(player_id=b.player.id, name=b.player.name, overs=overs(b.balls_bowled),
+                        runs=b.runs_conceded, wickets=b.wickets, maidens=b.maidens,
+                        economy=round(b.runs_conceded*6/b.balls_bowled, 2) if b.balls_bowled else 0)
+                   for b in bowl if b.balls_bowled or b.runs_conceded]
+        result = dict(batting_team=batting_team, bowling_team=other, total=runs, wickets=wickets,
+                      overs=overs(balls), balls=balls, extras=extras, over_runs=totals,
+                      target=runs + 1 if target is None else None, fall_of_wickets=falls,
+                      batting_scorecard=batting, bowling_figures=figures, ball_events=events,
+                      top_scorer=max(batting, key=lambda b: b["runs"], default=None),
+                      best_bowler=max(figures, key=lambda b: (b["wickets"], -b["runs"]), default=None))
         self.innings_results.append(result)
         return result
 
-    # ── BALL SIMULATION ─────────────────────────────────────────────
+    def _simulate_ball(self, batter, non_striker, bowler, pressure, over, ball_in_over,
+                       label, free_hit=False, wickets=0):
+        a, b = batter.player, bowler.player
+        bowl_type = b.bowl_type or "Medium"
+        spin = bowl_type == "Spin"
+        odi = self.total_overs > 20
+        phase = over / self.total_overs
+        end = phase >= (0.8 if odi else 0.75)
+        power = phase < (0.2 if odi else 0.3)
+        affinity = a.bat_vs_spin if spin else a.bat_vs_pace
+        def clamp(x, lo, hi):
+            return max(lo, min(x, hi))
 
-    def _simulate_ball(
-        self,
-        batter: BatterState,
-        non_striker: BatterState,
-        bowler: BowlerState,
-        pressure: float,
-        over: int,
-        ball_in_over: int,
-        label: str,
-    ) -> BallEvent:
-        """Compute outcome of a single delivery."""
-
-        # Base probabilities
-        p_wkt  = 0.072
-        p_six  = 0.095
-        p_four = 0.155
-        p_dot  = 0.215
-        p_one  = 0.270
-        p_two  = 0.110
-        p_three = 0.025
-
-        # ── BATTER adjustments ──────────────────────────────────────
-        style = batter.player.bat_style
-        if style == "aggressive":
-            p_six  *= 1.25
-            p_four *= 1.15
-            p_wkt  *= 1.05
-        elif style == "defensive":
-            p_dot  *= 1.20
-            p_wkt  *= 0.85
-            p_six  *= 0.70
-
-        # Batting average quality
-        avg = batter.player.bat_avg
-        avg_factor = avg / 40.0  # normalize around 40
-        p_wkt  *= (1 / max(avg_factor, 0.5))
-        p_six  *= avg_factor
-        p_four *= avg_factor
-
-        # Form influence
-        form_f = max(batter.player.form, 1) / 75.0  # guard against form=0 → div-by-zero
-        p_six  *= form_f
-        p_four *= form_f
-        p_wkt  /= form_f
-
-        # Stamina decay — tired batter more prone to wicket
-        stamina_f = batter.stamina / 100.0
-        p_wkt  *= (1.2 - 0.2 * stamina_f)
-        p_six  *= (0.8 + 0.2 * stamina_f)
-
-        # Consecutive dots → rash shot
-        if batter.dots_in_row >= 4:
-            p_six  *= 1.18
-            p_four *= 1.10
-            p_wkt  *= 1.12
-
-        # ── BOWLER adjustments ──────────────────────────────────────
-        bowl_type = bowler.player.bowl_type or "Medium"
-        if bowl_type == "Fast":
-            p_wkt  *= 1.08
-            # vs pace modifier
-            if batter.player.bat_vs_pace < 1.0:
-                p_wkt *= 1 / batter.player.bat_vs_pace
-        elif bowl_type == "Spin":
-            p_wkt  *= 1.05
-            p_dot  *= 1.08
-            if batter.player.bat_vs_spin < 1.0:
-                p_wkt *= 1 / batter.player.bat_vs_spin
-
-        # Bowl avg quality
-        bowl_avg = bowler.player.bowl_avg or 35.0
-        bowl_f = 30.0 / bowl_avg
-        p_wkt *= bowl_f
-
-        # Bowler stamina
-        bow_stam_f = bowler.stamina / 100.0
-        p_wkt *= (0.85 + 0.15 * bow_stam_f)
-
-        # ── PITCH modifiers ─────────────────────────────────────────
-        p_six  *= self.pitch_mod["six"]
-        p_four *= self.pitch_mod["four"]
-        p_wkt  *= self.pitch_mod["wicket"]
-        p_dot  *= self.pitch_mod["dot"]
-
-        # ── TIME modifiers ──────────────────────────────────────────
-        p_six  *= self.time_mod["batting"]
-        p_four *= self.time_mod["batting"]
-        if bowl_type == "Fast":
-            p_wkt *= self.time_mod["swing"]
-
-        # ── PRESSURE ────────────────────────────────────────────────
-        if pressure > 0.7:
-            p_six *= 1.15
-            p_wkt *= 1.12
-        elif pressure < 0.3:
-            p_dot *= 1.08  # Comfortable batting
-
-        # ── OVER phase ──────────────────────────────────────────────
-        if over < 6:
-            p_wkt  *= 1.08
-            p_four *= 1.10
-        elif over < 15:
-            p_dot  *= 1.05
+        venue = {"Wankhede Stadium": 1.05, "Melbourne Cricket Ground": 0.95,
+                 "Lord's": 0.96, "Eden Gardens": 1.02}.get(self.stadium_name, 1)
+        swing = 1 if spin else self.time_mod["swing"] ** (0.7 if power else 0.25)
+        turn = 1.1 if spin and self.pitch in (PitchType.SPIN, PitchType.DUSTY) else 1
+        dew = 1.06 if self.chasing and self.time_of_play in (TimeOfPlay.EVENING, TimeOfPlay.NIGHT) else 1
+        skill = clamp((a.bat_avg-30)/100 + (a.form-80)/350 + (affinity-1)*0.5, -0.23, 0.2)
+        threat = clamp((28-(b.bowl_avg or 40))/65, -0.23, 0.22)
+        attack = clamp((a.bat_sr-130)/115, -0.48, 0.38)
+        attack += {"aggressive": 0.05, "defensive": -0.04}.get(a.bat_style, 0)
+        attack += 0.15 if pressure > 0.7 else 0
+        attack += 0.04 if batter.dots_in_row >= 4 else 0
+        pace = clamp(1+attack+skill*0.5+((b.bowl_economy or 8)-7.5)/20, 0.5, 1.48)
+        pace *= venue * dew * self.time_mod["batting"] ** 0.55
+        pace *= 1.6 if free_hit else 1
+        risk = (0.023 if odi else 0.042) * (1+threat-skill+attack*0.2)
+        # Lower order protects the last wickets, especially after a collapse.
+        if wickets >= 6 and pressure < .7:
+            risk *= .80
+        risk *= self.pitch_mod["wicket"] ** 0.6 * turn * swing / dew
+        risk *= (1.55 if end else 1.02 if power else 0.87)
+        risk *= 1 + (100-batter.stamina)/500 - (100-bowler.stamina)/600
+        p6 = (0.021 if odi else 0.073) * pace * self.pitch_mod["six"] * (1.43 if end else 0.96 if power else 0.81)
+        p4 = (0.079 if odi else 0.131) * pace * self.pitch_mod["four"] * (1.18 if power else 1.08 if end else 0.94)
+        probabilities = [
+            (Outcome.WIDE, .032), (Outcome.NO_BALL, .008),
+            (Outcome.BYE, .004), (Outcome.LEG_BYE, .011),
+            (Outcome.WICKET, 0 if free_hit else risk),
+            (Outcome.SIX, p6), (Outcome.FOUR, p4), (Outcome.THREE, .0025),
+            (Outcome.TWO, .064), (Outcome.ONE, .358 if odi else .393),
+        ]
+        draw = random.random()
+        outcome = Outcome.DOT
+        for key, weight in probabilities:
+            draw -= weight
+            if draw < 0:
+                outcome = key
+                break
+        runs = int(outcome.value) if outcome.value.isdigit() else int(outcome != Outcome.WICKET)
+        batter.dots_in_row = batter.dots_in_row + 1 if outcome == Outcome.DOT else 0
+        delivery = random.choice(DELIVERY_TYPES_SPIN if spin else
+                                 DELIVERY_TYPES_FAST if bowl_type == "Fast" else DELIVERY_TYPES_MEDIUM)
+        wicket = None
+        anim = self._get_animation(outcome, batter)
+        if outcome == Outcome.WICKET:
+            wicket = random.choices(["Caught", "Bowled", "LBW", "Run out", "Stumped"],
+                                    weights=[55, 22, 12, 7, 7 if spin else 0])[0]
+            anim = wicket.lower().replace(" ", "_") + "_wicket"
+            commentary = f"{wicket}! {a.name} departs for {batter.runs} off {batter.balls + 1}."
+        elif outcome in (Outcome.WIDE, Outcome.NO_BALL, Outcome.BYE, Outcome.LEG_BYE):
+            commentary = {Outcome.WIDE: "Wide down the leg side. One extra.",
+                          Outcome.NO_BALL: "Overstepped! One extra and a free hit.",
+                          Outcome.BYE: "Past the keeper. One bye.",
+                          Outcome.LEG_BYE: "Off the pad for a leg bye."}[outcome]
         else:
-            p_six  *= 1.20
-            p_four *= 1.12
-            p_wkt  *= 1.08
-
-        # ── NORMALISE ───────────────────────────────────────────────
-        total = p_wkt + p_six + p_four + p_three + p_two + p_one + p_dot
-        p_wkt, p_six, p_four = p_wkt/total, p_six/total, p_four/total
-        p_three, p_two, p_one, p_dot = p_three/total, p_two/total, p_one/total, p_dot/total
-
-        # ── ROLL ────────────────────────────────────────────────────
-        rng = random.random()
-        if rng < p_wkt:
-            outcome = Outcome.WICKET
-            runs = 0
-        elif rng < p_wkt + p_six:
-            outcome = Outcome.SIX
-            runs = 6
-        elif rng < p_wkt + p_six + p_four:
-            outcome = Outcome.FOUR
-            runs = 4
-        elif rng < p_wkt + p_six + p_four + p_three:
-            outcome = Outcome.THREE
-            runs = 3
-        elif rng < p_wkt + p_six + p_four + p_three + p_two:
-            outcome = Outcome.TWO
-            runs = 2
-        elif rng < p_wkt + p_six + p_four + p_three + p_two + p_one:
-            outcome = Outcome.ONE
-            runs = 1
-        else:
-            outcome = Outcome.DOT
-            runs = 0
-
-        # Update batter dot tracker
-        if outcome == Outcome.DOT:
-            batter.dots_in_row += 1
-        else:
-            batter.dots_in_row = 0
-
-        # ── DELIVERY DETAILS ────────────────────────────────────────
-        delivery_types = (
-            DELIVERY_TYPES_FAST if bowl_type == "Fast"
-            else DELIVERY_TYPES_SPIN if bowl_type == "Spin"
-            else DELIVERY_TYPES_MEDIUM
-        )
-        delivery = random.choice(delivery_types)
-        speed = self._get_speed(bowl_type, outcome)
-        anim  = self._get_animation(outcome, batter)
-        land  = self._get_landing(outcome)
-        comm  = self._get_commentary(outcome, batter.player.name, bowler.player.name, delivery, batter.runs)
-        w_type = random.choice(WICKET_TYPES) if outcome == Outcome.WICKET else None
-
-        return BallEvent(
-            over=over,
-            ball=ball_in_over,
-            label=label,
-            batter_name=batter.player.name,
-            non_striker_name=non_striker.player.name,
-            bowler_name=bowler.player.name,
-            outcome=outcome,
-            runs=runs,
-            is_wicket=(outcome == Outcome.WICKET),
-            wicket_type=w_type,
-            speed_kmh=speed,
-            delivery_type=delivery,
-            commentary=comm,
-            animation_key=anim,
-            landing_x=land[0],
-            landing_z=land[1],
-            pressure_index=round(pressure, 3),
-            batter_stamina=batter.stamina,
-            bowler_stamina=bowler.stamina,
-        )
-
-    # ── HELPERS ─────────────────────────────────────────────────────
+            commentary = self._get_commentary(outcome, a.name, b.name, delivery, batter.runs)
+        x, z = self._get_landing(outcome)
+        return BallEvent(over, ball_in_over, label, a.name, non_striker.player.name, b.name,
+                         outcome, runs, wicket is not None, wicket, self._get_speed(bowl_type, outcome),
+                         delivery, commentary, anim, x, z, round(pressure, 3),
+                         batter.stamina, bowler.stamina, free_hit)
 
     def _pressure_index(
         self,
@@ -739,13 +539,14 @@ class CricketSimulator:
         if top_bat and top_bowl:
             motm = top_bat if top_bat["runs"] >= top_bowl["wickets"] * 20 else top_bowl
 
+        a, b = (inn1, inn2) if inn1["batting_team"] == "A" else (inn2, inn1)
         return {
             "winner": winner,
             "margin": margin,
-            "team_a_score": f"{s1}/{w1}",
-            "team_b_score": f"{s2}/{w2}",
-            "team_a_overs": inn1["overs"],
-            "team_b_overs": inn2["overs"],
+            "team_a_score": "{total}/{wickets}".format(**a),
+            "team_b_score": "{total}/{wickets}".format(**b),
+            "team_a_overs": a["overs"],
+            "team_b_overs": b["overs"],
             "man_of_match": motm,
             "top_scorer": top_bat,
             "best_bowler": top_bowl,

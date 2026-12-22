@@ -23,7 +23,7 @@ app = FastAPI(title="CricketVerse Sim Engine", version="1.0.0")
 
 ALLOWED_ORIGINS = os.getenv(
     "CORS_ORIGINS", 
-    "http://localhost:3000,https://cricketverse.app"
+    "http://localhost:3000,https://cricketverse.app,https://quickcric.online"
 ).split(",")
 
 app.add_middleware(
@@ -71,6 +71,7 @@ class StartMatchRequest(BaseModel):
     stadium_name: str = "Unknown"
     team_a_players: list[PlayerInput]
     team_b_players: list[PlayerInput]
+    bowling_schedules: Optional[dict[str, list[str]]] = None
     toss_winner: str                   # 'A' or 'B'
     toss_decision: str                 # 'bat' or 'field'
 
@@ -97,6 +98,7 @@ def player_input_to_stats(p: PlayerInput) -> PlayerStats:
 def ball_event_to_dict(ev: BallEvent, score: int, wickets: int) -> dict:
     return {
         "over": ev.over,
+        "free_hit": ev.free_hit,
         "ball": ev.ball,
         "label": ev.label,
         "batter": ev.batter_name,
@@ -137,6 +139,29 @@ def start_match(req: StartMatchRequest):
     batting_first = req.toss_winner if req.toss_decision == "bat" \
                     else ("B" if req.toss_winner == "A" else "A")
 
+    prior = active_sessions.get(req.match_id)
+    if prior:
+        if prior["request"] != req:
+            raise HTTPException(status_code=409, detail="Match ID already in use")
+        return {"match_id": req.match_id, "batting_first": prior["batting_first"],
+                "status": prior["status"], "ws_url": f"/match/{req.match_id}/live"}
+    if (req.total_overs < 1 or req.total_overs > 50 or req.toss_winner not in ("A", "B")
+            or req.toss_decision not in ("bat", "bowl", "field")
+            or req.pitch not in [p.value for p in PitchType]
+            or req.time_of_play not in [t.value for t in TimeOfPlay]):
+        raise HTTPException(status_code=422, detail="Invalid match conditions")
+    for side, players in (("A", req.team_a_players), ("B", req.team_b_players)):
+        ids = {p.id for p in players}
+        if len(players) != 11 or len(ids) != 11:
+            raise HTTPException(status_code=422, detail="Select eleven distinct players per side")
+        rotation = (req.bowling_schedules or {}).get(side)
+        if rotation is not None and (
+            len(rotation) != req.total_overs or not set(rotation).issubset(ids)
+            or any(a == b for a, b in zip(rotation, rotation[1:]))
+            or any(rotation.count(i) > (req.total_overs + 4)//5 for i in ids)
+        ):
+            raise HTTPException(status_code=422, detail=f"Invalid bowling schedule for {side}")
+
     team_a = [player_input_to_stats(p) for p in req.team_a_players]
     team_b = [player_input_to_stats(p) for p in req.team_b_players]
 
@@ -147,10 +172,12 @@ def start_match(req: StartMatchRequest):
         pitch=PitchType(req.pitch),
         time_of_play=TimeOfPlay(req.time_of_play),
         stadium_name=req.stadium_name,
+        bowling_schedules=req.bowling_schedules,
     )
 
     active_sessions[req.match_id] = {
         "sim": sim,
+        "request": req,
         "batting_first": batting_first,
         "total_overs": req.total_overs,
         "innings": 1,
@@ -255,10 +282,11 @@ async def match_websocket(websocket: WebSocket, match_id: str):
             elif action == "over":
                 # Bowl remaining balls in current over
                 session_ref = active_sessions.get(match_id, {})
+                phase = session_ref.get("innings")
                 current_over = session_ref.get("balls", 0) // 6
                 while True:
                     s = active_sessions.get(match_id, {})
-                    if not s.get("ball_queue") or s.get("balls", 0) // 6 != current_over:
+                    if s.get("innings") != phase or not s.get("ball_queue") or s.get("balls", 0) // 6 != current_over:
                         break
                     await _send_next_ball(websocket, match_id)
                     await asyncio.sleep(0.05)
@@ -296,7 +324,9 @@ async def match_websocket(websocket: WebSocket, match_id: str):
 async def _send_next_ball(ws: WebSocket, match_id: str):
     """Pop next pre-computed ball from queue and send to client."""
     session = active_sessions.get(match_id)
-    if not session or not session["ball_queue"]:
+    if not session or session["status"] == "complete":
+        return
+    if not session["ball_queue"]:
         # Check if innings over
         await _handle_innings_end(ws, match_id)
         return
@@ -308,7 +338,7 @@ async def _send_next_ball(ws: WebSocket, match_id: str):
     else:
         session["score"] += ev.runs
 
-    session["balls"] += 1
+    session["balls"] += int(ev.outcome not in (Outcome.WIDE, Outcome.NO_BALL))
     payload = ball_event_to_dict(ev, session["score"], session["wickets"])
     await ws.send_text(json.dumps({"type": "ball", "data": payload}))
 

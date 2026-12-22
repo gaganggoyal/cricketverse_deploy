@@ -35,7 +35,7 @@ html {
 body {
   background: var(--dark);
   color: var(--cream);
-  font-family: 'Inter', system-ui, sans-serif;
+  font-family: 'Inter Variable', system-ui, sans-serif;
   min-height: 100vh;
   /* Decorative absolutely-positioned arcs bleed past the viewport edge on
      phones — never let them create a sideways scroll. */

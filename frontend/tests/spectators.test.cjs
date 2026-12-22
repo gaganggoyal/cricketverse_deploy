@@ -1,0 +1,138 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const { NullEngine }=require('@babylonjs/core/Engines/nullEngine')
+const { Scene }=require('@babylonjs/core/scene')
+const { advance, current, showcase }=require('../src/game/engine')
+const { decisionTime, secondsAt, playback }=require('../src/game/flight')
+const { stands }=require('../src/components/match/stands')
+
+const over=ending=>current(advance(showcase(ending),'innings')).events
+const [,four,,,,six]=over('win')
+const caught=over('catch').at(-1)
+const saved=over('saved').at(-1)
+const reaction=(event,seconds)=>playback(event,(secondsAt(event,decisionTime(event))+seconds)/secondsAt(event,1))
+const transforms=mesh=>mesh._thinInstanceDataStorage.matrixData
+const colours=mesh=>mesh.getVertexBuffer('instanceColor').getData()
+
+function setup(t,compact){
+  const engine=new NullEngine()
+  const scene=new Scene(engine)
+  t.after(()=>engine.dispose())
+  const draw=stands(scene,'#0000ff','#ff0000',compact)
+  draw(undefined,0)
+  return {draw,part:name=>scene.getMeshByName('fans-'+name)}
+}
+
+// The two wrist positions of the same supporter should bracket the sign,
+// including while it is tilted halfway between their lap and the air.
+function grips(arms,cards) {
+  let seat=0
+  for(let i=0;i<cards.length;i+=16){
+    const up=cards[i+5],back=-cards[i+9]
+    assert.ok(Math.abs(up*up+back*back-1)<1e-6,'sign must keep its full height')
+    const miss=(j,side)=>Math.hypot(...[0,1,2].map(axis=>
+      arms[j+12+axis]+arms[j+4+axis]-cards[i+12+axis]-side*.249*cards[i+axis]))
+    while(seat<arms.length&&miss(seat,-1)>.0001)seat+=32
+    assert.ok(seat<arms.length && miss(seat+16,1)<.0001,'sign should sit between both hands')
+    seat+=32
+  }
+}
+
+for(const [mode,compact,count] of [['compact',true,1296],['full',false,3312]]){
+  test(mode+' terraces keep face details visible and separate instance colours from vertex shading',t=>{
+    const {part}=setup(t,compact)
+    const terrace=part(mode)
+    assert.ok(terrace.getVerticesData('normal')[1]>.99,'top faces up')
+    assert.ok(terrace.getVerticesData('normal').at(-1)<-.95,'risers face inward')
+    for(const name of ['head','arms','jersey','hair']){
+      const mesh=part(name)
+      const instances=name==='arms'?count*2:count
+      assert.equal(mesh.thinInstanceCount,instances)
+      assert.equal(mesh.getVerticesData('color').length,mesh.getTotalVertices()*4)
+      assert.equal(colours(mesh).length,instances*4)
+      assert.ok(colours(mesh).every((n,i)=>i%4===3?n===1:n>=0&&n<=1))
+    }
+    const hair=transforms(part('hair')),head=transforms(part('head'))
+    let caps=0
+    for(let i=0;i<head.length;i+=16){
+      if(Math.hypot(hair[i+8],hair[i+10])<1.5)continue
+      caps++
+      assert.ok(hair[i+13]-.011*hair[i+5]>head[i+13]+.032,'cap should clear the eyes')
+    }
+    assert.ok(caps>count*.15)
+  })
+
+  test(mode+' crowd delays boundary signs until the rope, keeps both hands on them and rewinds cleanly',t=>{
+    const {draw,part}=setup(t,compact)
+    const arms=transforms(part('arms'))
+    for(const [e,name,other] of [[six,'six','four'],[four,'four','six']]){
+      const card=part(name)
+      assert.ok(card.getVerticesData('normal').every((n,i)=>i%3!==2||n<-.99),'digit faces pitch')
+      draw(e,decisionTime(e))
+      assert.ok(!card.isEnabled()&&!part(other).isEnabled())
+      const mid=reaction(e,.46)
+      draw(e,mid)
+      assert.ok(card.isEnabled()&&!part(other).isEnabled())
+      assert.ok(card.thinInstanceCount>count*.04)
+      const signs=transforms(card)
+      assert.ok(signs.some((v,i)=>i%16===5&&v>.05&&v<.95),'supporters lift at different times')
+      grips(arms,signs)
+      const snapshot=signs.slice(),pose=arms.slice()
+      draw(e,1)
+      grips(arms,signs)
+      assert.ok(signs.every((v,i)=>i%16!==5||v===1))
+      draw(caught,1)
+      assert.ok(!card.isEnabled()&&!part(other).isEnabled())
+      draw(e,mid)
+      assert.deepEqual(signs,snapshot)
+      assert.deepEqual(arms,pose)
+    }
+  })
+
+  test(mode+' supporters for opposite teams rise for the six or the successful defence',t=>{
+    const {draw,part}=setup(t,compact)
+    const shirts=colours(part('jersey'))
+    const heads=transforms(part('head'))
+    draw(six,1)
+    const win=heads.slice()
+    for(const e of [caught,saved]){
+      draw(e,1)
+      assert.ok(!part('four').isEnabled()&&!part('six').isEnabled())
+      let batting=0,bowling=0
+      for(let i=0;i<count;i++){
+        const j=i*16+13,delta=win[j]-heads[j]
+        if(shirts[i*4+2]===1){batting++;assert.ok(delta>.1)}
+        if(shirts[i*4]===1){bowling++;assert.ok(delta<-.1)}
+      }
+      assert.ok(batting>count*.2&&bowling>count*.2)
+    }
+  })
+
+  test(mode+' spectators follow the lofted ball and the section near the shot reacts first',t=>{
+    const {draw,part}=setup(t,compact)
+    const heads=transforms(part('head'))
+    const shirts=colours(part('jersey'))
+    draw(six,.42)
+    const before=heads.slice()
+    draw(six,.67)
+    // Faces look along local -Z. Its world Y should be positive at the apex.
+    assert.ok(heads.every((n,i)=>i%16!==9||n<-.08))
+    assert.ok(!part('six').isEnabled())
+    const apex=heads.slice()
+    draw(six,reaction(six,.5))
+    const {x,z}=six.landing
+    const near=[],far=[]
+    for(let j=0;j<heads.length;j+=16){
+      if(shirts[j/4+2]!==1)continue
+      const alignment=(heads[j+12]*x-heads[j+14]*z)/(Math.hypot(x,z)*Math.hypot(heads[j+12],heads[j+14]))
+      const rise=heads[j+13]-before[j+13]
+      if(alignment>.8)near.push(rise)
+      if(alignment<-.8)far.push(rise)
+    }
+    const average=values=>values.reduce((sum,v)=>sum+v,0)/values.length
+    assert.ok(average(near)>average(far)+.08)
+    draw(six,.67)
+    assert.deepEqual(heads,apex)
+    assert.ok(!part('six').isEnabled())
+  })
+}

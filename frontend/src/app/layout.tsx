@@ -1,33 +1,36 @@
 import type { Metadata, Viewport } from 'next'
-import { Inter } from 'next/font/google'
+import '@fontsource-variable/inter/index.css'
+import '@fontsource/barlow-condensed/latin-700.css'
+import '@fontsource/barlow-condensed/latin-800-italic.css'
 import Script from 'next/script'
 import { PWARegister } from '@/components/ui/PWARegister'
 import './globals.css'
+import './arena.css'
 
 // Set at build time; the AdSense loader and every AdSlot stay off until then.
 const ADSENSE_CLIENT = process.env.NEXT_PUBLIC_ADSENSE_CLIENT
 
-const inter = Inter({ subsets: ['latin'], display: 'swap' })
-const APP_URL = 'https://cricketverse.app'
-const APP_DESC = 'AI cricket match simulator with 200+ real players. Watch any match live in 3D — ball-by-ball from real career stats. Free to start.'
+
+const APP_URL = 'https://quickcric.online'
+const APP_DESC = 'Play cricket with custom XIs, captain each delivery or watch a simulated broadcast with ball-by-ball commentary.'
 
 export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
-  title: { default: 'QuickCric — AI Cricket Match Simulator', template: '%s | QuickCric' },
+  title: { default: 'QuickCric — Cricket Match Simulator', template: '%s | QuickCric' },
   description: APP_DESC,
   keywords: ['cricket simulator','AI cricket','fantasy cricket','T20 cricket','Virat Kohli','IPL simulator'],
   openGraph: {
-    type: 'website', siteName: 'QuickCric', title: 'QuickCric — AI Cricket Match Simulator',
-    description: APP_DESC, images: [{ url: `${APP_URL}/og-image.png`, width: 1200, height: 630 }],
+    type: 'website', siteName: 'QuickCric', title: 'QuickCric — Cricket Match Simulator',
+    description: APP_DESC, images: [{ url: `${APP_URL}/arena/hero.webp`,  }],
   },
-  twitter: { card: 'summary_large_image', creator: '@cricketverse', images: [`${APP_URL}/og-image.png`] },
+  twitter: { card: 'summary_large_image', creator: '@cricketverse', images: [`${APP_URL}/arena/hero.webp`] },
   robots: { index: true, follow: true },
   manifest: '/manifest.json',
   icons: { icon: '/icons/icon-32.png', apple: '/icons/icon-180.png' },
   appleWebApp: { capable: true, statusBarStyle: 'default', title: 'QuickCric' },
 }
 export const viewport: Viewport = {
-  themeColor: '#eaf3fb',
+  themeColor: '#090e19',
   colorScheme: 'light',
   width: 'device-width',
   initialScale: 1,
@@ -47,7 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       </head>
-      <body className={inter.className}>
+      <body>
         <PWARegister />
         {ADSENSE_CLIENT && (
           <Script

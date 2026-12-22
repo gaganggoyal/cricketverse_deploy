@@ -1,5 +1,6 @@
 import { NextRequest } from 'next/server'
 import { handler, ok, clampLimit } from '@/lib/api-helpers'
+import { ALL_PLAYERS } from '@/data/players'
 import { query } from '@/lib/db'
 
 export const dynamic = 'force-dynamic'
@@ -38,5 +39,15 @@ export const GET = handler(async (req: NextRequest) => {
                LIMIT ?`
   params.push(clampLimit(p.get('limit'), 50, 500))
 
-  return ok(await query(sql, params))
+  try {
+    return ok(await query(sql, params))
+  } catch {
+    console.warn('[players] Database unavailable, using bundled squads')
+    const rows = ALL_PLAYERS.filter(row =>
+      (!search || row.name.toLowerCase().includes(search.toLowerCase())) &&
+      (!role || row.role === role) && (!country || row.country_code === country) &&
+      (!format || row.formats.includes(format))
+    ).sort((a,b) => b.bat_avg-a.bat_avg || a.name.localeCompare(b.name))
+    return ok(rows.slice(0,clampLimit(p.get('limit'),50,500)), { headers: {'X-QuickCric-Source':'bundled'} })
+  }
 })

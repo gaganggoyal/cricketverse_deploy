@@ -1,0 +1,49 @@
+QuickCric production credits
+
+Earlier ten-second preview
+“WWS FootballAustriavs.Sweden.ogg” by Work With Sounds / Torsten Nilsson
+Ernst Happel Stadium, Vienna, 8 September 2014
+https://commons.wikimedia.org/wiki/File:WWS_FootballAustriavs.Sweden.ogg
+Licensed under Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+QuickCric trimmed, layered, filtered, levelled and faded excerpts of this recording and encoded them as stands.mp3 and roar.mp3. The recording is of a football crowd. The ten-second preview.mp3 mixes these tracks with three commentary clips.
+
+English commentary
+Original scripts rendered with synthetic Kokoro v1 voices bm_george and bf_emma.
+https://github.com/thewh1teagle/kokoro-onnx
+
+Hindi and Punjabi speech uses installed device voices when available.
+
+Cricket ambience for the match
+“Cricket (Sport)” by OroborosNZ on freesound.org
+https://freesound.org/people/OroborosNZ/sounds/141250/
+CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+Filtered, levelled and faded excerpts from the MP3 preview are used for terrace.mp3 and surge.mp3.
+The audio-only final-over.mp3, final-over-catch.mp3 and final-over-saved.mp3 mix both cricket tracks with synthetic English commentary and generated impacts.
+
+Player models and motion
+Six close-up head meshes and textures adapted from Mint, CC0 1.0
+https://mint.gg/free-3d-models/collection/male-heads/realistic
+https://creativecommons.org/publicdomain/zero/1.0/
+QuickCric fitted the bearded, South Asian, African, Latin American, Middle Eastern
+and European male heads to the gaze and helmet geometry, reduced the polygon
+counts, converted the colour and normal maps to WebP and added eyelid
+movement. QuickCric generated hair and beard geometry along the fitted
+surfaces, using the source colours to place the locks.
+
+Heads and fitted clothing derived from the MakeHuman base mesh and its clothing helper, CC0
+Copyright 2020 Data Collection AB, Joel Palmius, Jonas Hauquier
+https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.md
+https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj
+
+Facial texture crops and short01 hair mesh and texture from the MakeHuman system assets.
+QuickCric uses six cropped face maps, fitted hair, custom facial profiles and procedural facial hair.
+https://download.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+CC0 1.0 https://creativecommons.org/publicdomain/zero/1.0/
+
+The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+Run cycle sampled from CMU 09_01. BVH conversion by Bruce Hahne.
+https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt
+https://github.com/una-dinosauria/cmu-mocap/blob/master/data/009/09_01.bvh
+Cricket-specific actions are animated in code.

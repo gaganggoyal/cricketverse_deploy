@@ -15,9 +15,8 @@ import { NextResponse, type NextRequest } from 'next/server'
 const SESSION_COOKIE = 'qc_session'
 
 export function middleware(request: NextRequest) {
-  // Segment-aware matching: a bare startsWith('/match') would also capture
-  // /matches (the local, public match-history page).
-  const protectedPaths = ['/dashboard', '/match', '/leaderboard']
+  // Guest play and locally saved matches are public. Account APIs still require a session.
+  const protectedPaths = ['/dashboard', '/leaderboard']
   const { pathname } = request.nextUrl
   const isProtected = protectedPaths.some(p => pathname === p || pathname.startsWith(p + '/'))
 

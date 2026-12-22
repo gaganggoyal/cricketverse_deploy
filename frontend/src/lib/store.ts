@@ -38,7 +38,8 @@ export const useSetupStore = create<SetupStore>()(persist((set) => ({
   setup: {},
   setStep: (step) => set({ step }),
   setFormat: (format, total_overs) =>
-    set((s) => ({ setup: { ...s.setup, format: format as any, total_overs } })),
+    set((s) => ({ setup: { ...s.setup, format: format as MatchSetup['format'], total_overs,
+      ...(total_overs === s.setup.total_overs ? {} : {bowling_plan_a:[],bowling_plan_b:[],bowling_order_a:[],bowling_order_b:[]}) } })),
   setStadium: (stadium) =>
     set((s) => ({ setup: { ...s.setup, stadium } })),
   setPitch: (pitch) =>
@@ -46,15 +47,15 @@ export const useSetupStore = create<SetupStore>()(persist((set) => ({
   setTimeOfPlay: (time_of_play) =>
     set((s) => ({ setup: { ...s.setup, time_of_play: time_of_play as any } })),
   setTeamA: (team_a, team_a_name) =>
-    set((s) => ({ setup: { ...s.setup, team_a, ...(team_a_name ? { team_a_name } : {}) } })),
+    set((s) => ({ setup: { ...s.setup, team_a, captain_a:null, batting_order_a:[], bowling_plan_a:[], bowling_order_a:[], ...(team_a_name ? { team_a_name } : {}) } })),
   setTeamB: (team_b, team_b_name) =>
-    set((s) => ({ setup: { ...s.setup, team_b, ...(team_b_name ? { team_b_name } : {}) } })),
+    set((s) => ({ setup: { ...s.setup, team_b, captain_b:null, batting_order_b:[], bowling_plan_b:[], bowling_order_b:[], ...(team_b_name ? { team_b_name } : {}) } })),
   setCaptainA: (captain_a) => set((s) => ({ setup: { ...s.setup, captain_a } })),
   setCaptainB: (captain_b) => set((s) => ({ setup: { ...s.setup, captain_b } })),
   setBattingOrderA: (batting_order_a) => set((s) => ({ setup: { ...s.setup, batting_order_a } })),
   setBattingOrderB: (batting_order_b) => set((s) => ({ setup: { ...s.setup, batting_order_b } })),
-  setBowlingPlanA: (bowling_plan_a) => set((s) => ({ setup: { ...s.setup, bowling_plan_a } })),
-  setBowlingPlanB: (bowling_plan_b) => set((s) => ({ setup: { ...s.setup, bowling_plan_b } })),
+  setBowlingPlanA: (bowling_plan_a) => set((s) => ({ setup: { ...s.setup, bowling_plan_a, bowling_order_a:[] } })),
+  setBowlingPlanB: (bowling_plan_b) => set((s) => ({ setup: { ...s.setup, bowling_plan_b, bowling_order_b:[] } })),
   setBowlingOrderA: (bowling_order_a) => set((s) => ({ setup: { ...s.setup, bowling_order_a } })),
   setBowlingOrderB: (bowling_order_b) => set((s) => ({ setup: { ...s.setup, bowling_order_b } })),
   setToss: (toss_winner, toss_decision) => set((s) => ({ setup: { ...s.setup, toss_winner, toss_decision } })),
@@ -83,6 +84,7 @@ export const useSetupStore = create<SetupStore>()(persist((set) => ({
 // LIVE MATCH STORE
 // ─────────────────────────────────────────────
 interface LiveMatchStore {
+  maxBalls: number
   matchId: string | null
   innings: number
   innings1: InningsState | null
@@ -128,6 +130,7 @@ function fallbackPlayer(name: string): Player {
 
 export const useLiveMatch = create<LiveMatchStore>((set, get) => ({
   matchId: null,
+  maxBalls:120,
   innings: 1,
   innings1: null,
   innings2: null,
@@ -143,6 +146,7 @@ export const useLiveMatch = create<LiveMatchStore>((set, get) => ({
     ;[...(setup.team_a ?? []), ...(setup.team_b ?? [])].forEach(p => { playersByName[p.name] = p })
     set({
       matchId,
+      maxBalls: setup.total_overs*6,
       innings: 1,
       innings1: emptyInnings(battingFirst, bowling),
       innings2: null,
@@ -162,16 +166,17 @@ export const useLiveMatch = create<LiveMatchStore>((set, get) => ({
       // Update over ball tracker
       let overBalls = [...current.over_balls, ev.outcome]
       let allOvers = [...current.all_overs]
-      if (overBalls.length === 6) {
+      if (overBalls.filter(o=>o!=='WD' && o!=='NB').length === 6) {
         allOvers = [...allOvers, overBalls]
         overBalls = []
       }
 
       // Run rate
-      const totalBalls = current.balls + 1
+      const valid = Number(ev.outcome !== 'WD' && ev.outcome !== 'NB')
+      const totalBalls = current.balls + valid
       const runRate = totalBalls > 0 ? (ev.score / (totalBalls / 6)) : 0
-      const reqRate = current.target
-        ? ((current.target - ev.score) / ((current.target * 6 - totalBalls) / 6))
+      const reqRate = current.target && ev.score < current.target && totalBalls < state.maxBalls && ev.wickets < 10
+        ? ((current.target - ev.score) / ((state.maxBalls - totalBalls) / 6))
         : undefined
 
       // ── Batter/bowler live stat tracking ──────────────────────
@@ -182,16 +187,17 @@ export const useLiveMatch = create<LiveMatchStore>((set, get) => ({
         player: lookupPlayer(ev.batter), runs: 0, balls: 0, fours: 0, sixes: 0,
         out: false, stamina: ev.batter_stamina, strike_rate: 0,
       }
-      const runsScored = ev.runs
+      const runsScored = ['WD','NB','B','LB'].includes(ev.outcome) ? 0 : ev.runs
+      const faced = striker.balls + Number(ev.outcome !== 'WD')
       batterStats[ev.batter] = {
         ...striker,
         runs: striker.runs + runsScored,
-        balls: striker.balls + 1,
+        balls: faced,
         fours: striker.fours + (ev.outcome === '4' ? 1 : 0),
         sixes: striker.sixes + (ev.outcome === '6' ? 1 : 0),
         out: striker.out || ev.is_wicket,
         stamina: ev.batter_stamina,
-        strike_rate: striker.balls + 1 > 0 ? Math.round(((striker.runs + runsScored) / (striker.balls + 1)) * 1000) / 10 : 0,
+        strike_rate: faced > 0 ? Math.round(((striker.runs + runsScored) / (faced)) * 1000) / 10 : 0,
       }
       if (!batterStats[ev.non_striker]) {
         batterStats[ev.non_striker] = {
@@ -204,8 +210,8 @@ export const useLiveMatch = create<LiveMatchStore>((set, get) => ({
       const bowlerPrev = bowlerStats[ev.bowler] ?? {
         player: lookupPlayer(ev.bowler), overs: '0.0', runs: 0, wickets: 0, economy: 0,
       }
-      const bowlerBalls = Math.round(parseFloat(bowlerPrev.overs.split('.')[0]) * 6 + parseFloat(bowlerPrev.overs.split('.')[1] ?? '0')) + 1
-      const bowlerRuns = bowlerPrev.runs + ev.runs
+      const bowlerBalls = Math.round(parseFloat(bowlerPrev.overs.split('.')[0]) * 6 + parseFloat(bowlerPrev.overs.split('.')[1] ?? '0')) + valid
+      const bowlerRuns = bowlerPrev.runs + (['B','LB'].includes(ev.outcome) ? 0 : ev.runs)
       // Run outs count against the batting side but are NOT the bowler's
       // wicket — crediting them inflated bowling figures.
       const bowlerWicket = ev.is_wicket && ev.wicket_type !== 'Run out'
@@ -214,7 +220,7 @@ export const useLiveMatch = create<LiveMatchStore>((set, get) => ({
         overs: `${Math.floor(bowlerBalls / 6)}.${bowlerBalls % 6}`,
         runs: bowlerRuns,
         wickets: bowlerPrev.wickets + (bowlerWicket ? 1 : 0),
-        economy: Math.round((bowlerRuns / (bowlerBalls / 6)) * 100) / 100,
+        economy: bowlerBalls ? Math.round(bowlerRuns * 600 / bowlerBalls) / 100 : 0,
       }
 
       const updated: InningsState = {

@@ -1,0 +1,160 @@
+"""Reimport both QuickCric GLBs in Blender 5.3. Optionally render pose checks."""
+import sys
+from pathlib import Path
+
+import bpy
+from mathutils import Vector
+
+folder = Path(__file__).resolve().parents[1] / 'assets/cricket/rig'
+out = Path(sys.argv[sys.argv.index('--')+1]).resolve() if '--' in sys.argv else None
+
+
+def select(arm, action):
+    arm.animation_data.action = action
+    arm.animation_data.action_slot = next(s for s in action.slots if s.target_id_type == 'OBJECT')
+    # A clip can drive several objects. Switch the eyelids and the hand
+    # morphs along with the bones when scrubbing the imported actions.
+    for slot in action.slots:
+        if slot.target_id_type == 'KEY':
+            keys = bpy.data.objects[slot.name_display].data.shape_keys
+            keys.animation_data.action = action
+            keys.animation_data.action_slot = slot
+
+
+def check(scene, arm, role):
+    expected = {'Pace'} if role == 'bowler' else {'Yorker', 'Six', 'Drive'}
+    assert {a.name for a in bpy.data.actions} == expected
+    assert len(arm.data.bones) == (24 if role == 'bowler' else 18)
+    pieces = [m for m in scene.objects if m.type == 'MESH' and m.find_armature() == arm]
+    assert len(pieces) == (11 if role == 'bowler' else 15)
+    assert sorted(tuple(im.size) for im in bpy.data.images if im.type == 'IMAGE') == [(1024, 1024)] * 3
+    # Blender inserts an empty in front of a mesh that has morph targets.
+    face, = [m for m in pieces if m.data.name == 'head']
+    lids = face.data.shape_keys.key_blocks['Blink']
+    assert any(node.type == 'NORMAL_MAP' for node in face.active_material.node_tree.nodes)
+    assert len(scene.objects['hair'].data.polygons) > 1000
+    joints = arm.pose.bones
+    if role == 'batsman':
+        assert joints['bat'].parent == joints['hand.R']
+        assert joints['pad.R'].parent == joints['shin.R']
+        assert joints['pad.L'].parent == joints['shin.L']
+    else:
+        assert joints['ball'].parent == joints['hand.R']
+        hand, = [m for m in pieces if m.data.name == 'hand.R']
+        fingers = hand.data.shape_keys.key_blocks['Release']
+
+    def points(name):
+        obj = scene.objects[name].evaluated_get(bpy.context.evaluated_depsgraph_get())
+        return [obj.matrix_world @ v.co for v in obj.data.vertices]
+
+    for action in bpy.data.actions:
+        select(arm, action)
+        start, end = map(round, action.frame_range)
+        scene.frame_set(start)
+        initial = points('player uniform')
+        movement = 0
+        blink = 0
+        error = 0
+        for frame in range(start, end+1):
+            scene.frame_set(frame)
+            blink = max(blink, lids.value)
+            if frame in (start, end):
+                assert lids.value < .001
+            if role == 'batsman':
+                # Verify that the distance to the grip centre and hand spacing
+                # survive animation export, interpolation and reimport.
+                right, left, bat = [joints[name].head for name in ('hand.R', 'hand.L', 'bat')]
+                error = max(error, abs((right-left).length-.112),
+                            abs((right-bat).length-.031), abs((left-bat).length-.081))
+            else:
+                separation = (joints['ball'].head-joints['hand.R'].head).length
+                if frame < 90:
+                    assert separation < .001 and fingers.value < .001, (frame, separation, fingers.value)
+                if frame == 96:
+                    assert separation > 1 and fingers.value > .99, (frame, separation, fingers.value)
+            if frame % 8 == 0:
+                current = points('player uniform')
+                movement = max(movement, max((a-b).length for a,b in zip(initial,current)))
+                assert all(-.08 < p.z < 2.7 for p in current)
+                if role == 'batsman':
+                    # A skinned blade must stay on the hand socket, not just
+                    # have correct keys on an otherwise unused armature.
+                    grip = arm.matrix_world @ joints['bat'].head
+                    distances = [(p-grip).length for p in points('willow blade')]
+                    assert .16 < min(distances) < .20 and .74 < max(distances) < .78
+                    for side in ('R', 'L'):
+                        knee = arm.matrix_world @ joints['shin.'+side].head
+                        pad = points('leg guard.'+side)
+                        assert min((p-knee).length for p in pad) < .13
+                else:
+                    for side in ('L','R'):
+                        foot = arm.matrix_world @ joints['foot.'+side].head
+                        gap = min((p-foot).length for p in current)
+                        assert gap < .094, (frame,side,gap)
+        print(f'{action.name} | {end-start+1} frames | body moved {movement:.3f} m | grip error {error*1000:.2f} mm')
+        assert .24 < movement < 2.8 and error < .004
+        assert blink > .7, (action.name, blink)
+
+
+def studio(scene, arm, role):
+    out.mkdir(exist_ok=True, parents=True)
+    scene.render.engine = 'CYCLES'
+    scene.cycles.samples = 8
+    scene.cycles.use_denoising = True
+    scene.render.resolution_x = 700
+    scene.render.resolution_y = 980
+    scene.render.resolution_percentage = 100
+    scene.world = bpy.data.worlds.new('Soft sky')
+    scene.world.color = (.14, .19, .28)
+    scene.view_settings.view_transform = 'AgX'
+    scene.view_settings.look = 'AgX - Medium High Contrast'
+    bpy.ops.mesh.primitive_plane_add(size=100, location=(0, 0, .019))
+    mat = bpy.data.materials.new('Slate')
+    if not mat.node_tree:
+        mat.use_nodes = True
+    mat.node_tree.nodes.get('Principled BSDF').inputs['Base Color'].default_value = (.029, .054, .095, 1)
+    bpy.context.object.data.materials.append(mat)
+
+    def aim(obj, target):
+        obj.rotation_euler = (Vector(target)-obj.location).to_track_quat('-Z', 'Y').to_euler()
+
+    for pos, power, size, color in [
+        ((-3, -4, 4), 490, 2.5, (1, .87, .77)),
+        ((2, -2, 2), 96, 2.6, (.72, .86, 1)),
+        ((1, 2, 3), 370, 2, (.7, .83, 1))
+    ]:
+        bpy.ops.object.light_add(type='AREA', location=pos)
+        lamp = bpy.context.object
+        lamp.data.energy = power
+        lamp.data.color = color
+        lamp.data.size = size
+        aim(lamp, (0,0,1))
+    bpy.ops.object.camera_add()
+    cam = scene.camera = bpy.context.object
+    cam.data.type = 'ORTHO'
+    def pose(name, frame, filename, location, target, scale):
+        select(arm,bpy.data.actions[name])
+        scene.frame_set(frame)
+        cam.location = location
+        cam.data.ortho_scale = scale
+        aim(cam,target)
+        scene.render.filepath = str(out / (filename+'.png'))
+        bpy.ops.render.render(write_still=True)
+    if role == 'batsman':
+        pose('Drive',0,'guard',(1.1,-5,1.66),(-.04,0,.89),2.03)
+        pose('Six',127,'six',(1.55,-5,1.65),(-.21,0,1.08),2.43)
+        pose('Yorker',0,'striker',(-1,-5,2.05),(-.145,0,1.31),1.08)
+    else:
+        pose('Pace',92,'pace',(-2.8,-5,1.64),(0,0,1.11),2.52)
+        pose('Pace',0,'close',(1.52,-5,1.86),(0,0,1.38),1.12)
+
+
+for role in ('batsman','bowler'):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    scene = bpy.context.scene
+    scene.render.fps = 30
+    bpy.ops.import_scene.gltf(filepath=str(folder / (role+'.glb')))
+    arm, = [o for o in scene.objects if o.type == 'ARMATURE']
+    check(scene,arm,role)
+    if out and (len(sys.argv) == sys.argv.index('--')+2 or sys.argv[-1] == role):
+        studio(scene,arm,role)

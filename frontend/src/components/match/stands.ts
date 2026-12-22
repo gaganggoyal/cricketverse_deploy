@@ -1,0 +1,200 @@
+import '@babylonjs/core/Meshes/thinInstanceMesh'
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
+import { Color3 } from '@babylonjs/core/Maths/math.color'
+import type { Scene } from '@babylonjs/core/scene'
+import { contact, decisionTime, playback, secondsAt, trajectory, unit } from '@/game/flight'
+import type { Delivery } from '@/game/engine'
+import { crowdPart } from './crowdGeometry'
+
+function batch(scene:Scene,material:StandardMaterial,part:string,count:number) {
+  const mesh=crowdPart(scene,part)
+  mesh.material=material
+  mesh.alwaysSelectAsActiveMesh=true
+  mesh.isPickable=false
+  const matrices=new Float32Array(count*16), colors=new Float32Array(count*4)
+  for(let j=15;j<matrices.length;j+=16)matrices[j]=1
+  function place(i:number,x:number,y:number,z:number,sin:number,cos:number,w:number,h:number,d:number,lean=0,tilt=0,level=1) {
+    const j=i*16
+    matrices[j]=w*cos;matrices[j+2]=-w*sin
+    matrices[j+4]=lean*cos+h*tilt*sin;matrices[j+5]=h*level;matrices[j+6]=-lean*sin+h*tilt*cos
+    matrices[j+8]=d*sin*level;matrices[j+9]=-d*tilt;matrices[j+10]=d*cos*level
+    matrices[j+12]=x;matrices[j+13]=y;matrices[j+14]=z
+  }
+  function flush() {
+    if(mesh.thinInstanceCount)mesh.thinInstanceBufferUpdated('matrix')
+    else {
+      mesh.thinInstanceSetBuffer('matrix',matrices,16,false)
+      mesh.thinInstanceSetBuffer('color',colors,4,true)
+    }
+  }
+  return {place,colors,flush,matrices,mesh}
+}
+
+// Fit the bent arm between shoulder and target palm. The local Y axis points
+// at the palm. Bend the elbow down and out, more as the hand moves closer.
+function arm(m:Float32Array,j:number,x:number,y:number,z:number,sin:number,cos:number,
+             side:number,dx:number,dy:number,dz:number) {
+  const length=Math.sqrt(dx*dx+dy*dy+dz*dz)
+  const bx=dy*.75+dz,by=dz*side*.79-dx*.75,bz=-dx-dy*side*.79
+  const scale=1/Math.max(1e-6,Math.sqrt(bx*bx+by*by+bz*bz))
+  const rx=bx*scale, ry=by*scale, rz=bz*scale
+  const bend=(.33-length*.35)/Math.max(1e-6,length)
+  const ex=(ry*dz-rz*dy)*bend,ey=(rz*dx-rx*dz)*bend,ez=(rx*dy-ry*dx)*bend
+  m[j]=rx*cos+rz*sin;m[j+1]=ry;m[j+2]=rz*cos-rx*sin
+  m[j+4]=dx*cos+dz*sin;m[j+5]=dy;m[j+6]=dz*cos-dx*sin
+  m[j+8]=ex*cos+ez*sin;m[j+9]=ey;m[j+10]=ez*cos-ex*sin
+  m[j+12]=x;m[j+13]=y;m[j+14]=z
+}
+
+// Fold a rigid sign up from the lap. Its centre and both wrists follow the
+// same arc. Local -Z rotates from facing up to facing the playing field.
+function placard(m:Float32Array,j:number,x:number,y:number,z:number,sin:number,cos:number,lift:number) {
+  const up=Math.sin(lift*Math.PI*.5),back=Math.cos(lift*Math.PI*.5)
+  m[j]=cos;m[j+2]=-sin
+  m[j+4]=back*sin;m[j+5]=up;m[j+6]=back*cos
+  m[j+8]=up*sin;m[j+9]=-back;m[j+10]=up*cos
+  m[j+12]=x;m[j+13]=y;m[j+14]=z
+}
+
+function smooth(x:number) {
+  const k=unit(x)
+  return k*k*(3-2*k)
+}
+
+export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
+  const seats=compact?432:552, count=seats*(compact?3:6)
+  const material=new StandardMaterial('supporters',scene)
+  material.specularColor=Color3.Black()
+  const terrace=crowdPart(scene,compact?'compact':'full')
+  terrace.material=material
+  terrace.isPickable=false
+  const shirts=batch(scene,material,'jersey',count),heads=batch(scene,material,'head',count)
+  const hair=batch(scene,material,'hair',count),arms=batch(scene,material,'arms',count*2)
+  const palette=[bat,bowl,'#f3f3eb','#da594a','#33858d','#484765','#e78b44','#30a2d3']
+  const colours=palette.map(hex=>Color3.FromHexString(hex).asArray().concat(1))
+  const skin=['#af7149','#814625','#df945d','#efb383','#a36140','#f2c497'].map(hex=>Color3.FromHexString(hex).asArray().concat(1))
+  // Seeded once per stand, independent of the scorer and of the replay clock.
+  let seed=7951,cardCount=0
+  const random=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296
+  const fans=Array.from({length:count},(_,i)=>{
+    const row=Math.floor(i/seats)
+    const a=2*Math.PI*(i%seats+.5*(row%2)+.14*(random()-.5))/seats
+    const sin=Math.sin(a),cos=Math.cos(a),r=70.3+row*.68
+    // Neighbouring sections favour one team without wearing identical kits.
+    const side=Number(random()>.5+.31*Math.cos(a*9))
+    const build=.86+.28*random(),width=.84+.32*random()
+    const cap=random()<.23
+    const top=random()<.63?side:2+Math.floor(random()*6)
+    const face=skin[Math.floor(random()*skin.length)]
+    shirts.colors.set(colours[top],4*i)
+    heads.colors.set(face,4*i)
+    hair.colors.set(cap?colours[side]:random()>.91?[.64,.57,.5,1]:[.11,.08,.06,1],4*i)
+    arms.colors.set(face,8*i);arms.colors.set(face,8*i+4)
+    const card=side===0&&random()<.16?cardCount++:-1
+    return {sin,cos,x:r*sin,z:r*cos,y:1.595+.49*row,side,build,width,cap,card,
+      delay:.07+row*.021+.22*random(),phase:random()*6.28,pace:1.7+random()*1.1,
+      style:random(),hairLength:cap?1:.86+random()**3*1.2}
+  })
+  const four=batch(scene,material,'four',cardCount),six=batch(scene,material,'six',cardCount)
+  four.colors.fill(1);six.colors.fill(1)
+  four.mesh.setEnabled(false);six.mesh.setEnabled(false)
+
+  let previous:Delivery|undefined,last=-1
+  return function draw(e:Delivery|undefined,t:number) {
+    // Sample by absolute time, including when seeking backwards. The idle
+    // crowd can run at a lower update rate than the players in the foreground.
+    const elapsed=e?secondsAt(e,t):0
+    const hz=t<contact?(compact?10:12):(compact?18:24)
+    const now=Math.floor(elapsed*hz)/hz
+    if(e===previous&&now===last)return
+    previous=e;last=now
+    const boundary=e?.outcome==='4'||e?.outcome==='6'
+    const fielding=e?.is_wicket||e?.cue==='saved'
+    const decisive=fielding||boundary
+    const after=e?now-secondsAt(e,decisionTime(e)):-1
+    const card=after<=0?undefined:e?.outcome==='4'?four:e?.outcome==='6'?six:undefined
+    four.mesh.setEnabled(card===four);six.mesh.setEnabled(card===six)
+    const airTime=e&&(e.outcome==='6'||e.wicket_type==='Caught')?now-secondsAt(e,contact):-1
+    // Sample the same point at every seek, independent of the frame rate.
+    const [bx,by,bz]=e?trajectory(e,playback(e,now/secondsAt(e,1))):[0,1,0]
+    const attention=1-smooth((after-.26)/1.35)
+    const track=attention*Math.min(1,72/Math.max(1,Math.hypot(bx,bz)))
+    const angle=e?Math.atan2(e.landing.x,-e.landing.z):0
+    const sx=Math.sin(angle),sz=Math.cos(angle)
+    const time=now+((e?.over??0)*6+(e?.ball??0))*7
+    fans.forEach(({sin,cos,x,y,z,phase,pace,delay,side,build,width,cap,hairLength,style,card:slot},i)=>{
+      const wave=.19*(1-sx*sin-sz*cos)
+      const age=after-delay-wave
+      const support=side===Number(fielding)
+      const react=decisive?smooth(age/.36):0
+      const cheer=support?react:0, slump=support?0:react
+      const anticipation=airTime<0?0:smooth((airTime-delay)/.69)*(1-smooth(age/.4))
+      const beat=phase+time*pace
+      const sway=Math.sin(beat)
+      const jump=cheer*(.045+.051*Math.sin(beat*4))
+      const height=y+.019+.011*sway+.126*anticipation+cheer*(style<.23?.11:.339)+jump-.018*slump
+      const lean=.044*sway+.12*cheer*Math.sin(beat*1.7)
+      const forward=.035+.063*anticipation+.079*slump
+      const hx=x-forward*sin+lean*.58*cos,hz=z-forward*cos-lean*.58*sin
+      const hy=height+.619*build-.07*slump
+      shirts.place(i,x,height,z,sin,cos,width,build,1,lean)
+      // Turn toward the ball as it travels. Blending some of the pitch into
+      // the sightline avoids a sudden neck flip as a six passes overhead.
+      const focus=track*(.45+.28*style)
+      const vx=x-focus*bx,vz=z-focus*bz
+      const radial=Math.sqrt(vx*vx+vz*vz)
+      const yawSin=vx/radial,yawCos=vz/radial
+      const vy=(by-hy)*attention-3*slump
+      const scale=1/Math.sqrt(radial*radial+vy*vy)
+      const tilt=vy*scale,level=radial*scale
+      heads.place(i,hx,hy,hz,yawSin,yawCos,1,1,1,lean,tilt,level)
+      const back=cap?-.039:.028
+      const hem=cap?.069:-.052*(hairLength-1)
+      const depth=back*level+hem*tilt
+      hair.place(i,hx+depth*yawSin,hy+hem*level-back*tilt,hz+depth*yawCos,
+        yawSin,yawCos,1.02,cap?.66:hairLength,cap?1.52:1.01,lean,tilt,level)
+
+      const shoulderY=height+.421*build
+      const shoulderX=x+.42*lean*cos,shoulderZ=z-.42*lean*sin
+      const displaying=slot>=0&&card
+      const clap=style<.33
+      const handsOnHead=style>.55?slump:0
+      const lift=cheer+handsOnHead
+      const high=.472+.044*sway
+      const palmY=-.395+(.395+high)*cheer
+      const palmZ=-.255+.045*cheer-.68*cheer*(1-cheer)
+      if(displaying){
+        placard(displaying.matrices,slot*16,shoulderX+palmZ*sin,shoulderY+palmY,shoulderZ+palmZ*cos,sin,cos,cheer)
+      }
+      for(let j=0;j<2;j++){
+        const sign=2*j-1
+        const offset=.194*width*sign
+        const restX=.04-.117*style
+        const restY=-.395+.076*style+.026*sway*sign
+        const restZ=-.255-.088*style
+        let dx=restX,dy=restY,dz=restZ
+        if(displaying){
+          dx=.249-.194*width;dy=palmY;dz=palmZ
+        }else if(lift){
+          // Clap at chest height, cover the temples, pump a fist or wave.
+          if(handsOnHead){
+            dx=.125-.194*width;dy=.215;dz=-.108
+          }else if(clap){
+            dx=.044-.194*width+.07*(1+Math.sin(beat*6.7))
+            dy=.036+.06*sway;dz=-.352
+          }else if(style>.78&&j){
+            dx=.093;dy=-.239;dz=-.319
+          }else{
+            dx=.134+.116*Math.sin(beat*2+sign)
+            dy=.467+.091*Math.sin(beat*4+j);dz=-.163
+          }
+          dx=restX+(dx-restX)*lift;dy=restY+(dy-restY)*lift
+          dz=restZ+(dz-restZ)*lift-.68*lift*(1-lift)
+        }
+        arm(arms.matrices,(i*2+j)*16,shoulderX+offset*cos,shoulderY,shoulderZ-offset*sin,
+          sin,cos,sign,sign*dx,dy,dz)
+      }
+    })
+    shirts.flush();heads.flush();arms.flush();hair.flush();card?.flush()
+  }
+}

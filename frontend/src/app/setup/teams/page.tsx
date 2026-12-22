@@ -18,10 +18,12 @@ function TeamPicker({
   onSetTeam: (players: Player[], name: string, franchiseId: string | null) => void
 }) {
   const [mode, setMode] = useState<'franchise' | 'custom'>('franchise')
-  const otherIds = new Set(otherPlayers.map(p => p.id))
+  const otherNames = new Set(otherPlayers.map(p => p.name))
+  const unavailable = (p: Player) => otherNames.has(p.name) || players.some(x => x.name === p.name && x.id !== p.id)
+  const overlaps = (f: Franchise) => f.id === otherFranchiseId || f.playerIds.slice(0,11).some(id => otherNames.has(PLAYER_BY_ID[id].name))
 
   const pickFranchise = (f: Franchise) => {
-    if (f.id === otherFranchiseId) return
+    if (overlaps(f)) return
     const roster = f.playerIds.map(id => PLAYER_BY_ID[id]).filter(Boolean).slice(0, 11)
     onSetTeam(roster, `${f.name} (${f.league})`, f.id)
   }
@@ -29,7 +31,7 @@ function TeamPicker({
   const toggleCustomPlayer = (p: Player) => {
     const exists = players.find(x => x.id === p.id)
     if (exists) { onSetTeam(players.filter(x => x.id !== p.id), teamName, null); return }
-    if (otherIds.has(p.id)) return
+    if (unavailable(p)) return
     if (players.length < 11) onSetTeam([...players, p], teamName || 'Custom XI', null)
   }
 
@@ -65,7 +67,7 @@ function TeamPicker({
           placeholder="Search IPL or WPL team..."
           renderIcon={f => <span className="text-lg">{f.logo_emoji}</span>}
           onSelect={pickFranchise}
-          isDisabled={f => f.id === otherFranchiseId}
+          isDisabled={overlaps}
           disabledLabel="Taken by other team"
         />
       ) : (
@@ -77,8 +79,8 @@ function TeamPicker({
           placeholder="Search from top 200 players..."
           renderIcon={p => <span className="text-lg">{p.flag_emoji}</span>}
           onSelect={toggleCustomPlayer}
-          isDisabled={p => otherIds.has(p.id)}
-          disabledLabel="Already on other team"
+          isDisabled={unavailable}
+          disabledLabel="Already selected"
         />
       )}
 

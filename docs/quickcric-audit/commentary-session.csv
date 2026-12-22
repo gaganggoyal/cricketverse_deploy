@@ -1,0 +1,465 @@
+Source file,Speaker,Pilot limit in seconds,Line
+show-start-0.wav,caller,3,Twelve to win from six. Here we go!
+show-yorker-0.wav,analyst,3.2,Right at the toes. No run.
+show-drive-0.wav,caller,3.2,Through extra cover! Four! Eight needed off four.
+show-single-0.wav,caller,3.2,Pushed to mid on. They'll take one.
+show-bowled-0.wav,caller,3.2,Bowled him! Seven needed off two!
+show-pressure-0.wav,analyst,2.2,"A new batter, straight into the pressure."
+show-square-0.wav,caller,3.2,One to square leg. Six needed.
+show-last-0.wav,analyst,3,The long on fielder is right back on the rope.
+show-high-0.wav,caller,2.65,He's gone for it! High towards long on...
+show-win-0.wav,caller,3,He's cleared it! They've won it off the last ball!
+show-catch-0.wav,caller,2.95,Taken! Inches inside the rope! What a finish!
+show-saved-0.wav,analyst,2.9,Cut off in the deep! Two runs. They've defended it!
+open-0.wav,caller,,Welcome to Quick Cric! The field is set. Let's play!
+open-1.wav,analyst,,"Two captains, one game of cricket. Here we go!"
+last-0.wav,caller,,The final delivery. Everything comes down to this!
+last-1.wav,analyst,,One ball left. Listen to that crowd!
+finish-0.wav,caller,,They've done it! The chase is complete!
+finish-1.wav,analyst,,They've got there! A wonderful finish.
+defend-0.wav,caller,,They've defended it! What a spell under pressure!
+defend-1.wav,analyst,,It's all over! The bowling side takes the win.
+tie-0.wav,caller,,They finish absolutely level! It's a tie!
+startChase-0.wav,caller,,The target is set. Let's see how they go about this chase.
+startChase-1.wav,analyst,,Take a breath. The chase is about to begin.
+fifty-0.wav,caller,,Fifty! And a lovely reception from the crowd.
+fifty-1.wav,analyst,,There's the half century! Beautifully paced.
+hundred-0.wav,caller,,A hundred! Take a bow. A magnificent innings!
+0-0.wav,caller,,Right on the money. No run.
+0-1.wav,analyst,,Can't beat the field this time.
+0-2.wav,caller,,No room at all. That's a dot.
+0-3.wav,analyst,,That's tight bowling.
+0-4.wav,caller,,Straight to the fielder.
+0-5.wav,analyst,,Well bowled. Kept very quiet.
+0-6.wav,caller,,All the pressure back on the batter.
+0-7.wav,analyst,,A dot to add to the tally.
+1-0.wav,caller,,Just a single.
+1-1.wav,analyst,,They'll get one there.
+1-2.wav,caller,,A quick single there.
+1-3.wav,analyst,,Good running. That's one.
+1-4.wav,caller,,"A single, and the strike changes."
+1-5.wav,analyst,,There's the gap. One more.
+1-6.wav,caller,,Another run to the total.
+1-7.wav,analyst,,They'll settle for one.
+2-0.wav,caller,,They're coming back for two!
+2-1.wav,analyst,,Good hustle! Two more runs.
+2-2.wav,caller,,Well placed. They'll get a couple.
+2-3.wav,analyst,,Turning one into two. Excellent running.
+3-0.wav,caller,,They're pushing for a third. And they make it!
+3-1.wav,analyst,,Brilliant running! Three of them.
+4-0.wav,caller,,That's raced away for four!
+4-1.wav,analyst,,"Beautiful timing, all the way to the rope!"
+4-2.wav,caller,,Through the gap! Four more.
+4-3.wav,analyst,,Just listen to that! A glorious boundary.
+4-4.wav,caller,,And that's four! What a shot!
+4-5.wav,analyst,,No chance of cutting that off. Four runs!
+4-6.wav,caller,,Placement over power. That's four!
+6-0.wav,caller,,"Oh, that's enormous! Six!"
+6-1.wav,analyst,,Into the crowd! What a hit!
+6-2.wav,caller,,"Up, up, and away! Six more!"
+6-3.wav,analyst,,Stand and deliver! That's a maximum!
+6-4.wav,caller,,What a strike! That's flown over the rope!
+6-5.wav,analyst,,That's gone miles! Six runs!
+WD-0.wav,caller,,Too wide. They'll have to bowl that again.
+WD-1.wav,analyst,,Wide signalled. An extra run.
+NB-0.wav,caller,,No ball! An extra run to the total.
+NB-1.wav,analyst,,A no ball. That's costly!
+B-0.wav,caller,,Beats the keeper. A bye.
+LB-0.wav,caller,,Off the pad. A leg bye.
+Bowled-0.wav,caller,,Bowled! Straight through the gate!
+Bowled-1.wav,analyst,,The stumps are shattered! What a ball!
+Caught-0.wav,caller,,In the air! And taken!
+Caught-1.wav,analyst,,That's gone straight to hand. Out!
+Caught-2.wav,caller,,What a catch! The crowd is on its feet.
+LBW-0.wav,caller,,Big appeal! The finger goes up!
+LBW-1.wav,analyst,,Struck on the pad. Given out!
+Stumped-0.wav,caller,,Quick work behind the stumps! Out!
+Stumped-1.wav,analyst,,Bails off in a flash. Stumped!
+Run-out-0.wav,caller,,It's a direct hit! Run out!
+Run-out-1.wav,analyst,,Short of the crease! A run out.
+over-0.wav,caller,,And that ends the over.
+over-1.wav,analyst,,Six balls down. Time to change ends.
+hat-0.wav,caller,,Three in three! A hat trick! Sensational!
+daily-0.wav,caller,,Twelve to win off six. Hold on to your seats!
+free-0.wav,caller,,Free hit! Where's this one going?
+maiden-0.wav,caller,,"Six balls, and nothing off the bat. A maiden over."
+yorker-0.wav,caller,,Right in the block hole! Couldn't get underneath it.
+yorker-1.wav,analyst,,"A yorker, right at the toes. No run."
+shortSix-0.wav,caller,,"Short, and punished! All the way for six!"
+fullFour-0.wav,caller,,Too full! And that's been put away for four.
+first-0.wav,caller,,Early breakthrough! That's exactly the start they wanted.
+expensive-0.wav,caller,,An expensive over. The captain's got some thinking to do.
+level-0.wav,caller,,Scores are level. Just one run will do it.
+close-0.wav,caller,,What a finish we're in for here. The pressure is enormous!
+innings-0.wav,caller,,That wraps up the innings. Let's have a look at the scorecard.
+partnership-0.wav,caller,,And that's fifty for the partnership. They've played beautifully together.
+bat-mi1-0.wav,caller,,Rohit Sharma takes guard.
+bat-mi2-0.wav,analyst,,Here's Suryakumar Yadav on strike.
+bat-mi3-0.wav,caller,,Ishan Kishan at the crease.
+bat-mi4-0.wav,analyst,,Tilak Varma takes guard.
+bat-mi5-0.wav,caller,,Here's Hardik Pandya on strike.
+bowl-mi5-0.wav,analyst,,The ball goes to Hardik Pandya.
+bat-mi6-0.wav,analyst,,Tim David at the crease.
+bat-mi7-0.wav,caller,,Naman Dhir takes guard.
+bowl-mi7-0.wav,analyst,,Here's Naman Dhir to bowl.
+bat-mi8-0.wav,analyst,,Here's Jasprit Bumrah on strike.
+bowl-mi8-0.wav,caller,,The ball goes to Jasprit Bumrah.
+bat-mi9-0.wav,caller,,Trent Boult at the crease.
+bowl-mi9-0.wav,analyst,,Trent Boult starts the over.
+bat-mi10-0.wav,analyst,,Piyush Chawla takes guard.
+bowl-mi10-0.wav,caller,,Here's Piyush Chawla to bowl.
+bat-mi11-0.wav,caller,,Here's Dewald Brevis on strike.
+bat-mi12-0.wav,analyst,,Mohammad Nabi at the crease.
+bowl-mi12-0.wav,caller,,Mohammad Nabi starts the over.
+bat-mi13-0.wav,caller,,Nehal Wadhera takes guard.
+bat-cs1-0.wav,analyst,,Here's MS Dhoni on strike.
+bat-cs2-0.wav,caller,,Ruturaj Gaikwad at the crease.
+bat-cs3-0.wav,analyst,,Devon Conway takes guard.
+bat-cs4-0.wav,caller,,Here's Shivam Dube on strike.
+bowl-cs4-0.wav,analyst,,The ball goes to Shivam Dube.
+bat-cs5-0.wav,analyst,,Ravindra Jadeja at the crease.
+bowl-cs5-0.wav,caller,,Ravindra Jadeja starts the over.
+bat-cs6-0.wav,caller,,Deepak Chahar takes guard.
+bowl-cs6-0.wav,analyst,,Here's Deepak Chahar to bowl.
+bat-cs7-0.wav,analyst,,Here's Matheesha Pathirana on strike.
+bowl-cs7-0.wav,caller,,The ball goes to Matheesha Pathirana.
+bat-cs8-0.wav,caller,,Moeen Ali at the crease.
+bowl-cs8-0.wav,analyst,,Moeen Ali starts the over.
+bat-cs9-0.wav,analyst,,Ajinkya Rahane takes guard.
+bat-cs10-0.wav,caller,,Here's Rachin Ravindra on strike.
+bowl-cs10-0.wav,analyst,,The ball goes to Rachin Ravindra.
+bat-cs11-0.wav,analyst,,Maheesh Theekshana at the crease.
+bowl-cs11-0.wav,caller,,Maheesh Theekshana starts the over.
+bat-cs12-0.wav,caller,,Sameer Rizvi takes guard.
+bat-cs13-0.wav,analyst,,Here's Shaik Rasheed on strike.
+bat-rc1-0.wav,caller,,Virat Kohli at the crease.
+bat-rc2-0.wav,analyst,,Rajat Patidar takes guard.
+bat-rc3-0.wav,caller,,Here's Cameron Green on strike.
+bowl-rc3-0.wav,analyst,,The ball goes to Cameron Green.
+bat-rc4-0.wav,analyst,,Glenn Maxwell at the crease.
+bowl-rc4-0.wav,caller,,Glenn Maxwell starts the over.
+bat-rc5-0.wav,caller,,Yash Dayal takes guard.
+bowl-rc5-0.wav,analyst,,Here's Yash Dayal to bowl.
+bat-rc6-0.wav,analyst,,Here's Josh Hazlewood on strike.
+bowl-rc6-0.wav,caller,,The ball goes to Josh Hazlewood.
+bat-rc7-0.wav,caller,,Swapnil Singh at the crease.
+bowl-rc7-0.wav,analyst,,Swapnil Singh starts the over.
+bat-rc8-0.wav,analyst,,Dinesh Karthik takes guard.
+bat-rc9-0.wav,caller,,Here's Mahipal Lomror on strike.
+bowl-rc9-0.wav,analyst,,The ball goes to Mahipal Lomror.
+bat-rc10-0.wav,analyst,,Karn Sharma at the crease.
+bowl-rc10-0.wav,caller,,Karn Sharma starts the over.
+bat-rc11-0.wav,caller,,Vijaykumar Vyshak takes guard.
+bowl-rc11-0.wav,analyst,,Here's Vijaykumar Vyshak to bowl.
+bat-rc12-0.wav,analyst,,Here's Suyash Prabhudessai on strike.
+bat-rc13-0.wav,caller,,Anuj Rawat at the crease.
+bat-kk1-0.wav,analyst,,Shreyas Iyer takes guard.
+bat-kk2-0.wav,caller,,Here's Sunil Narine on strike.
+bowl-kk2-0.wav,analyst,,The ball goes to Sunil Narine.
+bat-kk3-0.wav,analyst,,Andre Russell at the crease.
+bowl-kk3-0.wav,caller,,Andre Russell starts the over.
+bat-kk4-0.wav,caller,,Rinku Singh takes guard.
+bat-kk5-0.wav,analyst,,Here's Varun Chakravarthy on strike.
+bowl-kk5-0.wav,caller,,The ball goes to Varun Chakravarthy.
+bat-kk6-0.wav,caller,,Venkatesh Iyer at the crease.
+bowl-kk6-0.wav,analyst,,Venkatesh Iyer starts the over.
+bat-kk7-0.wav,analyst,,Rahmanullah Gurbaz takes guard.
+bat-kk8-0.wav,caller,,Here's Harshit Rana on strike.
+bowl-kk8-0.wav,analyst,,The ball goes to Harshit Rana.
+bat-kk9-0.wav,analyst,,Mitchell Starc at the crease.
+bowl-kk9-0.wav,caller,,Mitchell Starc starts the over.
+bat-kk10-0.wav,caller,,Ramandeep Singh takes guard.
+bowl-kk10-0.wav,analyst,,Here's Ramandeep Singh to bowl.
+bat-kk11-0.wav,analyst,,Here's Manish Pandey on strike.
+bat-kk12-0.wav,caller,,Anukul Roy at the crease.
+bowl-kk12-0.wav,analyst,,Anukul Roy starts the over.
+bat-kk13-0.wav,analyst,,Vaibhav Arora takes guard.
+bowl-kk13-0.wav,caller,,Here's Vaibhav Arora to bowl.
+bat-sh1-0.wav,caller,,Here's Pat Cummins on strike.
+bowl-sh1-0.wav,analyst,,The ball goes to Pat Cummins.
+bat-sh2-0.wav,analyst,,Abhishek Sharma at the crease.
+bowl-sh2-0.wav,caller,,Abhishek Sharma starts the over.
+bat-sh3-0.wav,caller,,Travis Head takes guard.
+bat-sh4-0.wav,analyst,,Here's Heinrich Klaasen on strike.
+bat-sh5-0.wav,caller,,Nitish Kumar Reddy at the crease.
+bowl-sh5-0.wav,analyst,,Nitish Kumar Reddy starts the over.
+bat-sh6-0.wav,analyst,,T Natarajan takes guard.
+bowl-sh6-0.wav,caller,,Here's T Natarajan to bowl.
+bat-sh7-0.wav,caller,,Here's Bhuvneshwar Kumar on strike.
+bowl-sh7-0.wav,analyst,,The ball goes to Bhuvneshwar Kumar.
+bat-sh8-0.wav,analyst,,Rahul Tripathi at the crease.
+bat-sh9-0.wav,caller,,Washington Sundar takes guard.
+bowl-sh9-0.wav,analyst,,Here's Washington Sundar to bowl.
+bat-sh10-0.wav,analyst,,Here's Mayank Markande on strike.
+bowl-sh10-0.wav,caller,,The ball goes to Mayank Markande.
+bat-sh11-0.wav,caller,,Abdul Samad at the crease.
+bat-sh12-0.wav,analyst,,Shahbaz Ahmed takes guard.
+bowl-sh12-0.wav,caller,,Here's Shahbaz Ahmed to bowl.
+bat-sh13-0.wav,caller,,Here's Adam Zampa on strike.
+bowl-sh13-0.wav,analyst,,The ball goes to Adam Zampa.
+bat-dc1-0.wav,analyst,,Axar Patel at the crease.
+bowl-dc1-0.wav,caller,,Axar Patel starts the over.
+bat-dc2-0.wav,caller,,Rishabh Pant takes guard.
+bat-dc3-0.wav,analyst,,Here's Tristan Stubbs on strike.
+bat-dc4-0.wav,caller,,Kuldeep Yadav at the crease.
+bowl-dc4-0.wav,analyst,,Kuldeep Yadav starts the over.
+bat-dc5-0.wav,analyst,,Mitchell Marsh takes guard.
+bowl-dc5-0.wav,caller,,Here's Mitchell Marsh to bowl.
+bat-dc6-0.wav,caller,,Here's Anrich Nortje on strike.
+bowl-dc6-0.wav,analyst,,The ball goes to Anrich Nortje.
+bat-dc7-0.wav,analyst,,Khaleel Ahmed at the crease.
+bowl-dc7-0.wav,caller,,Khaleel Ahmed starts the over.
+bat-dc8-0.wav,caller,,Sameer Rizvi takes guard.
+bat-dc9-0.wav,analyst,,Here's Abishek Porel on strike.
+bat-dc10-0.wav,caller,,Ishant Sharma at the crease.
+bowl-dc10-0.wav,analyst,,Ishant Sharma starts the over.
+bat-dc11-0.wav,analyst,,Vipraj Nigam takes guard.
+bowl-dc11-0.wav,caller,,Here's Vipraj Nigam to bowl.
+bat-dc12-0.wav,caller,,Here's Karun Nair on strike.
+bat-dc13-0.wav,analyst,,Mukesh Kumar at the crease.
+bowl-dc13-0.wav,caller,,Mukesh Kumar starts the over.
+bat-pb1-0.wav,caller,,Shashank Singh takes guard.
+bowl-pb1-0.wav,analyst,,Here's Shashank Singh to bowl.
+bat-pb2-0.wav,analyst,,Here's Sam Curran on strike.
+bowl-pb2-0.wav,caller,,The ball goes to Sam Curran.
+bat-pb3-0.wav,caller,,Arshdeep Singh at the crease.
+bowl-pb3-0.wav,analyst,,Arshdeep Singh starts the over.
+bat-pb4-0.wav,analyst,,Liam Livingstone takes guard.
+bowl-pb4-0.wav,caller,,Here's Liam Livingstone to bowl.
+bat-pb5-0.wav,caller,,Here's Rahul Chahar on strike.
+bowl-pb5-0.wav,analyst,,The ball goes to Rahul Chahar.
+bat-pb6-0.wav,analyst,,Jitesh Sharma at the crease.
+bat-pb7-0.wav,caller,,Harpreet Brar takes guard.
+bowl-pb7-0.wav,analyst,,Here's Harpreet Brar to bowl.
+bat-pb8-0.wav,analyst,,Here's Kagiso Rabada on strike.
+bowl-pb8-0.wav,caller,,The ball goes to Kagiso Rabada.
+bat-pb9-0.wav,caller,,Prabhsimran Singh at the crease.
+bat-pb10-0.wav,analyst,,Sikandar Raza takes guard.
+bowl-pb10-0.wav,caller,,Here's Sikandar Raza to bowl.
+bat-pb11-0.wav,caller,,Here's Nathan Ellis on strike.
+bowl-pb11-0.wav,analyst,,The ball goes to Nathan Ellis.
+bat-pb12-0.wav,analyst,,Vijaykumar Vyshak at the crease.
+bowl-pb12-0.wav,caller,,Vijaykumar Vyshak starts the over.
+bat-pb13-0.wav,caller,,Priyansh Arya takes guard.
+bat-rr1-0.wav,analyst,,Here's Sanju Samson on strike.
+bat-rr2-0.wav,caller,,Yashasvi Jaiswal at the crease.
+bat-rr3-0.wav,analyst,,Riyan Parag takes guard.
+bowl-rr3-0.wav,caller,,Here's Riyan Parag to bowl.
+bat-rr4-0.wav,caller,,Here's Shimron Hetmyer on strike.
+bat-rr5-0.wav,analyst,,Sandeep Sharma at the crease.
+bowl-rr5-0.wav,caller,,Sandeep Sharma starts the over.
+bat-rr6-0.wav,caller,,Yuzvendra Chahal takes guard.
+bowl-rr6-0.wav,analyst,,Here's Yuzvendra Chahal to bowl.
+bat-rr7-0.wav,analyst,,Here's R Ashwin on strike.
+bowl-rr7-0.wav,caller,,The ball goes to R Ashwin.
+bat-rr8-0.wav,caller,,Dhruv Jurel at the crease.
+bat-rr9-0.wav,analyst,,Avesh Khan takes guard.
+bowl-rr9-0.wav,caller,,Here's Avesh Khan to bowl.
+bat-rr10-0.wav,caller,,Here's Sanju Sharma on strike.
+bowl-rr10-0.wav,analyst,,The ball goes to Sanju Sharma.
+bat-rr11-0.wav,analyst,,Nandre Burger at the crease.
+bowl-rr11-0.wav,caller,,Nandre Burger starts the over.
+bat-rr12-0.wav,caller,,Kunal Singh Rathore takes guard.
+bat-rr13-0.wav,analyst,,Here's Donovan Ferreira on strike.
+bat-gt1-0.wav,caller,,Shubman Gill at the crease.
+bat-gt2-0.wav,analyst,,Sai Sudharsan takes guard.
+bat-gt3-0.wav,caller,,Here's Rashid Khan on strike.
+bowl-gt3-0.wav,analyst,,The ball goes to Rashid Khan.
+bat-gt4-0.wav,analyst,,Mohammed Shami at the crease.
+bowl-gt4-0.wav,caller,,Mohammed Shami starts the over.
+bat-gt5-0.wav,caller,,David Miller takes guard.
+bat-gt6-0.wav,analyst,,Here's Vijay Shankar on strike.
+bowl-gt6-0.wav,caller,,The ball goes to Vijay Shankar.
+bat-gt7-0.wav,caller,,Rahul Tewatia at the crease.
+bowl-gt7-0.wav,analyst,,Rahul Tewatia starts the over.
+bat-gt8-0.wav,analyst,,Kane Williamson takes guard.
+bat-gt9-0.wav,caller,,Here's Mohit Sharma on strike.
+bowl-gt9-0.wav,analyst,,The ball goes to Mohit Sharma.
+bat-gt10-0.wav,analyst,,Umesh Yadav at the crease.
+bowl-gt10-0.wav,caller,,Umesh Yadav starts the over.
+bat-gt11-0.wav,caller,,Sandeep Warrier takes guard.
+bowl-gt11-0.wav,analyst,,Here's Sandeep Warrier to bowl.
+bat-gt12-0.wav,analyst,,Here's Gerald Coetzee on strike.
+bowl-gt12-0.wav,caller,,The ball goes to Gerald Coetzee.
+bat-gt13-0.wav,caller,,Shahrukh Khan at the crease.
+bat-ls1-0.wav,analyst,,Nicholas Pooran takes guard.
+bat-ls2-0.wav,caller,,Here's Marcus Stoinis on strike.
+bowl-ls2-0.wav,analyst,,The ball goes to Marcus Stoinis.
+bat-ls3-0.wav,analyst,,Mayank Yadav at the crease.
+bowl-ls3-0.wav,caller,,Mayank Yadav starts the over.
+bat-ls4-0.wav,caller,,Ravi Bishnoi takes guard.
+bowl-ls4-0.wav,analyst,,Here's Ravi Bishnoi to bowl.
+bat-ls5-0.wav,analyst,,Here's Ayush Badoni on strike.
+bat-ls6-0.wav,caller,,Quinton de Kock at the crease.
+bat-ls7-0.wav,analyst,,Krunal Pandya takes guard.
+bowl-ls7-0.wav,caller,,Here's Krunal Pandya to bowl.
+bat-ls8-0.wav,caller,,Here's Mohsin Khan on strike.
+bowl-ls8-0.wav,analyst,,The ball goes to Mohsin Khan.
+bat-ls9-0.wav,analyst,,Deepak Hooda at the crease.
+bowl-ls9-0.wav,caller,,Deepak Hooda starts the over.
+bat-ls10-0.wav,caller,,Yash Thakur takes guard.
+bowl-ls10-0.wav,analyst,,Here's Yash Thakur to bowl.
+bat-ls11-0.wav,analyst,,Here's Digvesh Rathi on strike.
+bowl-ls11-0.wav,caller,,The ball goes to Digvesh Rathi.
+bat-ls12-0.wav,caller,,Aiden Markram at the crease.
+bat-ls13-0.wav,analyst,,Akash Deep takes guard.
+bowl-ls13-0.wav,caller,,Here's Akash Deep to bowl.
+bat-mw1-0.wav,caller,,Here's Harmanpreet Kaur on strike.
+bat-mw2-0.wav,analyst,,Nat Sciver-Brunt at the crease.
+bowl-mw2-0.wav,caller,,Nat Sciver-Brunt starts the over.
+bat-mw3-0.wav,caller,,Hayley Matthews takes guard.
+bowl-mw3-0.wav,analyst,,Here's Hayley Matthews to bowl.
+bat-mw4-0.wav,analyst,,Here's Yastika Bhatia on strike.
+bat-mw5-0.wav,caller,,Amelia Kerr at the crease.
+bowl-mw5-0.wav,analyst,,Amelia Kerr starts the over.
+bat-mw6-0.wav,analyst,,Pooja Vastrakar takes guard.
+bowl-mw6-0.wav,caller,,Here's Pooja Vastrakar to bowl.
+bat-mw7-0.wav,caller,,Here's Saika Ishaque on strike.
+bowl-mw7-0.wav,analyst,,The ball goes to Saika Ishaque.
+bat-mw8-0.wav,analyst,,Amanjot Kaur at the crease.
+bowl-mw8-0.wav,caller,,Amanjot Kaur starts the over.
+bat-mw9-0.wav,caller,,Sajeevan Sajana takes guard.
+bat-mw10-0.wav,analyst,,Here's Humairaa Kazi on strike.
+bat-mw11-0.wav,caller,,Shabnim Ismail at the crease.
+bowl-mw11-0.wav,analyst,,Shabnim Ismail starts the over.
+bat-mw12-0.wav,analyst,,Nallavelli Sneha takes guard.
+bowl-mw12-0.wav,caller,,Here's Nallavelli Sneha to bowl.
+bat-mw13-0.wav,caller,,Here's Priyanka Bala on strike.
+bowl-mw13-0.wav,analyst,,The ball goes to Priyanka Bala.
+bat-mw14-0.wav,analyst,,G Kamalini at the crease.
+bat-dw1-0.wav,caller,,Meg Lanning takes guard.
+bat-dw2-0.wav,analyst,,Here's Shafali Verma on strike.
+bat-dw3-0.wav,caller,,Jemimah Rodrigues at the crease.
+bat-dw4-0.wav,analyst,,Marizanne Kapp takes guard.
+bowl-dw4-0.wav,caller,,Here's Marizanne Kapp to bowl.
+bat-dw5-0.wav,caller,,Here's Alice Capsey on strike.
+bowl-dw5-0.wav,analyst,,The ball goes to Alice Capsey.
+bat-dw6-0.wav,analyst,,Radha Yadav at the crease.
+bowl-dw6-0.wav,caller,,Radha Yadav starts the over.
+bat-dw7-0.wav,caller,,Shikha Pandey takes guard.
+bowl-dw7-0.wav,analyst,,Here's Shikha Pandey to bowl.
+bat-dw8-0.wav,analyst,,Here's Jess Jonassen on strike.
+bowl-dw8-0.wav,caller,,The ball goes to Jess Jonassen.
+bat-dw9-0.wav,caller,,Taniya Bhatia at the crease.
+bat-dw10-0.wav,analyst,,Arundhati Reddy takes guard.
+bowl-dw10-0.wav,caller,,Here's Arundhati Reddy to bowl.
+bat-dw11-0.wav,caller,,Here's Minnu Mani on strike.
+bowl-dw11-0.wav,analyst,,The ball goes to Minnu Mani.
+bat-dw12-0.wav,analyst,,Titas Sadhu at the crease.
+bowl-dw12-0.wav,caller,,Titas Sadhu starts the over.
+bat-dw13-0.wav,caller,,Sarah Bryce takes guard.
+bat-dw14-0.wav,analyst,,Here's Tara Norris on strike.
+bowl-dw14-0.wav,caller,,The ball goes to Tara Norris.
+bat-uw1-0.wav,caller,,Alyssa Healy at the crease.
+bat-uw2-0.wav,analyst,,Deepti Sharma takes guard.
+bowl-uw2-0.wav,caller,,Here's Deepti Sharma to bowl.
+bat-uw3-0.wav,caller,,Here's Sophie Ecclestone on strike.
+bowl-uw3-0.wav,analyst,,The ball goes to Sophie Ecclestone.
+bat-uw4-0.wav,analyst,,Grace Harris at the crease.
+bowl-uw4-0.wav,caller,,Grace Harris starts the over.
+bat-uw5-0.wav,caller,,Kiran Navgire takes guard.
+bat-uw6-0.wav,analyst,,Here's Simran Shaikh on strike.
+bat-uw7-0.wav,caller,,Shweta Sehrawat at the crease.
+bat-uw8-0.wav,analyst,,Anjali Sarvani takes guard.
+bowl-uw8-0.wav,caller,,Here's Anjali Sarvani to bowl.
+bat-uw9-0.wav,caller,,Here's Saima Thakor on strike.
+bowl-uw9-0.wav,analyst,,The ball goes to Saima Thakor.
+bat-uw10-0.wav,analyst,,Parshavi Chopra at the crease.
+bowl-uw10-0.wav,caller,,Parshavi Chopra starts the over.
+bat-uw11-0.wav,caller,,Vrinda Dinesh takes guard.
+bat-uw12-0.wav,analyst,,Here's Rambha Devi on strike.
+bowl-uw12-0.wav,caller,,The ball goes to Rambha Devi.
+bat-uw13-0.wav,caller,,Shreyanka Patil at the crease.
+bowl-uw13-0.wav,analyst,,Shreyanka Patil starts the over.
+bat-uw14-0.wav,analyst,,Kranti Goud takes guard.
+bowl-uw14-0.wav,caller,,Here's Kranti Goud to bowl.
+bat-gw1-0.wav,caller,,Here's Ashleigh Gardner on strike.
+bowl-gw1-0.wav,analyst,,The ball goes to Ashleigh Gardner.
+bat-gw2-0.wav,analyst,,Beth Mooney at the crease.
+bat-gw3-0.wav,caller,,Sneh Rana takes guard.
+bowl-gw3-0.wav,analyst,,Here's Sneh Rana to bowl.
+bat-gw4-0.wav,analyst,,Here's D Hemalatha on strike.
+bowl-gw4-0.wav,caller,,The ball goes to D Hemalatha.
+bat-gw5-0.wav,caller,,Phoebe Litchfield at the crease.
+bat-gw6-0.wav,analyst,,Kashvee Gautam takes guard.
+bowl-gw6-0.wav,caller,,Here's Kashvee Gautam to bowl.
+bat-gw7-0.wav,caller,,Here's Tanuja Kanwar on strike.
+bowl-gw7-0.wav,analyst,,The ball goes to Tanuja Kanwar.
+bat-gw8-0.wav,analyst,,Harleen Deol at the crease.
+bat-gw9-0.wav,caller,,Meghna Singh takes guard.
+bowl-gw9-0.wav,analyst,,Here's Meghna Singh to bowl.
+bat-gw10-0.wav,analyst,,Here's Bharti Fulmali on strike.
+bat-gw11-0.wav,caller,,Monica Patel at the crease.
+bowl-gw11-0.wav,analyst,,Monica Patel starts the over.
+bat-gw12-0.wav,analyst,,Mannat Kashyap takes guard.
+bowl-gw12-0.wav,caller,,Here's Mannat Kashyap to bowl.
+bat-gw13-0.wav,caller,,Here's Georgia Wareham on strike.
+bowl-gw13-0.wav,analyst,,The ball goes to Georgia Wareham.
+bat-gw14-0.wav,analyst,,Annabel Sutherland at the crease.
+bowl-gw14-0.wav,caller,,Annabel Sutherland starts the over.
+bat-bw1-0.wav,caller,,Smriti Mandhana takes guard.
+bat-bw2-0.wav,analyst,,Here's Ellyse Perry on strike.
+bowl-bw2-0.wav,caller,,The ball goes to Ellyse Perry.
+bat-bw3-0.wav,caller,,Sophie Devine at the crease.
+bowl-bw3-0.wav,analyst,,Sophie Devine starts the over.
+bat-bw4-0.wav,analyst,,Richa Ghosh takes guard.
+bat-bw5-0.wav,caller,,Here's Renuka Singh Thakur on strike.
+bowl-bw5-0.wav,analyst,,The ball goes to Renuka Singh Thakur.
+bat-bw6-0.wav,analyst,,Asha Sobhana at the crease.
+bowl-bw6-0.wav,caller,,Asha Sobhana starts the over.
+bat-bw7-0.wav,caller,,Heather Knight takes guard.
+bat-bw8-0.wav,analyst,,Here's Kanika Ahuja on strike.
+bowl-bw8-0.wav,caller,,The ball goes to Kanika Ahuja.
+bat-bw9-0.wav,caller,,Komal Zanzad at the crease.
+bowl-bw9-0.wav,analyst,,Komal Zanzad starts the over.
+bat-bw10-0.wav,analyst,,Indrani Roy takes guard.
+bat-bw11-0.wav,caller,,Here's Shreyanka Patil on strike.
+bowl-bw11-0.wav,analyst,,The ball goes to Shreyanka Patil.
+bat-bw12-0.wav,analyst,,Sarah Glenn at the crease.
+bowl-bw12-0.wav,caller,,Sarah Glenn starts the over.
+bat-bw13-0.wav,caller,,Sophie Molineux takes guard.
+bowl-bw13-0.wav,analyst,,Here's Sophie Molineux to bowl.
+bat-bw14-0.wav,analyst,,Here's Ekta Bisht on strike.
+bowl-bw14-0.wav,caller,,The ball goes to Ekta Bisht.
+chase-1-0.wav,analyst,,1 to win from the final over.
+last-1-0.wav,analyst,,1 needed off the last ball!
+chase-2-0.wav,caller,,2 to win from the final over.
+last-2-0.wav,caller,,2 needed off the last ball!
+chase-3-0.wav,analyst,,3 to win from the final over.
+last-3-0.wav,analyst,,3 needed off the last ball!
+chase-4-0.wav,caller,,4 to win from the final over.
+last-4-0.wav,caller,,4 needed off the last ball!
+chase-5-0.wav,analyst,,5 to win from the final over.
+last-5-0.wav,analyst,,5 needed off the last ball!
+chase-6-0.wav,caller,,6 to win from the final over.
+last-6-0.wav,caller,,6 needed off the last ball!
+chase-7-0.wav,analyst,,7 to win from the final over.
+chase-8-0.wav,caller,,8 to win from the final over.
+chase-9-0.wav,analyst,,9 to win from the final over.
+chase-10-0.wav,caller,,10 to win from the final over.
+chase-11-0.wav,analyst,,11 to win from the final over.
+chase-12-0.wav,caller,,12 to win from the final over.
+chase-13-0.wav,analyst,,13 to win from the final over.
+chase-14-0.wav,caller,,14 to win from the final over.
+chase-15-0.wav,analyst,,15 to win from the final over.
+chase-16-0.wav,caller,,16 to win from the final over.
+chase-17-0.wav,analyst,,17 to win from the final over.
+chase-18-0.wav,caller,,18 to win from the final over.
+chase-19-0.wav,analyst,,19 to win from the final over.
+chase-20-0.wav,caller,,20 to win from the final over.
+chase-21-0.wav,analyst,,21 to win from the final over.
+chase-22-0.wav,caller,,22 to win from the final over.
+chase-23-0.wav,analyst,,23 to win from the final over.
+chase-24-0.wav,caller,,24 to win from the final over.
+chase-25-0.wav,analyst,,25 to win from the final over.
+chase-26-0.wav,caller,,26 to win from the final over.
+chase-27-0.wav,analyst,,27 to win from the final over.
+chase-28-0.wav,caller,,28 to win from the final over.
+chase-29-0.wav,analyst,,29 to win from the final over.
+chase-30-0.wav,caller,,30 to win from the final over.
+chase-31-0.wav,analyst,,31 to win from the final over.
+chase-32-0.wav,caller,,32 to win from the final over.
+chase-33-0.wav,analyst,,33 to win from the final over.
+chase-34-0.wav,caller,,34 to win from the final over.
+chase-35-0.wav,analyst,,35 to win from the final over.
+chase-36-0.wav,caller,,36 to win from the final over.

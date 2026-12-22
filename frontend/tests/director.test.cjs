@@ -1,0 +1,133 @@
+const {test}=require('node:test')
+const assert=require('node:assert/strict')
+const { NullEngine }=require('@babylonjs/core/Engines/nullEngine')
+const { Vector3:V, Matrix }=require('@babylonjs/core/Maths/math.vector')
+const { Frustum }=require('@babylonjs/core/Maths/math.frustum')
+const { Viewport }=require('@babylonjs/core/Maths/math.viewport')
+const { CricketEngine }=require('../src/components/match/MatchEngine3D')
+const { direct }=require('../src/components/match/director')
+const { fieldingPlan }=require('../src/components/match/fielding')
+const { advance, current, createGame, quickSetup, showcase }=require('../src/game/engine')
+const { contact, decisionTime, deliveryPhysics, release, actionTimes, playback, secondsAt, trajectory }=require('../src/game/flight')
+const { frameStep, replayPose, replayFraction, reviewPoint }=require('../src/game/replay')
+const pilot=ending=>current(advance(showcase(ending),'innings')).events
+const [dot,drive,single,bowled,square,six]=pilot('win')
+const caught=pilot('catch').at(-1),saved=pilot('saved').at(-1)
+const runout={...bowled,wicket_type:'Run out',cue:undefined}
+const stumped={...bowled,wicket_type:'Stumped',spin:true,speed_kmh:84,delivery_type:'Leg break',cue:undefined}
+const events=[dot,drive,single,bowled,square,six,caught,saved,runout,stumped]
+const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-9,a+' differs from '+b)
+const at=(e,elapsed)=>playback(e,(actionTimes(e).hit+elapsed)/actionTimes(e).total)
+
+test('review clock covers every pose once, reverses accurately and slows down at the bat',()=>{
+  const sample=current(advance(createGame(quickSetup('MI','CSK','T20'),'timing',2153),'innings')).events
+  for(const e of events.concat(sample)){
+    let prev=-1
+    for(let i=0;i<=100;i++){
+      const p=replayPose(e,i/100)
+      assert.ok(p>prev&&p<=1)
+      close(replayFraction(e,p),i/100)
+      prev=p
+    }
+    close(replayPose(e,.45),contact)
+    const ahead=frameStep(e,contact,1)
+    close(secondsAt(e,ahead)-secondsAt(e,contact),1/60)
+    close(frameStep(e,ahead,-1),contact)
+    close(frameStep(e,0,-1),0)
+    close(frameStep(e,1,1),1)
+    assert.ok(7400*(replayFraction(e,ahead)-.45)>1000/60)
+  }
+  for(const [e,name] of [[drive,'Rope'],[six,'Rope'],[caught,'Catch'],[saved,'Save'],[stumped,'Wicket'],[bowled,'Wicket'],[runout,'Wicket']]){
+    assert.deepEqual(reviewPoint(e),[name,decisionTime(e)])
+  }
+})
+
+test('TV cuts follow the physical events through the hands, throw, crease, signal and crowd',()=>{
+  for(const e of events){
+    const plan=fieldingPlan(e,false)
+    const shot=(t,side=false)=>{
+      const play=plan?.(t)
+      const ball=t>contact&&play?play.ball:trajectory(e,t)
+      return direct(e,t,side,ball,[e.landing.x,0,-e.landing.z],true,play)
+    }
+    if(e===dot){
+      assert.equal(shot(0).name,'guard')
+      assert.equal(shot(.15).name,'approach')
+      assert.equal(shot(.2).name,'bowler')
+      assert.equal(shot(.95).name,'reset')
+    }
+    assert.equal(shot(release).name,'bowler')
+    assert.equal(shot(contact,true).name,'square')
+    assert.equal(shot(contact,'stumps').name,'stumps')
+    if(e.runs>=4){
+      assert.equal(shot(decisionTime(e)).name,'track')
+      assert.equal(shot(.91).name,'signal')
+      assert.equal(shot(.96).name,'terrace')
+    }
+    if(e===caught)assert.equal(shot(decisionTime(e)).name,'catch')
+    if(e===stumped)assert.equal(shot(decisionTime(e)).name,'keeper')
+    if(plan&&['return','runout'].includes(plan(0).kind)){
+      const {pickup,release:send,arrival}=plan(0)
+      assert.equal(shot(at(e,pickup)).name,'pickup')
+      assert.equal(shot(at(e,send+.03)).name,'throw')
+      assert.equal(shot(at(e,arrival)).name,'crease')
+    }
+  }
+})
+
+test('Player follows the delivery arm, keeps the ball in frame through the cut and reverses cleanly',()=>{
+  const viewport=new Viewport(0,0,1,1)
+  const wide={...dot,spin:true,speed_kmh:87,outcome:'WD',cue:undefined}
+  for(const e of events.concat(wide)){
+    const lens=t=>direct(e,t,'player',trajectory(e,t),[0,0,0],true)
+    assert.equal(lens(.19).name,'run-up')
+    const start=lens(release)
+    assert.equal(start.name,'run-up')
+    assert.equal(lens(contact).name,'stroke')
+    for(let i=0;i<=100;i++){
+      const t=release+(contact-release)*i/100
+      const {eye,focus,fov}=lens(t)
+      const view=Matrix.LookAtLH(V.FromArray(eye),V.FromArray(focus),V.Up())
+      const projection=Matrix.PerspectiveFovLH(fov,16/9,.1,340)
+      const {x,y,z}=V.Project(V.FromArray(trajectory(e,t)),Matrix.Identity(),view.multiply(projection),viewport)
+      assert.ok(x>.03&&x<.97&&y>.03&&y<.82&&z>0&&z<1,[e.cue,i,x,y,z].join(' '))
+    }
+    assert.deepEqual(lens(release),start)
+  }
+})
+
+test('the ball clears the score strip at release, bounce, impact and every decisive play in 16:9',t=>{
+  global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
+  global.ResizeObserver=class {observe(){} disconnect(){}}
+  const engine=new NullEngine({renderWidth:960,renderHeight:540,textureSize:2048})
+  engine.createCanvas=(width,height)=>({width,height,getContext:()=>({clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}})})
+  const tv=new CricketEngine({},'#004BA0','#FFCB05',true,engine)
+  t.after(()=>tv.dispose())
+  const viewport=new Viewport(0,0,1,1)
+  const misses=[]
+  // Repeating a pose with no parent movement used to cull the uniform
+  // while leaving the umpire's head, hands and shoes on screen.
+  for(const t of [.22,.22,.295,.22]){
+    tv.draw(dot,t,'player')
+    const planes=Frustum.GetPlanes(tv.scene.getTransformMatrix())
+    for(const actor of [tv.umpire,tv.bowler]){
+      assert.ok(actor.uniform.mesh.isInFrustum(planes))
+      const centre=actor.uniform.mesh.getBoundingInfo().boundingBox.centerWorld
+      assert.ok(Math.abs(centre.z-actor.node.position.z)<1)
+    }
+  }
+  for(const e of events){
+    const poses=[release,deliveryPhysics(e).landAt,contact]
+    if(e.runs>=4||e.is_wicket)poses.push(decisionTime(e))
+    const play=fieldingPlan(e,false)?.(0)
+    if(play&&['return','runout'].includes(play.kind))poses.push(...[play.pickup,play.release,play.arrival].map(s=>at(e,s)))
+    for(const angle of [false,true,'stumps','aerial','player']){
+      for(const pose of poses){
+        tv.draw(e,pose,angle)
+        const {x,y,z}=V.Project(tv.ball.position,Matrix.Identity(),tv.scene.getTransformMatrix(),viewport)
+        if(!(x>.03&&x<.97&&y>.03&&y<.82&&z>0&&z<1))misses.push([e.cue||e.wicket_type,angle,pose,x,y,z])
+      }
+    }
+  }
+  assert.deepEqual(misses,[])
+})

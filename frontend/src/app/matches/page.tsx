@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { getSavedMatches, SavedMatch } from '@/lib/matchHistory'
 import { useSetupStore } from '@/lib/store'
+import { persisted } from '@/game/save'
 import { AdSlot } from '@/components/ads/AdSlot'
 
 function formatDate(iso: string) {
@@ -120,7 +121,7 @@ export default function MatchesPage() {
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {matches?.map(m => (
-            <MatchCard key={m.id} m={m} onOpen={() => router.push(`/result/${m.id}`)} />
+            <MatchCard key={m.id} m={m} onOpen={() => router.push(persisted(m.id) ? `/match/${m.id}` : `/result/${m.id}`)} />
           ))}
         </div>
 

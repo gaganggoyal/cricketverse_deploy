@@ -8,7 +8,7 @@ export type TimeOfPlay = 'morning' | 'afternoon' | 'evening' | 'night' | 'overca
 export type PlayerRole = 'Batter' | 'Bowler' | 'All-rounder' | 'WK-Batter'
 export type BatStyle = 'aggressive' | 'balanced' | 'defensive'
 export type BowlType = 'Fast' | 'Medium' | 'Spin'
-export type Outcome = '0' | '1' | '2' | '3' | '4' | '6' | 'W' | 'WD' | 'NB'
+export type Outcome = '0' | '1' | '2' | '3' | '4' | '6' | 'W' | 'WD' | 'NB' | 'B' | 'LB'
 
 // ── PLAYER ────────────────────────────────────────────────────────
 export interface Player {
@@ -129,6 +129,7 @@ export const MAX_OVERS_PER_BOWLER: Record<Format, number> = {
 
 // ── LIVE MATCH ────────────────────────────────────────────────────
 export interface BallEvent {
+  free_hit?: boolean
   over: number
   ball: number
   label: string

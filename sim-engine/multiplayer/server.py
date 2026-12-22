@@ -148,7 +148,11 @@ async def room_ws(websocket: WebSocket, room_id: str):
         player.team = team_data
 
         # Join or create room
-        if is_host or room_id not in rooms:
+        if (not is_host and room_id not in rooms) or (is_host and room_id in rooms):
+            await websocket.send_text(json.dumps({"type":"error", "message":"Room unavailable. Check the code."}))
+            await websocket.close()
+            return
+        if is_host:
             room = Room(room_id, player, settings)
             rooms[room_id] = room
             await room.send_to(websocket, {"type": "room_created", "room_id": room_id})
@@ -176,16 +180,16 @@ async def room_ws(websocket: WebSocket, room_id: str):
             await _handle_message(room, player, msg)
 
     except WebSocketDisconnect:
-        if room and player:
-            await room.broadcast({"type": "player_left", "name": player.display_name}, exclude=websocket)
-            if room.auto_task: room.auto_task.cancel()
-            # Clean up if host left
-            if player == room.host:
-                rooms.pop(room_id, None)
-
-    except Exception as e:
-        try: await websocket.send_text(json.dumps({"type":"error","message":str(e)}))
-        except: pass
+        pass
+    except Exception:
+        await websocket.send_text(json.dumps({"type":"error","message":"Unable to continue this room."}))
+    finally:
+        if room and player and player in (room.host, room.guest):
+            if room.auto_task:
+                room.auto_task.cancel()
+            if rooms.get(room_id) is room:
+                rooms.pop(room_id)
+                await room.broadcast({"type":"player_left", "name":player.display_name}, exclude=websocket)
 
 
 # ─────────────────────────────────────────────
@@ -195,7 +199,7 @@ async def room_ws(websocket: WebSocket, room_id: str):
 async def _handle_message(room: Room, player: Player, msg: dict):
     t = msg.get("type")
 
-    if t == "set_team":
+    if t == "set_team" and room.status == "drafting":
         player.team  = msg["team"]
         player.ready = True
         await room.broadcast({
@@ -238,7 +242,11 @@ async def _handle_message(room: Room, player: Player, msg: dict):
             "emoji":    msg.get("emoji","🏏"),
         })
 
-    elif t == "rematch":
+    elif t == "rematch" and room.status == "finished":
+        player.ready = True
+        if room.full and room.host.ready and room.guest.ready:
+            await _start_match(room)
+            return
         await room.broadcast({"type": "rematch_vote", "from": player.display_name})
 
 
@@ -267,6 +275,9 @@ def _build_player_stats(raw: dict) -> PlayerStats:
 
 async def _start_match(room: Room):
     room.status = "playing"
+    room.ball_idx = 0
+    room.score = {side: {"r":0,"w":0,"b":0} for side in ("A","B")}
+    room.host.ready = room.guest.ready = False
     s = room.settings
 
     team_a = [_build_player_stats(p) for p in room.host.team]
@@ -309,7 +320,6 @@ async def _start_match(room: Room):
         "type":         "match_started",
         "toss_winner":  toss_winner,
         "batting_first": room.host.display_name,
-        "target":        target,
         "format":        s.get("format","T20"),
         "stadium":       s.get("stadium_name","Unknown"),
         "team_a_name":   room.host.display_name,
@@ -341,7 +351,7 @@ async def _send_next_ball(room: Room):
         sc["w"] += 1
     else:
         sc["r"] += ev.runs
-    sc["b"] += 1
+    sc["b"] += int(ev.outcome.value not in ("WD", "NB"))
 
     payload = {
         "type":       "ball",
@@ -354,6 +364,7 @@ async def _send_next_ball(room: Room):
         "outcome":    ev.outcome.value,
         "runs":       ev.runs,
         "is_wicket":  ev.is_wicket,
+        "free_hit": ev.free_hit,
         "wicket_type":ev.wicket_type,
         "speed_kmh":  ev.speed_kmh,
         "delivery":   ev.delivery_type,
@@ -364,18 +375,24 @@ async def _send_next_ball(room: Room):
         "score_b":    room.score["B"],
     }
 
+    await room.broadcast(payload)
     # Innings break
     if room.ball_idx == room.innings1_boundary:
         await room.broadcast({"type":"innings_break","score_a": room.score["A"],"target": room.innings2_result.get("target") or (room.score["A"]["r"]+1)})
         await asyncio.sleep(3)
 
-    await room.broadcast(payload)
+    if room.ball_idx >= len(room.ball_queue):
+        await _end_match(room)
 
 
 async def _auto_bowl(room: Room, speed_ms: int):
     try:
         while room.ball_idx < len(room.ball_queue) and room.status == "playing":
             await _send_next_ball(room)
+            # A quick rematch can replace both the queue and the task as
+            # soon as match_over reaches the clients. Retire this loop now.
+            if room.status != "playing" or room.auto_task is not asyncio.current_task():
+                return
             await asyncio.sleep(speed_ms / 1000)
         if room.ball_idx >= len(room.ball_queue):
             await _end_match(room)
@@ -386,23 +403,26 @@ async def _auto_bowl(room: Room, speed_ms: int):
 async def _end_match(room: Room):
     if room.status == "finished": return
     room.status = "finished"
-    if room.auto_task: room.auto_task.cancel()
+    if room.auto_task and room.auto_task is not asyncio.current_task():
+        room.auto_task.cancel()
 
     result = room.sim.get_result()
-    winner_team = "A" if result["winner"] == "A" else "B"
+    winner_team = result["winner"]
     winner_name = room.host.display_name if winner_team == "A" else (room.guest.display_name if room.guest else "Guest")
 
     await room.broadcast({
         "type":        "match_over",
-        "winner":      winner_name,
+        "winner":      "Match tied" if winner_team == "tie" else winner_name,
         "margin":      result["margin"],
         "score_a":     room.score["A"],
         "score_b":     room.score["B"],
-        "man_of_match":result.get("man_of_match",{}).get("name",""),
+        "man_of_match":(result.get("man_of_match") or {}).get("name",""),
         "top_scorer":  result.get("top_scorer",{}),
         "best_bowler": result.get("best_bowler",{}),
     })
 
     # Clean up after 10 min
-    await asyncio.sleep(600)
-    rooms.pop(room.room_id, None)
+    def expire():
+        if rooms.get(room.room_id) is room and room.status == "finished":
+            rooms.pop(room.room_id)
+    asyncio.get_running_loop().call_later(600, expire)

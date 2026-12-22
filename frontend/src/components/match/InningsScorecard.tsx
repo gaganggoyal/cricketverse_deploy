@@ -33,7 +33,7 @@ export function InningsScorecard({ card, didNotBat }: { card: InningsCard; didNo
               <tr key={b.name} className="border-t border-[rgba(22,115,199,0.08)]">
                 <td className="py-1.5 pr-2">
                   <span className="text-[var(--cream)] font-medium">{b.name}</span>
-                  <span className={`ml-1.5 text-[9px] ${b.out ? 'text-[var(--muted)]' : 'text-[#1e7a3c] font-semibold'}`}>
+                  <span className={`ml-1.5 text-[9px] ${b.out ? 'text-[var(--muted)]' : 'text-[var(--gold)] font-semibold'}`}>
                     {b.out ? 'out' : 'not out'}
                   </span>
                 </td>
@@ -48,6 +48,9 @@ export function InningsScorecard({ card, didNotBat }: { card: InningsCard; didNo
             ))}
           </tbody>
         </table>
+        {card.extras && <div className="text-xs text-[var(--muted)] mt-3">
+          Extras {Object.values(card.extras).reduce((a,b) => a+b, 0)} · {card.extras.WD} wides · {card.extras.NB} no-balls · {card.extras.B} byes · {card.extras.LB} leg byes
+        </div>}
         {didNotBat && didNotBat.length > 0 && (
           <div className="mt-2 text-[10px] text-[var(--muted)]">
             Did not bat: {didNotBat.join(', ')}
