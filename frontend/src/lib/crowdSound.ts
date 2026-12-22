@@ -58,6 +58,13 @@ function fade(level:GainNode,to:number,seconds:number) {
   gain.linearRampToValueAtTime(to,now+seconds)
 }
 
+function retireSurge(bus:Mix) {
+  if(!bus.swell)return
+  fade(bus.swell.level,0,.095)
+  bus.swell.source.stop(bus.ctx.currentTime+.1)
+  bus.swell=undefined
+}
+
 function ambience(bus:Mix,buffer:AudioBuffer) {
   if(bus!==mix||!bus.active)return
   if(!bus.bed){
@@ -84,6 +91,8 @@ export function unlockCrowd(volume=1) {
       mix={ctx,output,active:false,take:0}
     }
     const bus=mix
+    // Let a big finish ring out until the next manual ball or replay.
+    retireSurge(bus)
     bus.active=true
     clearTimeout(bus.stopBed)
     void bus.ctx.resume().catch(()=>{})
@@ -163,22 +172,20 @@ export function playCrowdReaction(outcome:string,dismissal?:string,pressure=0,cu
     knock(bus,357,.12,.031)
     knock(bus,277,.09,.079)
   }
-  if(alternate||!cheer||(!['6','4','W'].includes(outcome)&&cue!=='saved'))return
+  const tension=Number.isFinite(pressure)?Math.max(0,Math.min(1,pressure)):0
+  const tightDot=outcome==='0'&&tension>=.9
+  if(alternate||!cheer||(!tightDot&&!['6','4','W'].includes(outcome)&&cue!=='saved'))return
 
   const now=bus.ctx.currentTime
-  if(bus.swell){
-    fade(bus.swell.level,0,.095)
-    bus.swell.source.stop(now+.1)
-  }
+  retireSurge(bus)
   const {source,level}=bus.swell=track(bus,cheer)
-  const tension=Number.isFinite(pressure)?Math.max(0,Math.min(1,pressure)):0
   const final=cue==='saved'||cue==='win'||cue==='catch'
   // Vary the excerpt, rise and decay. Keep the same pitch as the recording.
   // The loudest 250 ms of the surge measures -15.5 dBFS before gain.
   const variation=[0,.61,.28,1,.43][bus.take++%5]
   const offset=(outcome==='4'?.65:cue==='saved'?.35:0)+variation*.41
-  const peak=(outcome==='6'?.31:outcome==='4'?.2:cue==='saved'?.24:.26)+.08*tension
-  const duration=(final?3.9:outcome==='6'?3.1:outcome==='W'?2.55:1.9)+.35*variation+.35*tension
+  const peak=tightDot?.11:(outcome==='6'?.31:outcome==='4'?.2:cue==='saved'?.24:.26)+.08*tension
+  const duration=tightDot?1.2:(final?3.9:outcome==='6'?3.1:outcome==='W'?2.55:1.9)+.35*variation+.35*tension
   level.gain.setValueAtTime(0,now)
   level.gain.linearRampToValueAtTime(peak,now+.115+.12*variation)
   level.gain.linearRampToValueAtTime(peak*.74,now+duration*.48)

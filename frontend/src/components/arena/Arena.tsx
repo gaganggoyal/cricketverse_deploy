@@ -2,6 +2,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, FastForward, Maximize, Minimize, Pause, Play, RotateCcw, SkipForward, StepForward, Volume2, VolumeX } from 'lucide-react'
+import { Lineup } from './Lineup'
 import { Analysis } from './Analysis'
 import { Brand } from './Brand'
 import { Captain } from './Captain'
@@ -32,18 +33,21 @@ function Situation({game}:{game:Game}) {
   const rate=requiredRate(game)
   const figures=f.bowling.find(b=>b.name===next.name)
   const saved=snapshot(game)
+  const wicket=f.events.slice().reverse().find(e=>e.is_wicket)
+  const standBalls=f.balls-(wicket?wicket.over*6+wicket.ball:0)
   return <div className="qc-situation">
     <div className="qc-matchline"><b>{f.teamName}</b><strong>{f.score}/{f.wickets}</strong></div>
     <div className="qc-metrics">
       <span>Overs<b>{f.overs} / {game.setup.total_overs}</b></span>
       <span>Run rate<b>{f.balls?(6*f.score/f.balls).toFixed(2):'0.00'}</b></span>
-      <span>{rate?'Required':'Partnership'}<b>{rate?rate.toFixed(2):f.partnership}</b></span>
+      <span>{rate?'Required':'Partnership'}<b>{rate?rate.toFixed(2):f.partnership+' ('+standBalls+')'}</b></span>
     </div>
     {game.state==='playing'?<>
       {[f.striker,f.partner].map((idx,i)=>{
         const p=f.batting[idx]
         return <div className="qc-stat" key={idx}><b>{p.name}{i===0&&<em> *</em>}</b><span>{p.runs} <small>({p.balls})</small></span></div>
       })}
+      {rate&&<div className="qc-stand"><span>Partnership</span><b>{f.partnership} ({standBalls})</b></div>}
       <div className="qc-stat bowler"><b>{next.name}<small> {next.bowl_type}</small></b><span>{figures?.wickets??0}/{figures?.runs??0} <small>({figures?.overs??'0.0'})</small></span></div>
     </>:<div className="qc-stat">{saved?.potm?`Player of the match · ${saved.potm.name} ${saved.potm.line}`:result(game)?.text??`Target ${f.score+1}`}</div>}
     <div className="qc-over"><span>Over {(last?.over??0)+1}</span>{thisOver.map((e,i)=><Pip key={i} e={e}/>)}{Array.from({length:6-thisOver.filter(e=>legal(e.outcome)).length},(_,i)=><Pip key={'empty'+i}/>)}</div>
@@ -96,6 +100,10 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   const [unsaved,setUnsaved]=useState(false)
   const screen=useRef<ScreenRef>(null)
   const [announced,setAnnounced]=useState(false)
+  // The score strip announces a delivery before its reaction shot ends.
+  // Persist that same frame, including when the user pauses or closes the tab.
+  const handoff=announced&&clip?.next?clip.next:game
+  const [logLimit,setLogLimit]=useState(24)
   const [wide,setWide]=useState(false)
   const panel=useRef<HTMLDivElement>(null)
   const clock=useRef(0)
@@ -127,16 +135,16 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
     }
   },[initial])
   useEffect(()=>{
-    if(game.showcase)return
-    setUnsaved(!remember(game))
-    if(game.state==='complete'&&!completed.current){
+    if(handoff.showcase)return
+    setUnsaved(!remember(handoff))
+    if(handoff.state==='complete'&&!completed.current){
       completed.current=true
-      const cup=game.mode==='tournament'&&loadCup()
-      if(cup)storeCup(record(cup,game))
-      const scorecard=snapshot(game)
+      const cup=handoff.mode==='tournament'&&loadCup()
+      if(cup&&!storeCup(record(cup,handoff)))setUnsaved(true)
+      const scorecard=snapshot(handoff)
       if(scorecard)void saveMatch(scorecard)
     }
-  },[game])
+  },[handoff])
 
   useEffect(()=>{
     if(!busy&&!auto)endCrowd()
@@ -208,7 +216,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
       const callAt=callTime(clip.e)
       if(sound&&!clip.alternate&&prev<callAt&&p>=callAt) {
         const r=clip.next&&result(clip.next)
-        if(r&&!(clip.e.cue&&lang==='en')) booth.current?.say(lang,!r.side?'tie':r.side===clip.frame.side?'finish':'defend')
+        if(r&&!(clip.e.cue&&(lang==='en'||lang==='hi'))) booth.current?.say(lang,!r.side?'tie':r.side===clip.frame.side?'finish':'defend')
         else if(clip.duration>1500||clip.e.runs>=4||clip.e.is_wicket)
           booth.current?.say(lang,clip.e.call,clip.e,timing(clip.e)/clip.duration)
       }
@@ -278,11 +286,11 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
       panel.current?.requestFullscreen?.().catch(()=>{})
     }
   }
-  const log=game.innings.flatMap(frame=>frame.events.map(e=>({frame,e})))
+  const log=handoff.innings.flatMap(frame=>frame.events.map((e,index)=>({frame,e,index})))
   const highlights=log.filter(({e},i)=>e.runs>=4||e.is_wicket||i===log.length-1||e.call==='fifty'||e.call==='hundred')
   const tabs=active&&!game.showcase?['Live','Tactics','Scorecard','Stats','Highlights']:['Live','Scorecard','Stats','Highlights']
+  if(game.mode!=='daily')tabs.splice(1,0,'XI')
   const playing=busy&&!paused
-  const handoff=announced&&clip?.next?clip.next:game
   const toss=m.toss_winner??'A'
   const welcome=game.showcase?'Harbour Blues need 12 off six. Watch the scripted over or take control to play your own chase.':game.mode==='daily'?'Daily challenge · Chase 12 runs in six legal balls.':`${nameOf(m,toss)} won the toss and chose to ${m.toss_decision??'bat'}.`
   function takeControl(){
@@ -338,7 +346,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
               <RotateCcw size={14}/>Auto replay {instant?'on':'off'}
             </button>}
             <select aria-label="Commentary language" value={lang} onChange={e=>{setLang(e.target.value as CommentaryLang);setIssue('');booth.current?.stopCall()}}>
-              <option value="en">English · Duo</option><option value="hi">हिन्दी · Device</option><option value="pa">ਪੰਜਾਬੀ · Device</option>
+              <option value="en">English · Synthetic duo</option><option value="hi">हिन्दी · Device</option><option value="pa">ਪੰਜਾਬੀ · Device</option>
             </select>
             {active&&!game.showcase&&<div className="qc-skip"><button disabled={busy} onClick={()=>skip('over')}><FastForward size={15}/>Over</button>
               <button disabled={busy} onClick={()=>skip('innings')}><FastForward size={15}/>Innings</button></div>}
@@ -360,7 +368,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
         </section>
         <aside className="qc-side">
           <nav aria-label="Match details">{tabs.map(item=><button key={item} aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>)}</nav>
-          {tab==='Stats'?<Analysis game={game} locked={busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{game.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={card}/>)}</div>
+          {tab==='XI'?<Lineup game={game}/>:tab==='Stats'?<Analysis game={handoff} locked={busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{handoff.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={card}/>)}</div>
             :tab==='Tactics'?<Captain game={game} locked={busy} liveBall={!!clip?.next} pauseOvers={pauseOvers} setPauseOvers={setPauseOvers} change={next=>{
               if(clip?.next){
                 setClip({...clip,next:{...clip.next,tactics:next.tactics}})
@@ -368,15 +376,16 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
               setGame(next)
             }}/>
             :<>
-              {tab==='Live'&&<Situation game={game}/>}
+              {tab==='Live'&&<Situation game={handoff}/>}
               <div className="qc-rail">
                 {tab==='Highlights'&&<button className="qc-action" disabled={busy||!highlights.length} onClick={()=>replay(highlights)}><Play size={16}/>Play highlights</button>}
                 <h3>{tab==='Live'?'Ball by ball':'Key moments'}</h3>
                 {!log.length&&<p>{welcome}</p>}
-                {(tab==='Live'?log:highlights).slice().reverse().map(({e,frame})=>
-                  <button key={frame.side+'-'+frame.events.indexOf(e)} disabled={busy} onClick={()=>replay([{e,frame}])}>
+                {(tab==='Live'?log.slice(-logLimit):highlights.slice()).reverse().map(({e,frame,index})=>
+                  <button key={frame.side+'-'+index} disabled={busy} onClick={()=>replay([{e,frame}])}>
                     <small>{short(frame.teamName)}<br/>{e.label}</small><Pip e={e}/><span><b>{e.bowler} to {e.batter}</b>{e.commentary}</span>
                   </button>)}
+                {tab==='Live'&&log.length>logLimit&&<button className="qc-ghost" onClick={()=>setLogLimit(n=>n+24)}>Show earlier deliveries</button>}
               </div>
             </>}
         </aside>

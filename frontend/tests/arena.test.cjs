@@ -80,6 +80,55 @@ test('playback, pause, tactics, replay, mute, skipping and restart use a single 
   assert.equal(JSON.parse(memory.get('quickcric_matches'))[0].id,g.id)
 })
 
+test('TV introduces the venue, both ordered team sheets, and the chase without bowling a ball',()=>{
+  const m=quickSetup()
+  m.batting_order_b=m.team_b.slice().reverse()
+  m.vice_captain_b=m.team_b[4]
+  const g=createGame(m,'xi',183)
+  const {click,view,unmount}=mount(g)
+  click('TV')
+  const venue=()=>view.root.findByProps({className:'qc-introduction qc-venue'})
+  assert.ok(venue().findByType('small').children.join('').includes(m.stadium.name))
+  click('XI')
+  for(const side of ['a','b']){
+    const sheet=view.root.findByProps({className:'qc-xi'})
+    const button=sheet.findAllByType('button')[side==='a'?0:1]
+    act(()=>button.props.onClick())
+    const rows=sheet.findAllByType('li')
+    assert.deepEqual(rows.map(row=>row.findByType('b').children[0]),m['batting_order_'+side].map(p=>p.name))
+    assert.deepEqual(sheet.findAllByType('abbr').map(b=>b.children[0]).sort(),['C','VC','WK'])
+    if(side==='b')assert.equal(rows[6].findByProps({title:'Vice-captain'}).children[0],'VC')
+  }
+  assert.equal(current(persisted(g.id)).balls,0)
+  click('Innings')
+  click('Start chase')
+  const chase=current(persisted(g.id))
+  assert.equal(chase.balls,0)
+  assert.ok(venue().findByType('strong').children.join('').includes('need '+chase.target+' to win'))
+  assert.ok(venue().findByType('span').children.join('').includes(m.batting_order_b[0].name))
+  unmount()
+})
+
+test('WebGL loss during startup keeps the field tracker available and cleans up its listener',async()=>{
+  const {Telecast}=require('../src/components/arena/Telecast')
+  const {FrameMeter}=require('../src/components/arena/Picture')
+  const game=createGame(quickSetup(),'context',97)
+  const meter=new FrameMeter()
+  let lost,view
+  const canvas={
+    addEventListener(name,fn){if(name==='webglcontextlost')lost=fn},
+    removeEventListener(name,fn){if(name==='webglcontextlost'&&fn===lost)lost=null}
+  }
+  act(()=>{view=create(React.createElement(Telecast,{game,t:0,camera:'TV',paused:false,meter,quality:'Auto'}),
+    {createNodeMock:el=>el.type==='canvas'?canvas:null})})
+  assert.equal(meter.source,'Loading')
+  await act(async()=>{lost();await new Promise(r=>setImmediate(r))})
+  assert.equal(meter.source,'Fallback')
+  assert.equal(view.root.findAllByProps({'aria-label':'Overhead shot tracker'}).length,1)
+  act(()=>view.unmount())
+  assert.equal(lost,null)
+})
+
 test('manual skip commits one ball and cancels queued animation',()=>{
   const g=createGame(quickSetup(),'step',125)
   const {click,unmount}=mount(g)
@@ -345,4 +394,26 @@ test('review choices initialise the broadcast camera and over pauses',t=>{
   assert.equal(group.findByProps({'aria-pressed':true}).children.join(''),'Player')
   click('Tactics')
   assert.equal(view.root.findByProps({type:'checkbox'}).props.checked,true)
+})
+
+test('the first announced score survives a refresh during the reaction and replay never rescores it',()=>{
+  const g=createGame(quickSetup(),'announced',2232)
+  const {click,view,unmount}=mount(g)
+  const read=()=>current(JSON.parse(memory.get('quickcric.tv.'+g.id)))
+  const duration=timing(current(bowl(g)).events[0])
+  click('Next ball')
+  act(()=>tick(performance.now()+duration/3))
+  assert.equal(read().events.length,0)
+  act(()=>tick(performance.now()+duration-100))
+  click('Pause')
+  assert.equal(view.root.findByProps({className:'qc-total'}).findByType('strong').children.join(''),'6/0')
+  assert.equal(read().score,6)
+  assert.equal(read().events.length,1)
+  unmount()
+  const again=mount(persisted(g.id))
+  again.click('Replay last ball')
+  act(()=>tick(performance.now()+7300))
+  again.click('Skip')
+  assert.equal(read().events.length,1)
+  again.unmount()
 })

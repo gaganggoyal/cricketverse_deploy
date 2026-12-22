@@ -10,6 +10,7 @@ import { recordingId, recordingKeys, readVoice } from './recordings'
 type Call = keyof typeof lines | `bat-${string}` | `bowl-${string}` | `last-${number}` | `chase-${number}` | `show-${Cue}`
 
 export function leadIn(game:Game): Call | undefined {
+  if(game.state!=='playing')return
   const f=current(game)
   if(game.showcase){
     if(f.balls===0)return 'show-start'
@@ -19,23 +20,65 @@ export function leadIn(game:Game): Call | undefined {
   }
   if (!f.events.length) return game.mode==='daily'?'daily':f.target?'startChase':'open'
   if (f.freeHit)return 'free'
-  const need=(f.target??0)-f.score
-  if(remaining(game)===1)return need>0&&need<=6?`last-${need}`:'last'
-  if(f.events.at(-1)?.over!==Math.floor(f.balls/6)){
-    if(remaining(game)===6&&need>0&&need<=36)return `chase-${need}`
+  const need=(f.target??0)-f.score, left=remaining(game)
+  if(left===1)return need>0&&need<=6?`last-${need}`:'last'
+  if(left===6&&need>0&&need<=36)return `chase-${need}`
+  if(need===1)return 'level'
+  if(left===3&&need>=3&&need<=9)return 'close'
+  const previous=f.events.at(-1)!
+  if(previous.over!==Math.floor(f.balls/6)){
     const p=nextBowler(game)
     if(PLAYER_BY_ID[p.id]?.bowl_type)return `bowl-${p.id}`
   }
-  if(need===1)return 'level'
   const p=batting(game.setup,f.side)[f.striker]
-  if(f.batting[f.striker].balls===0&&PLAYER_BY_ID[p.id])return `bat-${p.id}`
-  if(remaining(game)===3&&need>=3&&need<=9)return 'close'
+  if(previous.batter!==p.name&&f.batting[f.striker].balls===0&&PLAYER_BY_ID[p.id])return `bat-${p.id}`
 }
-const phrases = {
+type DeviceLang = Exclude<CommentaryLang,'en'>
+const phrases:Record<DeviceLang,Record<string,string>> = {
   hi: { '1':'एक रन।', '2':'दो रन।', '3':'तीन रन।', WD:'वाइड गेंद।', NB:'नो बॉल।', B:'एक बाई।', LB:'एक लेग बाई।',
+    Bowled:'बोल्ड! गिल्लियाँ बिखर गईं!', Caught:'कैच लपका! आउट!', LBW:'ज़ोरदार अपील! एलबीडब्ल्यू!', Stumped:'तेज़ी से गिल्लियाँ उड़ाईं! स्टंप आउट!', 'Run out':'क्रीज़ से दूर! रन आउट!',
+    hat:'तीन गेंदों पर तीन विकेट! हैट्रिक!', first:'शुरुआत में ही विकेट!', maiden:'एक भी रन नहीं। मेडन ओवर!', expensive:'महँगा साबित हुआ ये ओवर।',
+    over:'ओवर समाप्त।', level:'स्कोर बराबर। बस एक रन चाहिए।', close:'तीन गेंदें बची हैं। दबाव बढ़ता हुआ।', partnership:'पचास रन की साझेदारी!',
+    yorker:'पैरों पर यॉर्कर। कोई रन नहीं।', shortSix:'छोटी गेंद का फ़ायदा उठाया। छक्का!', fullFour:'फुल लेंथ गेंद और शानदार चौका!',
+    'show-pressure':'नए बल्लेबाज़ पर दबाव।', 'show-last':'आखिरी गेंद पर छह रन चाहिए।',
+    'show-drive':'एक्स्ट्रा कवर के पार! चौका!', 'show-square':'स्क्वेयर लेग पर एक रन।', 'show-single':'मिड ऑन पर एक रन।',
+    'show-win':'छक्का! आखिरी गेंद पर जीत!', 'show-catch':'सीमा रेखा के पास कैच! मैच खत्म!', 'show-saved':'बाउंड्री बचा ली! सिर्फ़ दो रन।',
     open:'मैच शुरू होने वाला है।', daily:'छह गेंदों में बारह रन चाहिए।', startChase:'लक्ष्य का पीछा शुरू।', tie:'मैच बराबर।', finish:'लक्ष्य हासिल कर लिया।', defend:'लक्ष्य का सफल बचाव।', innings:'पारी समाप्त।', free:'फ्री हिट।', last:'आखिरी गेंद।' },
   pa: { '1':'ਇੱਕ ਦੌੜ।', '2':'ਦੋ ਦੌੜਾਂ।', '3':'ਤਿੰਨ ਦੌੜਾਂ।', WD:'ਵਾਈਡ ਗੇਂਦ।', NB:'ਨੋ ਬਾਲ।', B:'ਇੱਕ ਬਾਈ।', LB:'ਇੱਕ ਲੈੱਗ ਬਾਈ।',
+    Bowled:'ਬੋਲਡ! ਗਿੱਲੀਆਂ ਉੱਡ ਗਈਆਂ!', Caught:'ਕੈਚ ਫੜ ਲਿਆ! ਆਊਟ!', LBW:'ਅਪੀਲ! ਐੱਲ ਬੀ ਡਬਲਯੂ!', Stumped:'ਕੀਪਰ ਨੇ ਗਿੱਲੀਆਂ ਉਡਾਈਆਂ! ਸਟੰਪ ਆਊਟ!', 'Run out':'ਕ੍ਰੀਜ਼ ਤੋਂ ਬਾਹਰ! ਰਨ ਆਊਟ!',
+    hat:'ਤਿੰਨ ਗੇਂਦਾਂ ਤੇ ਤਿੰਨ ਵਿਕਟਾਂ! ਹੈਟ੍ਰਿਕ!', first:'ਪਹਿਲੀ ਵਿਕਟ ਡਿੱਗੀ!', maiden:'ਮੇਡਨ ਓਵਰ।', expensive:'ਮਹਿੰਗਾ ਓਵਰ।',
+    over:'ਓਵਰ ਸਮਾਪਤ।', level:'ਸਕੋਰ ਬਰਾਬਰ। ਸਿਰਫ਼ ਇੱਕ ਦੌੜ ਚਾਹੀਦੀ ਹੈ।', close:'ਤਿੰਨ ਗੇਂਦਾਂ ਬਾਕੀ। ਦਬਾਅ ਵਧ ਰਿਹਾ ਹੈ।', partnership:'ਪੰਜਾਹ ਦੌੜਾਂ ਦੀ ਸਾਂਝੇਦਾਰੀ!',
+    yorker:'ਯਾਰਕਰ! ਕੋਈ ਦੌੜ ਨਹੀਂ।', shortSix:'ਛੋਟੀ ਗੇਂਦ ਤੇ ਛੱਕਾ!', fullFour:'ਅੱਗੇ ਗੇਂਦ ਤੇ ਚੌਕਾ!',
+    'show-pressure':'ਨਵੇਂ ਬੱਲੇਬਾਜ਼ ਤੇ ਦਬਾਅ।', 'show-last':'ਆਖਰੀ ਗੇਂਦ ਤੇ ਛੇ ਦੌੜਾਂ ਚਾਹੀਦੀਆਂ ਹਨ।',
     open:'ਮੈਚ ਸ਼ੁਰੂ ਹੋਣ ਵਾਲਾ ਹੈ।', daily:'ਛੇ ਗੇਂਦਾਂ ਵਿੱਚ ਬਾਰਾਂ ਦੌੜਾਂ ਚਾਹੀਦੀਆਂ ਹਨ।', startChase:'ਟੀਚੇ ਦਾ ਪਿੱਛਾ ਸ਼ੁਰੂ।', tie:'ਮੈਚ ਬਰਾਬਰ।', finish:'ਟੀਚਾ ਹਾਸਲ ਕਰ ਲਿਆ।', defend:'ਟੀਚੇ ਦਾ ਸਫਲ ਬਚਾਅ।', innings:'ਪਾਰੀ ਸਮਾਪਤ।', free:'ਫ੍ਰੀ ਹਿੱਟ।', last:'ਆਖਰੀ ਗੇਂਦ।' },
+}
+
+function deviceLine(lang:DeviceLang,call:Call,event?:Delivery) {
+  const local=phrases[lang], hindi=lang==='hi'
+  if(call==='show-start')return local.daily
+  if(call.startsWith('last-')||call.startsWith('chase-')){
+    const balls=call.startsWith('last-')?(hindi?'आखिरी गेंद पर':'ਆਖਰੀ ਗੇਂਦ ਤੇ'):(hindi?'छह गेंदों में':'ਛੇ ਗੇਂਦਾਂ ਵਿੱਚ')
+    const runs=Number(call.split('-')[1])
+    return hindi?`${balls} ${runs} रन चाहिए।`:`${balls} ${runs} ${runs===1?'ਦੌੜ ਚਾਹੀਦੀ ਹੈ':'ਦੌੜਾਂ ਚਾਹੀਦੀਆਂ ਹਨ'}।`
+  }
+  if(call.startsWith('bat-')||call.startsWith('bowl-')){
+    const name=PLAYER_BY_ID[call.slice(call.indexOf('-')+1)]?.name
+    if(!name)return
+    return call.startsWith('bat-')?(hindi?`स्ट्राइक पर ${name}।`:`ਸਟਰਾਈਕ ਤੇ ${name}।`):
+      (hindi?`अगला ओवर ${name} का।`:`ਅਗਲਾ ਓਵਰ ${name} ਦਾ।`)
+  }
+  if(event?.cue&&local['show-'+event.cue])return local['show-'+event.cue]
+  // Match the scored call first. A single can bring up a hundred and a
+  // run-out must never trigger a random caught or bowled exclamation.
+  if(call==='1'&&event){
+    const singles=hindi?[local['1'],'स्कोर में एक और।','एक रन मिला।']:[local['1'],'ਸਕੋਰ ਵਿੱਚ ਇੱਕ ਹੋਰ।','ਇੱਕ ਦੌੜ ਮਿਲੀ।']
+    return singles[event.variant%singles.length]
+  }
+  if(local[call])return local[call]
+  const kind=call==='hundred'?'century':call==='fifty'?'fifty':event?.outcome==='6'?'six':event?.outcome==='4'?'four':event?.outcome==='0'?'dot':undefined
+  if(!kind)return event&&local[event.wicket_type??event.outcome]
+  const bank=SIGNATURE_LINES[lang][kind]
+  return bank[(event?.variant??0)%bank.length]
 }
 
 export class Booth {
@@ -85,7 +128,12 @@ export class Booth {
     this.opening=undefined
     this.local.clear()
   }
-  unlock() { if(!this.disposed)unlockCrowd(this.ground) }
+  unlock() {
+    if(this.disposed)return
+    // A manually started clip may have no lead-in to replace a stale call.
+    this.stopCall()
+    unlockCrowd(this.ground)
+  }
   levels(voice:number,ground:number) {
     if(this.disposed)return
     this.commentary=Math.max(0,Math.min(1,voice))
@@ -108,7 +156,6 @@ export class Booth {
   }
   say(lang: CommentaryLang, call: Call, event?:Delivery, speed=1) {
     if(this.disposed||!this.commentary)return
-    const idx=event?.variant ?? 0
     this.stopCall()
     const generation=this.generation
     if(lang==='en'){
@@ -147,18 +194,22 @@ export class Booth {
       }
       return
     }
-    if(!window.speechSynthesis) {this.error('Device speech unavailable. English audio is built in.');return}
-    const local:Record<string,string>=phrases[lang]
-    const o=event?.outcome
-    const kind = call==='hundred'?'century':call==='fifty'?'fifty':o==='W'?'wicket':o==='6'?'six':o==='4'?'four':'dot'
-    const bank = SIGNATURE_LINES[lang][kind]
-    const phrase=call==='show-start'?'daily':call==='show-last'?'last':call
-    const text=local[o??(call.startsWith('last-')?'last':phrase)] ?? (event ? bank[idx%bank.length] : '')
+    if(typeof window==='undefined'||!window.speechSynthesis||typeof SpeechSynthesisUtterance==='undefined') {
+      this.error('Device speech unavailable. English audio is built in.')
+      return
+    }
+    const text=deviceLine(lang,call,event)
     if(!text) return
     const utterance=new SpeechSynthesisUtterance(text)
     utterance.volume=this.commentary
+    utterance.rate=speed>1?1.22:1
     utterance.lang=lang+'-IN'
-    utterance.onerror=()=>{if(generation===this.generation)this.error('Check the language voices installed on this device.')}
+    utterance.onend=()=>{if(generation===this.generation)this.spoken=false}
+    utterance.onerror=()=>{
+      if(generation!==this.generation)return
+      this.spoken=false
+      this.error('Check the language voices installed on this device.')
+    }
     this.spoken=true
     window.speechSynthesis.speak(utterance)
   }

@@ -3,6 +3,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CricketEngine } from '@/components/match/MatchEngine3D'
 import { fieldingPlan } from '@/components/match/fielding'
 import { reactionActor } from '@/components/match/reactions'
+import { teamRoles } from '@/game/roles'
+import { pitchReport } from './Lineup'
 import { franchise, matchKits } from '@/game/kits'
 import { current, legal, nameOf, nextBowler, opposite, overs, phaseOf, result, type Delivery, type Frame, type Game } from '@/game/engine'
 import { contact, deliveryTrace, field, finish, keeperStation, lerp, release, trajectory, unit } from '@/game/flight'
@@ -66,7 +68,7 @@ function Field({clip,t,power}: {clip?:Clip;t:number;power:boolean}) {
 }
 
 type Playback={clip?:Clip;t:number;camera:Camera;paused:boolean;meter:FrameMeter;quality:Quality}
-function Pitch({m,frame,clip,t,camera,power,paused,meter,quality}:Playback & {m:MatchSetup;frame:Frame;power:boolean}) {
+function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quality}:Playback & {m:MatchSetup;frame:Frame;power:boolean;firstInningsBalls:number}) {
   const canvas=useRef<HTMLCanvasElement>(null)
   const scene=useRef<CricketEngine>()
   const [ready,setReady]=useState(false)
@@ -76,15 +78,19 @@ function Pitch({m,frame,clip,t,camera,power,paused,meter,quality}:Playback & {m:
   const fieldingWomen=(frame.side==='A'?m.team_b:m.team_a).filter(p=>women.has(p.name)).length>5
   const kits=useMemo(()=>matchKits(m),[m])
   const bat=kits[frame.side], bowl=kits[opposite(frame.side)]
+  const last=frame.events.at(-1)
+  const hold=!clip&&(camera==='TV'||camera==='Player'&&reactionActor(last))?last:undefined
+  const shown=clip?.e??hold
   const cast=useMemo(()=>{
     const pool=frame.side==='A'?m.team_b:m.team_a
     const index=Math.min(frame.schedule.length-1,Math.floor(frame.balls/6))
-    const bowler=clip?.e.bowler??pool.find(p=>p.id===frame.schedule[index])?.name
-    const keeper=pool.find(p=>p.role==='WK-Batter'&&p.name!==bowler)
+    const bowler=shown?.bowler??pool.find(p=>p.id===frame.schedule[index])?.name
+    const appointed=teamRoles(m,opposite(frame.side)).keeper
+    const keeper=appointed.name===bowler?pool.find(p=>p.role==='WK-Batter'&&p.name!==bowler):appointed
     if(!bowler)return
-    return {striker:clip?.e.batter??frame.batting[frame.striker].name,
-      partner:clip?.e.non_striker??frame.batting[frame.partner].name,bowler,keeper:keeper?.name,women}
-  },[frame,clip,m,women])
+    return {striker:shown?.batter??frame.batting[frame.striker].name,
+      partner:shown?.non_striker??frame.batting[frame.partner].name,bowler,keeper:keeper?.name,women}
+  },[frame,shown,m,women])
   const startingCast=useRef(cast)
   startingCast.current=cast
   const night=['night','evening'].includes(m.time_of_play)
@@ -93,34 +99,64 @@ function Pitch({m,frame,clip,t,camera,power,paused,meter,quality}:Playback & {m:
     if(!enabled){meter.setup('Field');return}
     meter.setup('Loading')
     let active=true
+    const el=canvas.current
+    const fallback=()=>{
+      if(!active)return
+      // A lost context can race the dynamic import or a slow startup.
+      active=false
+      meter.setup('Fallback')
+      setReady(false)
+      setFailed(true)
+      const previous=scene.current
+      scene.current=undefined
+      previous?.dispose()
+    }
+    el?.addEventListener('webglcontextlost',fallback)
     setFailed(false)
     import('@/components/match/MatchEngine3D').then(({CricketEngine})=>{
       if(!active||!canvas.current) return
-      scene.current=new CricketEngine(canvas.current,bat,bowl,night,undefined,fieldingWomen,quality,startingCast.current)
-      meter.setup('3D',scene.current.spectators)
+      const engine=new CricketEngine(canvas.current,bat,bowl,night,undefined,fieldingWomen,quality,startingCast.current)
+      if(!active){engine.dispose();return}
+      scene.current=engine
+      meter.setup('3D',engine.spectators)
       setReady(true)
-    }).catch(()=>{if(active){meter.setup('Fallback');setFailed(true)}})
-    return ()=>{active=false;scene.current?.dispose();scene.current=undefined;setReady(false)}
+    }).catch(fallback)
+    return ()=>{active=false;el?.removeEventListener('webglcontextlost',fallback);scene.current?.dispose();scene.current=undefined;setReady(false)}
   },[bat,bowl,night,enabled,fieldingWomen,meter,quality])
   useEffect(()=>meter.pause(),[meter,camera])
   useEffect(()=>{
     if(paused||!clip||!ready)meter.pause()
     if(ready&&!failed&&scene.current&&canvas.current){
       const angle=camera==='Aerial'?'aerial':camera==='Stumps'?'stumps':camera==='Player'?'player':camera==='Side'
-      const last=frame.events.at(-1)
-      const hold=!clip&&(camera==='TV'||camera==='Player'&&reactionActor(last))?last:undefined
-      try {
-        if(cast&&!hold)scene.current.lineup(cast)
-        scene.current.draw(clip?.e??hold,hold?1:t,angle,power)
-        if(clip&&!paused)meter.draw(clip,performance.now(),canvas.current.width,canvas.current.height)
-      } catch {
-        meter.setup('Fallback')
-        scene.current.dispose()
-        scene.current=undefined
-        setFailed(true)
+      const opening=!shown&&camera==='TV'&&!paused&&m.total_overs>1&&!frame.target
+        &&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      const start=performance.now()
+      let handle=0
+      const draw=(now:number)=>{
+        const tv=scene.current
+        if(!tv||!canvas.current)return
+        try {
+          if(cast)tv.lineup(cast)
+          const prior=frame.target&&m.total_overs>1?firstInningsBalls:0
+          const completed=shown?shown.over*6+shown.ball-1:frame.balls
+          tv.setPitch(m.pitch,prior+completed)
+          const progress=Math.min(1,(now-start)/4000)
+          if(opening&&progress<1){
+            tv.draw(undefined,progress,'opening',power)
+            handle=requestAnimationFrame(draw)
+          } else tv.draw(shown,hold?1:t,angle,power)
+          if(clip&&!paused)meter.draw(clip,now,canvas.current.width,canvas.current.height)
+        } catch {
+          meter.setup('Fallback')
+          tv.dispose()
+          scene.current=undefined
+          setFailed(true)
+        }
       }
+      draw(start)
+      return ()=>{if(handle)cancelAnimationFrame(handle)}
     }
-  },[ready,failed,clip,t,camera,power,frame,paused,meter,cast])
+  },[ready,failed,clip,t,camera,power,frame,paused,meter,cast,shown,hold,m,firstInningsBalls])
   const play=ready&&!failed
   const e=clip?.e
   // The cutaways show a single team. Use the terraces for other kit colours.
@@ -154,10 +190,15 @@ export function Telecast({game,clip,t,camera,paused,meter,quality}:Playback & {g
   const stripe=useMemo(()=>matchKits(m),[m])[f.side]
   const portrait=!clip&&!active&&camera==='Player'&&reactionActor(f.events.at(-1))
   return <div className="qc-tv">
-    <Pitch m={m} frame={f} clip={clip} t={t} paused={paused} meter={meter} quality={quality}
+    <Pitch m={m} frame={f} firstInningsBalls={game.innings[0].balls} clip={clip} t={t} paused={paused} meter={meter} quality={quality}
       camera={clip?.alternate&&camera==='TV'?(e?.wicket_type==='Bowled'?'Stumps':'Side'):camera} power={phaseOf(game,e?.over)==='Powerplay'}/>
     <span className={'qc-live'+(replay?' replay':'')}>{clip?.alternate?'Action replay':replay?'Replay':active?game.showcase?'Showcase':'Simulated live':game.state==='break'?'Interval':'Result'}</span>
     <span className="qc-watermark">QC <strong>TV</strong></span>
+    {camera==='TV'&&!clip&&active&&!f.events.length&&game.mode!=='daily'&&<div className="qc-introduction qc-venue">
+      <small>{m.stadium?.name} · {m.time_of_play}</small>
+      <strong>{f.target?`${short(f.teamName)} need ${f.target} to win`:`${short(nameOf(m,m.toss_winner??'A'))} won the toss · ${m.toss_decision??'bat'} first`}</strong>
+      <span>{f.target?`${f.batting[0].name} & ${f.batting[1].name}`:pitchReport[m.pitch]}</span>
+    </div>}
     {camera==='TV' && !replay && e && t<.4 && <Introduction game={game} frame={f} e={e}/>}
     {clip&&t>contact&&<span className="qc-speed">{e?.delivery_type} · {e?.speed_kmh} km/h</span>}
     {delivered && <span className={'qc-splash '+(e.is_wicket?'wkt':'')}>{moment(e)}</span>}

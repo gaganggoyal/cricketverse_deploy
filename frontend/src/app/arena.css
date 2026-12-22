@@ -382,3 +382,18 @@
  .qc-plan-map svg {max-width:165px}
  .qc-plan .qc-options button {font-size:13px;min-height:42px}
 }
+
+.qc-side nav {flex-wrap:wrap}
+.qc-side nav button {min-height:44px}
+.qc-xi {overflow:auto;padding:16px;color:#b6c6da;font-size:13px;line-height:1.45}
+.qc-xi h3 {font:italic 700 24px/1 var(--display);text-transform:uppercase;color:white}
+.qc-xi .qc-options button {overflow-wrap:anywhere;font-size:13px}
+.qc-xi i {display:inline-block;width:10px;height:10px;border-radius:50%;border:1px solid #fff6;margin-right:6px}
+.qc-xi li {display:grid;grid-template-columns:18px 1fr auto;gap:8px;align-items:center;border-bottom:1px solid var(--border);padding:8px 0}
+.qc-xi li b {font-weight:620;color:white;overflow-wrap:anywhere}
+.qc-xi li abbr {text-decoration:none;color:var(--lime);margin-left:.5em;font-size:11px}
+.qc-xi p {margin-top:14px}
+.qc-introduction.qc-venue {max-width:70%;font-size:clamp(9px,1.7cqw,19px);line-height:1.25}
+.qc-venue strong {font-size:1.55em;overflow-wrap:anywhere}
+.qc-stand {display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin:10px 0}
+.qc-stand b {color:white}
