@@ -117,10 +117,12 @@ async function upload(account: string, matches: SavedMatch[]): Promise<SavedMatc
   }
 }
 
-export async function getMatchHistory(confirmed?: SessionUser) {
+export async function getMatchHistory(confirmed?: SessionUser, matchId?: string) {
   const user = confirmed ?? await auth.sessionUser().catch(() => undefined)
-  if (!user) return { matches: visibleTo(), retry: user === undefined }
-  const locals = visibleTo(user.id)
+  // A bookmarked account result may be older than the ten recent cards.
+  const localCards = () => visibleTo(user?.id).filter(m => matchId === undefined || m.id === matchId)
+  if (!user) return { matches: localCards(), retry: user === undefined }
+  const locals = localCards()
   const uploaded: SavedMatch[] = []
   for (let i = 0; i < locals.length; i += 100) {
     const batch = locals.slice(i, i + 100)
@@ -129,15 +131,15 @@ export async function getMatchHistory(confirmed?: SessionUser) {
     if (!saved.length) break
   }
   try {
-    const rows = await fetchMatchHistory(MAX, user.id)
+    const rows = await fetchMatchHistory(MAX, user.id, matchId)
     const remote = rows.filter(Boolean).map(rowToSaved)
     if (uploaded.length) removeUploaded(user.id, uploaded)
     return {
-      matches: mostRecent([...visibleTo(user.id), ...locals, ...remote]),
+      matches: mostRecent([...localCards(), ...locals, ...remote]),
       retry: uploaded.length < locals.length,
     }
   } catch {
-    return { matches: mostRecent([...visibleTo(user.id), ...locals]), retry: true }
+    return { matches: mostRecent([...localCards(), ...locals]), retry: true }
   }
 }
 

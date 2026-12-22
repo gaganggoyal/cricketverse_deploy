@@ -5,6 +5,7 @@ import { ArrowRight, Play } from 'lucide-react'
 import { AdSlot } from '@/components/ads/AdSlot'
 import { Brand } from '@/components/arena/Brand'
 import { persisted, summary } from '@/game/save'
+import { watchHistorySession } from '@/lib/api'
 import { getMatchHistory, type SavedMatch } from '@/lib/matchHistory'
 
 const date = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
@@ -53,12 +54,17 @@ export default function MatchesPage() {
 
   useEffect(() => {
     let active = true
+    const unsubscribe = watchHistorySession(() => {
+      active = false
+      setHistory(null)
+      setAttempt(n => n + 1)
+    })
     const game = persisted()
     setResume(game ? { id: game.id, score: summary(game) } : null)
     getMatchHistory()
       .then(data => { if (active) setHistory(data) })
       .catch(() => { if (active) setHistory({ matches: [], retry: true }) })
-    return () => { active = false }
+    return () => { active = false; unsubscribe() }
   }, [attempt])
 
   return (

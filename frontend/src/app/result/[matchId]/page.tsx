@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { useLiveMatch, useSetupStore } from '@/lib/store'
+import { watchHistorySession } from '@/lib/api'
 import { InningsScorecard } from '@/components/match/InningsScorecard'
 import { AdSlot } from '@/components/ads/AdSlot'
 import { inningsToCard, computePlayerOfMatch, saveMatch, getMatchHistory, InningsCard, SavedMatch } from '@/lib/matchHistory'
@@ -33,7 +34,13 @@ export default function ResultPage() {
     let active = true
     setSaved(null)
     setSavedLookupDone(false)
-    getMatchHistory()
+    const unsubscribe = watchHistorySession(() => {
+      active = false
+      setSaved(null)
+      setSavedLookupDone(false)
+      setAttempt(n => n + 1)
+    })
+    getMatchHistory(undefined, matchId)
       .then(({ matches, retry }) => {
         if (!active) return
         setSaved(matches.find(m => m.id === matchId) ?? null)
@@ -41,7 +48,7 @@ export default function ResultPage() {
       })
       .catch(() => { if (active) setSyncFailed(true) })
       .finally(() => { if (active) setSavedLookupDone(true) })
-    return () => { active = false }
+    return () => { active = false; unsubscribe() }
   }, [isLive, matchId, attempt])
 
   const teamAName = setup.team_a_name ?? 'Team A'

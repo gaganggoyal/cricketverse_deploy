@@ -51,6 +51,23 @@ const OWNER = 'quickcric.history.owner'
 export function lastHistoryOwner() {
   try { return localStorage.getItem(OWNER) ?? undefined } catch { return undefined }
 }
+
+// Account views can outlive a sign-out in another tab or a trip through
+// the browser's back/forward cache. Always re-read the cookie via the API.
+export function watchHistorySession(refresh: () => void) {
+  const changed = (event: StorageEvent) => {
+    if (event.key === OWNER || event.key === null) refresh()
+  }
+  const restored = (event: PageTransitionEvent) => {
+    if (event.persisted) refresh()
+  }
+  window.addEventListener('storage', changed)
+  window.addEventListener('pageshow', restored)
+  return () => {
+    window.removeEventListener('storage', changed)
+    window.removeEventListener('pageshow', restored)
+  }
+}
 function rememberOwner(user: SessionUser | null) {
   try {
     if (user) localStorage.setItem(OWNER, user.id)
@@ -203,8 +220,9 @@ export async function getMatchByShareToken(token: string) {
 }
 
 // ── MATCH HISTORY ─────────────────────────────────────────────────
-export async function fetchMatchHistory(limit: number, account: string) {
-  return req<any[]>(`/api/match-history?limit=${limit}`, { headers: { 'X-QuickCric-Account': account } })
+export async function fetchMatchHistory(limit: number, account: string, matchId?: string) {
+  const query = matchId === undefined ? 'limit=' + limit : 'id=' + encodeURIComponent(matchId)
+  return req<any[]>('/api/match-history?' + query, { headers: { 'X-QuickCric-Account': account } })
 }
 
 /** Accepts a single row or a batch (used to adopt localStorage history). */

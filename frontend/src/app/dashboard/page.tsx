@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { ArrowRight } from 'lucide-react'
 import { Brand } from '@/components/arena/Brand'
 import { persisted } from '@/game/save'
-import { auth, getUserMatches, type SessionUser } from '@/lib/api'
+import { auth, getUserMatches, watchHistorySession, type SessionUser } from '@/lib/api'
 import { getMatchHistory, type SavedMatch } from '@/lib/matchHistory'
 import { useSetupStore } from '@/lib/store'
 
@@ -84,9 +84,14 @@ export default function DashboardPage() {
   const [sessionFailed, setSessionFailed] = useState(false)
   const [recent, setRecent] = useState<Awaited<ReturnType<typeof recentMatches>> | null>(null)
   const [attempt, setAttempt] = useState(0)
+  const [logout, setLogout] = useState<'idle' | 'pending' | 'failed'>('idle')
 
   useEffect(() => {
     let active = true
+    const unsubscribe = watchHistorySession(() => {
+      active = false
+      retry()
+    })
     auth.sessionAndProfile().then(async ({ user, profile }) => {
       if (!active) return
       if (!user) { router.replace('/auth/login'); return }
@@ -94,10 +99,11 @@ export default function DashboardPage() {
       const data = await recentMatches(user)
       if (active) setRecent(data)
     }, () => { if (active) setSessionFailed(true) })
-    return () => { active = false }
+    return () => { active = false; unsubscribe() }
   }, [attempt, router])
 
   const retry = () => {
+    setLogout('idle')
     setSessionFailed(false)
     setName('')
     setRecent(null)
@@ -105,8 +111,15 @@ export default function DashboardPage() {
   }
 
   const signOut = async () => {
-    await auth.signOut()
-    router.push('/')
+    setLogout('pending')
+    try {
+      await auth.signOut()
+      setName('')
+      setRecent(null)
+      router.replace('/')
+    } catch {
+      setLogout('failed')
+    }
   }
 
   return (
@@ -114,10 +127,13 @@ export default function DashboardPage() {
       <header className="qc-header">
         <div className="qc-wrap justify-between flex-wrap" style={{ gap: 8 }}>
           <Brand />
-          {name && <button onClick={signOut} className="qc-ghost">Sign out</button>}
+          {name && <button onClick={signOut} disabled={logout === 'pending'} className="qc-ghost">
+            {logout === 'pending' ? 'Signing out…' : 'Sign out'}
+          </button>}
         </div>
       </header>
       <main className="qc-wrap max-w-2xl">
+        {logout === 'failed' && <p role="alert" className="mb-4">Could not confirm sign-out. Check your connection and try signing out again.</p>}
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div className="min-w-0">
             <h1 className="text-4xl">My account</h1>

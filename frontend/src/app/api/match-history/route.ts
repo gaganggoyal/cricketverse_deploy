@@ -20,6 +20,10 @@ async function historyUser(req: NextRequest) {
 
 export const GET = handler(async (req: NextRequest) => {
   const user = await historyUser(req)
+  const id = req.nextUrl.searchParams.get('id')
+  if (id !== null) {
+    return ok(await query('SELECT * FROM match_history WHERE user_id = ? AND id = ?', [user.id, id]))
+  }
   return ok(await query(
     `SELECT * FROM match_history WHERE user_id = ? ORDER BY played_at DESC, id LIMIT ?`,
     [user.id, clampLimit(req.nextUrl.searchParams.get('limit'), 50, MAX)]

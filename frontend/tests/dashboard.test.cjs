@@ -106,6 +106,45 @@ test('guest dashboard redirects before requesting either account history', async
   assert.equal(root.findAllByType('li').length, 0)
 })
 
+test('a failed sign-out warns the player and the retry clears account results', async t => {
+  let first = true, route
+  const root = await render(t, async url => {
+    if (url === '/api/auth/me') return auth()
+    if (url === '/api/auth/logout') {
+      if (first) { first = false; throw Error('Offline') }
+      return ok({ ok:true })
+    }
+    return ok(url.startsWith('/api/matches?') ? [] : [won])
+  }, { replace: path => { route = path } })
+  const signOut = () => root.findAllByType('button').find(b => text(b) === 'Sign out').props.onClick()
+  await act(signOut)
+  assert.equal(route, undefined)
+  assert.match(text(root), /Could not confirm sign-out/)
+  await act(signOut)
+  assert.equal(route, '/')
+  assert.doesNotMatch(text(root), /Could not confirm sign-out|Blues/)
+})
+
+test('another tab signing out invalidates in-flight history before a late response arrives', async t => {
+  const events = new EventTarget()
+  const original = global.window
+  global.window = events
+  t.after(() => { global.window = original })
+  let signedIn = true, finish, route
+  const root = await render(t, async url => {
+    if (url === '/api/auth/me') return signedIn ? auth() : ok({user:null})
+    if (url.startsWith('/api/matches?')) return ok([])
+    return new Promise(resolve => { finish = resolve })
+  }, { replace: path => { route = path } })
+  signedIn = false
+  await act(async () => {
+    events.dispatchEvent(Object.assign(new Event('storage'), {key:'quickcric.history.owner'}))
+    finish(ok([won]))
+  })
+  assert.equal(route, '/auth/login')
+  assert.doesNotMatch(text(root), /Blues|Player/)
+})
+
 test('a failed account lookup offers retry without sending a signed-in player to login', async t => {
   let offline = true, route
   const root = await render(t, async url => {

@@ -67,6 +67,7 @@ async function exercise(origin, db) {
   // A new account cannot inherit another account's queue or update its rows.
   const other = await auth.signUp(randomUUID() + '@quickcric.online', randomUUID())
   assert.deepEqual(await getMatchHistory(), { matches:[], retry:false })
+  assert.deepEqual(await getMatchHistory(other, saved.id), { matches:[], retry:false })
   const post = (rows, account = other.id) => fetch(path, {
     method:'POST', body:JSON.stringify(rows), headers:{'Content-Type':'application/json','X-QuickCric-Account':account},
   })
@@ -88,7 +89,13 @@ async function exercise(origin, db) {
   assert.deepEqual(await getMatchHistory(), expected)
   assert.equal((await fetch(path)).status, 200)
   assert.equal((await (await fetch(path)).json()).length, 3)
-  console.log('Passed guest adoption, save, lost acknowledgement, retry, re-login, both innings, account isolation, rollback and admin grants')
+  const newer = Array.from({length:10}, (_, i) => savedToRow(scorecard(20 + i)))
+  assert.equal((await post(newer, first.id)).status, 200)
+  const recent = await getMatchHistory()
+  assert.equal(recent.matches.length, 10)
+  assert.ok(recent.matches.every(m => m.id !== saved.id))
+  assert.deepEqual(await getMatchHistory(undefined, saved.id), {matches:[saved], retry:false})
+  console.log('Passed guest adoption, save, lost acknowledgement, retry, re-login, both innings, archived lookup, account isolation, rollback and admin grants')
 }
 
 async function main() {
