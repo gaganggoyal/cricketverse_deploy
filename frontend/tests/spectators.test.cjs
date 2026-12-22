@@ -39,6 +39,47 @@ function grips(arms,cards) {
 }
 
 for(const [mode,compact,count] of [['compact',true,1296],['full',false,3312]]){
+  test(mode+' flags loop through the opening shot and stay in the back row supporters’ hands',t=>{
+    const {draw,part}=setup(t,compact)
+    const flags=part('flag'),arms=transforms(part('arms')),poles=transforms(flags)
+    const resting=poles.slice(),tints=colours(flags)
+    assert.ok(flags.thinInstanceCount>=10&&flags.thinInstanceCount<60)
+    assert.equal(tints.length,flags.thinInstanceCount*4)
+    assert.ok(tints.some((v,i)=>i%4===0&&v===1))
+    assert.ok(tints.some((v,i)=>i%4===2&&v===1))
+    assert.ok(flags.getTotalVertices()<32)
+    const check=()=>{
+      let seat=(count-(compact?432:552))*32+16
+      for(let i=0;i<poles.length;i+=16){
+        const miss=()=>Math.hypot(...[0,1,2].map(axis=>
+          arms[seat+12+axis]+arms[seat+4+axis]-poles[i+12+axis]))
+        while(seat<arms.length&&miss()>.0001)seat+=32
+        assert.ok(seat<arms.length,'back-row right hand grips the flag')
+        seat+=64 // leave at least one seat between flags
+        assert.ok(Math.abs(Math.hypot(...poles.subarray(i+4,i+7))-1)<1e-6)
+      }
+    }
+    let uploads=0
+    const upload=flags.thinInstanceBufferUpdated.bind(flags)
+    flags.thinInstanceBufferUpdated=kind=>{uploads++;upload(kind)}
+    draw(undefined,.25)
+    check()
+    assert.notDeepEqual(poles,resting)
+    draw(undefined,.251)
+    assert.equal(uploads,1,'camera frames share a lower-rate crowd sample')
+    draw(undefined,1)
+    assert.deepEqual(poles,resting)
+    draw(six,1)
+    check()
+    const lifted=poles.slice()
+    draw(caught,1)
+    check()
+    assert.notDeepEqual(poles,lifted)
+    draw(six,1)
+    assert.equal(transforms(flags),poles)
+    assert.deepEqual(poles,lifted)
+  })
+
   test(mode+' terraces keep face details visible and separate instance colours from vertex shading',t=>{
     const {part}=setup(t,compact)
     const terrace=part(mode)

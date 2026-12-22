@@ -45,3 +45,55 @@ test('the wicket stays aligned with the creases and wear is reproducible at both
   assert.deepEqual(textures[1],textures[3])
   assert.deepEqual(scuffs.slice(0,wear),scuffs.slice(wear))
 })
+
+test('conditions and wear affect both ends, survive a replay and reuse one colour buffer',t=>{
+  const engine=new NullEngine()
+  t.after(()=>engine.dispose())
+  engine.createCanvas=()=>({getContext:()=>({fillRect(){}})})
+  const scene=new Scene(engine),display=playingSurface(scene)
+  const strip=scene.getMeshByName('wicket strip')
+  const color=()=>strip.getVerticesData('color')
+  const source=color(),original=source.slice()
+  const positions=strip.getVerticesData('position'),uv=strip.getVerticesData('uv')
+  let updates=0
+  const update=strip.updateVerticesData.bind(strip)
+  strip.updateVerticesData=(kind,data)=>{updates++;return update(kind,data)}
+  assert.ok(strip.getTotalVertices()<2000)
+  display('seam',0)
+  assert.ok(color()[0]<color()[1])
+  display('dusty',0)
+  const fresh=color().slice()
+  assert.ok(fresh[0]>fresh[1])
+  display('dusty',30)
+  const t5=color().slice()
+  for(let i=0;i<60;i++)display('dusty',30)
+  assert.equal(updates,3)
+  display('dusty',300)
+  const interval=color().slice()
+  display('dusty',599)
+  assert.equal(color(),source)
+  const scars=[0,0]
+  let lighter=0
+  for(let i=0;i<strip.getTotalVertices();i++){
+    const z=positions[3*i+2],g=4*i+1
+    assert.ok(Math.abs(uv[2*i+1]-.5-z/23)<1e-6)
+    if(color()[g]<fresh[g]-.13){
+      assert.ok(Math.abs(Math.abs(z)-8.7)<1)
+      assert.ok(color()[g]<interval[g]&&interval[g]<t5[g]&&t5[g]<fresh[g])
+      scars[Number(z>0)]++
+    }
+    if(color()[g]>fresh[g]+.018&&Math.abs(z)<7)lighter++
+  }
+  assert.ok(scars[0]>8&&scars[1]>8&&lighter>30)
+  display('dusty',30)
+  assert.deepEqual(color(),t5)
+  display('dusty',NaN)
+  assert.deepEqual(color(),fresh)
+  display('damp',300)
+  display('constructor',Infinity)
+  assert.deepEqual(color(),original)
+  display('flat',600)
+  display('neutral',0)
+  assert.deepEqual(color(),original)
+  assert.equal(scene.meshes.length,2)
+})

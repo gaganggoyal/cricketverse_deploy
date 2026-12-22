@@ -14,9 +14,10 @@ import { MeshBuilder as M } from '@babylonjs/core/Meshes/meshBuilder'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
-import { contact, decisionTime, deliveryPhysics, field, finish, keeperBall, keeperStation, lerp, release, secondsAt, stumping, trajectory, unit, type Point } from '@/game/flight'
+import { contact, decisionTime, field, finish, keeperBall, keeperStation, lerp, release, secondsAt, stumping, trajectory, unit, type Point } from '@/game/flight'
 import { runningPose, sculpt, shortHair, skinTone } from './athlete'
 import { bowlingPose } from './bowling'
+import { battingPose } from './batting'
 import { reaction } from './reactions'
 import { blinkAt, matchPortrait, playerNeck, portraitId, portraitSkin } from './portrait'
 import { collar, makeUniform, playerBuild, shirtNumber, type Limb } from './uniform'
@@ -40,6 +41,7 @@ export class CricketEngine {
   private engine: Engine
   private scene: Scene
   private camera: FreeCamera
+  setPitch!: ReturnType<typeof playingSurface>
   private focus?: ReturnType<typeof playerLens>
   private mats = new Map<string,StandardMaterial>()
   private runner: ReturnType<CricketEngine['person']>
@@ -158,7 +160,7 @@ export class CricketEngine {
   }
   private ground(night:boolean) {
     const s = this.scene
-    playingSurface(s)
+    this.setPitch=playingSurface(s)
     for (const side of [-1,1]) {
       for(const z of [8.84,10.06]) this.box(white,3.2,.01,.052,0,.026,z*side)
       for(const x of [-1.32,1.32]) this.box(white,.055,.01,2.5,x,.026,10.08*side)
@@ -232,8 +234,8 @@ export class CricketEngine {
     const ump=kind==='umpire',keeper=kind==='keeper'
     const women=group&&!ump
     const named=isBat||kind==='bowler'
-    const detailed=!women&&(named||keeper)
-    const complexion=(id:number)=>detailed?portraitSkin(id):skinTone(id,women)
+    const detailed=named||keeper
+    const complexion=(id:number)=>detailed&&!women?portraitSkin(id):skinTone(id,women)
     let profile=detailed&&keeper?2:index
     let skin=complexion(profile)
     const attach=(mesh:Mesh,root:TransformNode=node)=>{mesh.parent=root;return mesh}
@@ -263,11 +265,11 @@ export class CricketEngine {
     head.position.set(0,.666,.017)
     let portrait:ReturnType<typeof matchPortrait>|undefined
     const makeFace=(id:number)=>{
-      if(detailed)portrait=matchPortrait(this.scene,id,isBat||keeper,this.quality)
+      if(detailed)portrait=matchPortrait(this.scene,id,isBat||keeper,this.quality,women)
       return attach(portrait?.mesh??sculpt(this.scene,id,women,!passive),head)
     }
     let face=makeFace(profile)
-    if(women) {
+    if(women&&!detailed) {
       oval('#2d211f',0,0,-.121,.062,.073,.063,head)
       oval('#2d211f',0,-.118,-.174,.046,.143,.052,head).rotation.x=.34
     }
@@ -411,7 +413,6 @@ export class CricketEngine {
       closeHand?.(1-unit((t-release+.006)/.013),wicket?.turn)
       const miss=striker&&e?.wicket_type==='Stumped'
       if(e&&named)identify(bowler?e.bowler:striker?e.batter:e.non_striker)
-      const hit=!!e && !['WD','NB','B','LB'].includes(e.outcome) && !['LBW','Bowled','Stumped'].includes(e.wicket_type??'')
       const run=bowler&&e?unit(1-(t-release)*9):running
       // Align the same leg of the sampled stride with the delivery on both
       // the short spin approach and the longer pace run-up.
@@ -421,11 +422,8 @@ export class CricketEngine {
       const legBlend=bowler&&e?unit((-4.8-node.position.z)/.86):blend
       const stride=Math.sin(t*(bowler?67:113))*run
       const carry=isBat?unit(metres/1.9):0
-      const recover=unit((t-.55)/.19)
-      const load=striker?unit((t-.28)*7.9)*(1-carry)*(1-recover):0
-      const yorker=e?.delivery_type==='Yorker'
-      // Mark guard with a single tap, then lift off as the bowler gathers.
-      const tap=striker&&e?Math.sin(pi*unit((t-.017)/.115))**2:0
+      const stance=striker?battingPose(e,t,shirtNumber(activeName),carry):undefined
+      const load=stance?.load??0
       const crouching=keeper?unit((t-.18)*10)*(1-unit((t-contact+.055)/.17)):0
       const breath=.008*Math.sin(t*13+index*3)*(1-blend)
       const close=keeper&&e?.wicket_type==='Stumped'?stumping(t):undefined
@@ -439,7 +437,7 @@ export class CricketEngine {
       const dip=lunge?.brace ? .14-.085*running+.025*lunge.reach+.151*lunge.sink-.08*gather*(1-lunge.reach) :
         keeper?.384+.063*crouching-take*.12-(receive?.hands??0)*.12:isBat?(striker?.082:.046)-.042*running:ump?0:bowler?.025:
         .14-.085*running+.35*crouch-.085*gather*(1-crouch)+.06*followThrough
-      const waist=lerp(.975-dip + Math.abs(stride)*.049 - load*(yorker?.139:.085)+breath+.041*open,(gait(0,0).y+gait(1,0).y)/2,blend)
+      const waist=lerp(.975-dip + Math.abs(stride)*.049 - (stance?.dip??0)+breath+.041*open,(gait(0,0).y+gait(1,0).y)/2,blend)
       const celebrate=e?.is_wicket?unit((t-decisionTime(e)-.03)*17):0
       const appeal=bowler&&e?.wicket_type==='Caught'?unit((t-finish-.006)/.032):celebrate
       // Stagger blinks between players and keep their eyes on the ball
@@ -456,15 +454,15 @@ export class CricketEngine {
       for(const eye of eyes)eye.scaling.y=1-.94*blink
       const action=bowler?bowlingPose(e,t,gait,legBlend,appeal):undefined
       const lean=keeper?.598+.15*crouching-.15*take+(close?.take??0)*.28:ump?.035:action?action.lean:
-        isBat?lerp(striker?.255+.087*tap:.121,.18,carry)+load*(yorker?.36:.164)+.42*groundBat:
+        isBat?lerp(stance?.lean??.121,.18,carry)+.42*groundBat:
         .166+crouch*1.035+followThrough*.34-(fielding?.windup??0)*.29+.32*groundBat
-      body.position.set(striker?.055*load:0,waist,keeper?-.073:striker?.12*load:0)
-      const turn=striker ? .98-.94*unit((t-.402)*6.8)*(1-recover) : .56
+      body.position.set(stance?.hipX??0,waist,keeper?-.073:stance?.hipZ??0)
+      const turn=stance?.turn??.56
       body.rotation.set(lean-.215*open, action?action.yaw:isBat?turn*(1-carry)-.69*open:-.22*stride,
         action?action.roll:striker?.016+.09*load:0)
       // Counter-rotate at the neck so the eyes track the delivery even
       // as the front shoulder opens and the chest folds over the bat.
-      const aim=Quaternion.FromEulerAngles(isBat?.035+.44*load+.167*tap:keeper?.09+.09*crouching:.037,0,0)
+      const aim=Quaternion.FromEulerAngles(isBat?stance?.look??.035:keeper?.09+.09*crouching:.037,0,0)
       const gaze=Quaternion.FromEulerVector(body.rotation).conjugate().multiply(aim)
       head.rotation.copyFrom(gaze.toEulerAngles())
       if(fielding){
@@ -492,36 +490,12 @@ export class CricketEngine {
         head.rotation.y+=.65*wicket.turn
         head.rotation.x+=.15*(wicket.pull-wicket.settle)
       }
-      const swing=hit||miss?unit((t-contact+.055)/.11):0
-      const loft=e?.outcome==='6'||e?.wicket_type==='Caught'
-      const short=e?.delivery_type==='Short'
-      const y=e?deliveryPhysics(e).height:.44
-      const gripHeight=waist+.024+load*(short?.27:yorker?-.007:.108)
-      const reach=Math.min(.72,Math.max(.49,gripHeight-y+.018))
-      const impact=Math.acos(Math.max(-1,Math.min(1,(gripHeight-y)/reach)))
-      const stroke = !striker ? -.1 : miss ? lerp(-.89,2.23,swing) : !hit ? -.44 : swing<.5 ?
-        lerp(-.39-.86*load,impact,Math.pow(swing*2,2)) :
-        lerp(impact,loft?3.55:e?.runs===0?.65:2.55,(swing-.5)*2)
-      const theta=lerp(stroke,loft?2*pi-.36:-.34,recover*(striker?1:0))
-      const extension=loft?1:e?.runs===0?.16:.77
-      const follow=unit((swing-.5)*2)*extension*(1-carry)*(1-recover)
-      const side=(e?.landing.x??0)>0?-1:1
-      const waggle=(1-carry)*(1-load)*Math.sin(t*31+.33*profile)
-      const hands=v(.27+side*follow*.132,gripHeight+.42*follow+.028*waggle,.18+.024*waggle+load*.238+.298*follow)
-      hands.y=lerp(hands.y,.805,tap)
-      const lift=lerp(theta-.093*waggle,-.074,tap)
-      // Take the blade back outside the rear pad, then bring it through
-      // on the line of the ball. At contact the face is square again.
-      const outside=striker?1-unit(swing*2):1
-      hands.x+=outside*.047
-      const dir=v(side*follow*.58+.26*outside,-Math.cos(lift),Math.sin(lift)).normalize()
-      if(tap)hands.y=lerp(hands.y,.024-dir.y*.78,tap)
-      if(striker&&hit){
-        // Rotate the blade around the wrists. Its angle at impact defines
-        // one grip position, even when the finish goes above the shoulder.
-        const strike=v(.22,y+reach*Math.cos(impact),.79-reach*Math.sin(impact))
-        const phase=unit(1-Math.abs(t-contact)/.052)
-        hands.copyFrom(V.Lerp(hands,strike,phase*phase*(3-2*phase)))
+      const follow=stance?.follow??0
+      const waggle=kind==='partner'?(1-carry)*Math.sin(t*31+.33*profile):0
+      const lift=-.1-.093*waggle
+      const {hands,dir}=stance?.bat(waist)??{
+        hands:v(.317,waist+.024+.028*waggle,.18+.024*waggle),
+        dir:v(.26,-Math.cos(lift),Math.sin(lift)).normalize()
       }
       if(boundary){
         const {lift,settle}=boundary
@@ -544,11 +518,12 @@ export class CricketEngine {
         const i=j*2-1
         const advance=i*stride
         const foot=v(i*(isBat?.132:keeper?.333:.123),.118+Math.max(0,-advance)*.32,
-          isBat&&!running?-i*.196:advance*.51)
-        if(striker&&i<0&&!running){
-          foot.x+=load*.078
-          foot.z+=load*(yorker?.31:.216)
-          foot.y+=Math.sin(pi*load)*.063
+          isBat?-i*(stance?.width??.196):advance*.51)
+        if(stance){
+          const step=i<0?stance.front:stance.rear
+          foot.x+=step*(i<0?.078:.061)
+          foot.z+=step*(i<0?stance.advance:-.135)
+          foot.y+=Math.sin(pi*step)*.063
         }
         const brace=i<0?plant:0
         if(brace){
@@ -579,7 +554,7 @@ export class CricketEngine {
           knee.x+=i*(.11+.05*crouching)
           knee.z-=.04
         }
-        if(isBat&&!running){
+        if(isBat){
           knee.x+=.083+load*.023
           knee.z+=load*(i<0?.119:-.037)
         }
@@ -609,12 +584,14 @@ export class CricketEngine {
             pole.copyFrom(V.Lerp(pole,v(-.7,-.85,-.48),open))
             handAxis=V.Lerp(dir,v(.96,-.21,.14),open).normalize()
           }
-          bend=elbowAt(shoulder,grip,pole)
           if(i<0&&carry){
+            // Release the top hand into the running arm swing. Solve the
+            // elbow after blending targets to preserve both bone lengths.
             grip=V.Lerp(grip,V.Lerp(shoulder.add(v(-.095,-.5,.08)),gait(j,6),running),carry)
-            const pole=V.Lerp(v(-.12,-.26,-.115),gait(j,5).subtract(shoulder),running)
-            bend=V.Lerp(bend,elbowAt(shoulder,grip,pole),carry)
+            const loose=V.Lerp(v(-.12,-.26,-.115),gait(j,5).subtract(shoulder),running)
+            pole.copyFrom(V.Lerp(pole,loose,carry))
           }
+          bend=elbowAt(shoulder,grip,pole)
         } else if (ump && e) {
           const signal=unit((t-.855)*15)
           let end:V|undefined
@@ -650,7 +627,7 @@ export class CricketEngine {
         const step=legBlend*(1-brace)
         move(V.Lerp(hip,gait(j,0),blend),V.Lerp(knee,gait(j,1),step),V.Lerp(foot,gait(j,2),step),
           V.Lerp(shoulder,gait(j,4),pump),V.Lerp(bend,gait(j,5),pump),V.Lerp(grip,gait(j,6),pump),
-          handAxis,bowler||isBat&&(i>0||carry<.5),step,gait(j,3),load,isBat&&!running?1:brace)
+          handAxis,bowler||isBat&&(i>0||carry<.5),step,gait(j,3),stance?.front??0,isBat?1-running:brace)
       }
       uniform.pose(body,joints,build)
       updateShadow?.(feet[0].position,feet[1].position,body.position,joints)
@@ -695,7 +672,9 @@ export class CricketEngine {
     if(this.last!==e||this.power!==power)this.fielding=e?fieldingPlan(e,power):undefined
     const play=this.fielding?.(t)
     this.last=e;this.progress=t;this.angle=reverse;this.power=power
-    this.supporters?.(e,t)
+    const cameraTime=t
+    if(reverse==='opening')t=0 // Fly the camera over a stationary pre-match field.
+    this.supporters?.(e,reverse==='opening'?cameraTime:t)
     const b = this.bowler.node, a=this.batsman.node
     const startZ=e?.spin?-12.6:-19
     // Run through the crease, decelerating from approach speed. A slower
@@ -780,7 +759,7 @@ export class CricketEngine {
       bail.position.set((i%2?1:-1)*(.055+s*.67),.74+s*(2.6-3.3*s),(atStriker?1:-1)*(10.06+s))
       bail.rotation.z=9*s
     })
-    const lens=direct(e,t,reverse,pos,[x,0,target],!!this.supporters,play)
+    const lens=direct(e,cameraTime,reverse,pos,[x,0,target],!!this.supporters,play)
     this.camera.position.set(...lens.eye)
     this.camera.setTarget(V.FromArray(lens.focus))
     this.camera.fov=lens.fov

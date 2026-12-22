@@ -92,7 +92,7 @@ function facialHair(positions:number[],colors:number[],density:number[],profile:
 
 // The original head uses millimetres. Vary the jaw, eyebrows, cheeks
 // and bridge independently, keeping eye sockets aligned with the gaze rig.
-export function sculpt(scene:Scene,index:number,women:boolean,detail=true) {
+export function sculpt(scene:Scene,index:number,women:boolean,detail=true,fitted=false) {
   const profile=index%5
   const width=(women?.95:1)+.035*(index%3)
   const chin=(women?[.94,1.03,1,.96,1.01]:[1.225,1.12,1.17,1.065,1.26])[profile]
@@ -120,7 +120,8 @@ export function sculpt(scene:Scene,index:number,women:boolean,detail=true) {
     density.push(beard)
     const shade=.17*front*soft((y+5)/35)
     const occlusion=1-.09*jaw-.22*sockets-.32*nose-.12*soft((side-72)/10)-shade
-    const light=occlusion*(1-.76*Math.max(hair,brow))*(1-.86*beard)
+    // Fitted close-ups have a separate hairline and moving brow geometry.
+    const light=occlusion*(fitted?1:1-.76*Math.max(hair,brow))*(1-.86*beard)
     const bridge=front*patch(x/13,(y+14)/22)
     const ridge=front*patch((side-31)/26,(y-34)/10)
     const relief=women?0:4*ridge+6*jaw+2*cheek

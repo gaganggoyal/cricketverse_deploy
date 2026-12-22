@@ -1,0 +1,81 @@
+import { Vector3 as V } from '@babylonjs/core/Maths/math.vector'
+import type { Delivery } from '@/game/engine'
+import { actionTimes, contact, deliveryPhysics, finish, lerp, release, unit } from '@/game/flight'
+
+const ease=(n:number)=>unit(n)**2*(3-2*unit(n))
+
+// The stance follows the player across innings and changes of strike.
+// Vary the width, shoulder angle and pickup independently of the face.
+export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:number){
+  const width=.18+.009*(shirt%5)
+  const guard=.87+.035*(shirt%7)
+  const pickup=1.14+.083*(shirt%4)
+  const tap=e?Math.sin(Math.PI*unit((t-.017)/.115))**2:0
+  const check=e&&shirt%3===0?Math.sin(Math.PI*unit((t-.133)/.083))**2:0
+  const mark=tap+check
+  const physics=e&&deliveryPhysics(e)
+  const height=physics?.height??.44
+  const leave=!e||['WD','NB','B','LB'].includes(e.outcome)
+  const beaten=e?.wicket_type==='Bowled'||e?.wicket_type==='LBW'||e?.wicket_type==='Stumped'
+  const defend=e?.outcome==='0'
+  const loft=e?.outcome==='6'||e?.wicket_type==='Caught'
+  const back=e?.delivery_type==='Short'&&height>.84
+  const low=height<.325
+  const side=(e?.landing.x??0)>0?-1:1
+  // A short ball sits up on a lively pitch, but can stay very low on a
+  // damp one. Choose the foot and head height from the simulated bounce.
+  const recover=ease((t-.55)/.19)
+  const set=(1-recover)*(1-carry)
+  const load=ease((t-.288)/.126)*set*(leave?.28:1)
+  // Hold the crease on a leave. A partial step would hold the shoe
+  // above the strip for the whole delivery.
+  const step=leave?0:ease((t-.307)/.113)*set
+  const front=back?0:step
+  const rear=back?step:0
+  const trigger=ease((t-.19)/.093)*(1-ease((t-.29)/.075))
+  const dip=load*(back?.035:low?.139:.085)+.016*trigger
+  const hipX=.055*load+.022*trigger
+  const hipZ=(back?-.075:low?.148:.12)*load-.029*trigger
+  // The replay clock changes rate at contact. Use physical seconds on
+  // both sides, so running three doesn't slow the swing to a crawl.
+  const seconds=!e||!physics?-1:(t-contact)*(t<contact?
+    physics.time/(contact-release):actionTimes(e).outfield/(finish-contact))
+  const open=ease((seconds+.16)/.34)*(1-recover)*(leave?.14:1)
+  const turn=lerp(guard,back?(side>0?.2:-.13):defend?.43:.04,open)
+  const look=.035+load*(back?.077:low?.50:.377)+.167*mark
+  const extension=beaten?.46:defend?.16:loft?1:.77
+  const swing=leave?0:unit(1+seconds/(back?.196:.151))
+  const through=leave?0:unit(seconds/(defend?.114:loft?.253:.208))
+  const follow=through*(2-through)*extension*set
+  // A batter reaching down for a yorker rises with the shot. Keep the
+  // helmet behind the path of the handle as the wrists turn over.
+  const lean=.255+.087*mark+load*(back?-.105:low?.36-.22*follow:.164)
+
+  function bat(waist:number){
+    const gripHeight=waist+.024+load*(back?.27:low?-.007:.108)
+    const reach=Math.min(.74,Math.max(.49,gripHeight-height+.018))
+    const impact=Math.acos(Math.max(-1,Math.min(1,(gripHeight-height)/reach)))
+    // Check the bat on a defensive stroke. Roll the wrists across the
+    // body for a pull or cut, and finish above the shoulder on a loft.
+    const end=beaten?2.23:defend?impact+.29:loft?3.38:back?Math.max(impact+.18,2.04):2.55
+    const start=leave?-.44:lerp(-.39,-pickup,load)
+    const stroke=lerp(start,impact,swing*swing)+(end-impact)*through*(2-through)
+    const waggle=(1-carry)*(1-load)*Math.sin(t*31+.33*(shirt%11))
+    const lift=lerp(lerp(stroke,-.34,recover)-.093*waggle,-.074,mark)
+    const outside=1-swing
+    const dir=new V(side*follow*(back?1.55:.58)+.26*outside,-Math.cos(lift),Math.sin(lift)).normalize()
+    const hands=new V(.27+side*follow*(back?.095:.132)+.047*outside,
+      gripHeight+(back?.21:.42)*follow+.028*waggle,
+      .18+.024*waggle+load*.238+(back?.117:.298)*follow)
+    if(!leave&&!beaten){
+      // Solve the grip backwards from the ball in striker coordinates,
+      // keeping both gloves and the blade on the same rigid handle.
+      const strike=new V(.22,height+reach*Math.cos(impact),.79-reach*Math.sin(impact))
+      hands.copyFrom(V.Lerp(hands,strike,ease(1-Math.abs(seconds)/.139)))
+    }
+    const floor=.024-dir.y*.78
+    hands.y=Math.max(floor,lerp(hands.y,floor,mark))
+    return {hands,dir}
+  }
+  return {width,load,front,rear,advance:low?.31:.216,dip,lean,hipX,hipZ,turn,look,follow,bat}
+}

@@ -7,6 +7,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import portraits from '@/data/portraits.json'
 import { unit } from '@/game/flight'
 import { playerHair } from './playerHair'
+import { fittedPortrait } from './fittedPortrait'
 import { cheekLift, eyeMotion, reflections } from './faceMotion'
 import type { Quality } from '../arena/Picture'
 
@@ -18,7 +19,13 @@ export function portraitId(name:string) {
 }
 
 export const portraitSkin=(index:number)=>portraits[index].skin
-export const blinkAt=(t:number,index:number)=>unit(1-Math.abs(t-.072-.041*(index%4))/.009)
+export function blinkAt(t:number,index:number){
+  // The upper lid drops quickly, then returns more slowly. Use the match
+  // clock alone so a slow-motion replay can seek across the blink.
+  const offset=t-.072-.041*(index%4)
+  const phase=unit(1-Math.abs(offset)/(offset<0?.007:.013))
+  return phase*phase*(3-2*phase)
+}
 const skinBalance=[.085,.1,.14,.067,.12,.045]
 const stubble=[0,.08,.047,.22,0,.13]
 
@@ -54,7 +61,11 @@ export function playerNeck(scene:Scene) {
 
 // These close-up meshes include eyes, hair and neck. The head rotates about
 // the same gaze pivot as the other rigs. Positions are in quarter millimetres.
-export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Quality='Auto') {
+export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Quality='Auto',women=false) {
+  if(women){
+    const {mesh,positions,spacing,track}=fittedPortrait(scene,index,helmet,quality)
+    return animate(mesh,positions,positions.length,index,spacing,track)
+  }
   const full=quality==='Full'
   const source=portraits[index]
   const mesh=new Mesh('head',scene),data=new VertexData()
@@ -64,9 +75,7 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
   const indices=source.indices.slice(),uvs=source.uvs.map(n=>n/4096)
   reflections(index,points,indices,uvs,normals,tangents)
   const positions=new Float32Array(points)
-  const colors:number[]=[],lids:{offset:number,delta:number,rest:number}[]=[]
-  const smile:{offset:number,x:number,y:number,dx:number,dy:number}[]=[]
-  const eyes:{offset:number,x:number,y:number,motion:NonNullable<ReturnType<typeof eyeMotion>>}[]=[]
+  const colors:number[]=[]
   for(let i=0;i<positions.length;i+=3){
     const x=positions[i],y=positions[i+1],z=positions[i+2]
     if(helmet&&y>.046){
@@ -78,17 +87,10 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
         positions[i+2]=.018+(z-.018)/r
       }
     }
-    const motion=eyeMotion(index,x,y,z)
-    if(motion){
-      eyes.push({offset:i,x,y,motion})
-      if(motion.blink)lids.push({offset:i+1,delta:motion.blink,rest:y})
-    }
     if(i>=source.positions.length){
       colors.push(1.19,1.33,1.45,1)
       continue
     }
-    const lift=cheekLift(x,y,z)
-    if(lift)smile.push({offset:i,x,y,...lift})
     const brim=(helmet?.25:.035)*unit((y+.004)/.051)*unit((z-.058)/.058)
     const jaw=.24*unit((-y-.063)/.049)*unit((.122-z)/.06)
     // The six source portraits were lit separately. Match their skin to
@@ -101,7 +103,14 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
     const growth=stubble[index]*Math.max(chin,lip)*mask
     const temple=unit((side-.051)/.027)*unit((z-.031)/.044)
     const shade=(1-brim-jaw)*(1-mask*skinBalance[index])*(1-.114*temple)
-    colors.push(shade*(1-1.12*growth+.04*cheek),shade*(1-.85*growth-.052*cheek),shade*(1-.61*growth-.045*cheek),1)
+    // Some maps have a cool baked-in light extending along the jaw from
+    // the sideburn. Balance it across both cheeks, leaving the ear intact.
+    const sideLight=unit((.104-z)/.026)*unit((.064-y)/.036)*unit((y+.104)/.035)*
+      Math.max(unit((z-.024)/.025),unit((-.035-y)/.021)*unit((z+.024)/.031))
+    const balance=sideLight*(index===2?1:index===1?.46:.32)
+    colors.push(shade*(1-1.12*growth+.04*cheek)*(1-.34*balance),
+      shade*(1-.85*growth-.052*cheek)*(1-.55*balance),
+      shade*(1-.61*growth-.045*cheek)*(1-.62*balance),1)
   }
   data.positions=positions
   // Preserve the smooth normals shared across texture islands.
@@ -126,6 +135,25 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
   mat.specularColor=new Color3(.059,.052,.045)
   mesh.material=mat
   const moveBeard=quality==='Compact'?undefined:playerHair(mesh,index,helmet,full)
+  return animate(mesh,positions,source.positions.length,index,undefined,undefined,moveBeard)
+}
+
+function animate(mesh:Mesh,positions:Float32Array,faceLength:number,index:number,
+  spacing?:number,track?:(look:number)=>void,moveBeard?:(joy:number)=>void){
+  const lids:{offset:number,delta:number,rest:number}[]=[]
+  const smile:{offset:number,x:number,y:number,dx:number,dy:number}[]=[]
+  const eyes:{offset:number,x:number,y:number,motion:NonNullable<ReturnType<typeof eyeMotion>>}[]=[]
+  for(let i=0;i<positions.length;i+=3){
+    const x=positions[i],y=positions[i+1],z=positions[i+2]
+    const motion=eyeMotion(index,x,y,z,spacing)
+    if(motion){
+      eyes.push({offset:i,x,y,motion})
+      if(motion.blink)lids.push({offset:i+1,delta:motion.blink,rest:y})
+    }
+    if(i>=faceLength)continue
+    const lift=cheekLift(x,y,z)
+    if(lift)smile.push({offset:i,x,y,...lift})
+  }
   let previous=0,grin=0,gaze=0,tension=0
   function expression(amount:number,joy:number,look=0,focus=0){
     amount=unit(amount)
@@ -134,6 +162,7 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
     focus=unit(focus)
     if(amount===previous&&joy===grin&&look===gaze&&focus===tension)return
     previous=amount
+    if(gaze!==look)track?.(look)
     gaze=look
     tension=focus
     const narrow=(.19*focus+.23*joy)*(1-amount)

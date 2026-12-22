@@ -23,18 +23,19 @@ export function cheekLift(x:number,y:number,z:number) {
 
 // Move the small patch of textured skin carrying each iris. Pin the
 // outer corners, with more travel in the upper lid than in the lower.
-export function eyeMotion(index:number,x:number,y:number,z:number) {
+export function eyeMotion(index:number,x:number,y:number,z:number,eyeSpacing?:number) {
   if(z<=.096||y<-.004||y>.055)return
-  const profile=eyes[index],side=Math.abs(x),centre=profile[x<0?0:1]*.001
-  const dx=Math.abs(side-centre),dy=y-profile[2]*.001
+  const profile=eyes[index],side=Math.abs(x),centre=eyeSpacing??profile[x<0?0:1]*.001
+  const dx=Math.abs(side-centre),dy=y-(eyeSpacing?.016:profile[2]*.001)
   const lid=unit((.023-dx)/.011)*unit((.018-Math.abs(y-.014))/.011)
   const look=.0026*unit((.016-dx)/.011)*unit((.012-Math.abs(dy))/.007)
   const brow=unit((.035-dx)/.018)*unit((.018-Math.abs(y-.033))/.01)
   if(!(lid||brow||look))return
   const frown=brow*unit((.048-side)/.032)
   return {
-    blink:-.975*(dy+.00165)*lid,
-    look,
+    blink:-(eyeSpacing?1:.975)*(dy+.00165)*lid,
+    // The open sockets on the MakeHuman rig have separate moving irises.
+    look:eyeSpacing?0:look,
     narrow:-(dy+.0004)*lid,
     gather:-.00145*Math.sign(x)*frown,
     furrow:-.0035*frown,

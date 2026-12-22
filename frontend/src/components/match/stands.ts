@@ -56,6 +56,15 @@ function placard(m:Float32Array,j:number,x:number,y:number,z:number,sin:number,c
   m[j+12]=x;m[j+13]=y;m[j+14]=z
 }
 
+// Rotate the flag about the supporter's wrist in the plane of the stand.
+function waveFlag(m:Float32Array,j:number,x:number,y:number,z:number,sin:number,cos:number,angle:number){
+  const s=Math.sin(angle),c=Math.cos(angle)
+  m[j]=c*cos;m[j+1]=-s;m[j+2]=-c*sin
+  m[j+4]=s*cos;m[j+5]=c;m[j+6]=-s*sin
+  m[j+8]=sin;m[j+10]=cos
+  m[j+12]=x;m[j+13]=y;m[j+14]=z
+}
+
 function smooth(x:number) {
   const k=unit(x)
   return k*k*(3-2*k)
@@ -74,7 +83,7 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
   const colours=palette.map(hex=>Color3.FromHexString(hex).asArray().concat(1))
   const skin=['#af7149','#814625','#df945d','#efb383','#a36140','#f2c497'].map(hex=>Color3.FromHexString(hex).asArray().concat(1))
   // Seeded once per stand, independent of the scorer and of the replay clock.
-  let seed=7951,cardCount=0
+  let seed=7951,cardCount=0,flagCount=0
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296
   const fans=Array.from({length:count},(_,i)=>{
     const row=Math.floor(i/seats)
@@ -92,10 +101,16 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
     arms.colors.set(face,8*i);arms.colors.set(face,8*i+4)
     const card=side===0&&random()<.16?cardCount++:-1
     const seat=1.595+.49*row+.09*(random()-.5)+(random()<.14?.135:0)
+    const delay=.07+row*.021+.22*random(),phase=random()*6.28,pace=1.7+random()*1.1
+    const style=random(),hairLength=cap?1:.86+random()**3*1.2
+    // Leave gaps between poles and keep the sightlines of lower rows clear.
+    const flag=i>=count-seats&&i%2===0&&card<0&&style>.87?flagCount++:-1
+    // Keep one object shape for every seat in the animation loop.
     return {sin,cos,x:r*sin,z:r*cos,y:seat,side,build,width,cap,card,
-      delay:.07+row*.021+.22*random(),phase:random()*6.28,pace:1.7+random()*1.1,
-      style:random(),hairLength:cap?1:.86+random()**3*1.2}
+      delay,phase,pace,style,hairLength,flag}
   })
+  const flags=batch(scene,material,'flag',flagCount)
+  for(const {flag,side} of fans)if(flag>=0)flags.colors.set(colours[side],4*flag)
   const four=batch(scene,material,'four',cardCount),six=batch(scene,material,'six',cardCount)
   four.colors.fill(1);six.colors.fill(1)
   four.mesh.setEnabled(false);six.mesh.setEnabled(false)
@@ -104,8 +119,10 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
   return function draw(e:Delivery|undefined,t:number) {
     // Sample by absolute time, including when seeking backwards. The idle
     // crowd can run at a lower update rate than the players in the foreground.
-    const elapsed=e?secondsAt(e,t):0
-    const hz=t<contact?(compact?10:12):(compact?18:24)
+    // The four-second opening shot has no delivery yet. Loop the sway
+    // back to the resting pose as the camera settles on the wicket.
+    const elapsed=e?secondsAt(e,t):4*(unit(t)%1)
+    const hz=!e||t<contact?(compact?10:12):(compact?18:24)
     const now=Math.floor(elapsed*hz)/hz
     if(e===previous&&now===last)return
     previous=e;last=now
@@ -123,14 +140,14 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
     const angle=e?Math.atan2(e.landing.x,-e.landing.z):0
     const sx=Math.sin(angle),sz=Math.cos(angle)
     const time=now+((e?.over??0)*6+(e?.ball??0))*7
-    fans.forEach(({sin,cos,x,y,z,phase,pace,delay,side,build,width,cap,hairLength,style,card:slot},i)=>{
+    fans.forEach(({sin,cos,x,y,z,phase,pace,delay,side,build,width,cap,hairLength,style,card:slot,flag},i)=>{
       const wave=.19*(1-sx*sin-sz*cos)
       const age=after-delay-wave
       const support=side===Number(fielding)
       const react=decisive?smooth(age/.36):0
       const cheer=support?react:0, slump=support?0:react
       const anticipation=airTime<0?0:smooth((airTime-delay)/.69)*(1-smooth(age/.4))
-      const beat=phase+time*pace
+      const beat=phase+time*(e?pace:pace<2.4?Math.PI*.5:Math.PI)
       const sway=Math.sin(beat)
       const jump=cheer*(.045+.051*Math.sin(beat*4))
       const height=y+.019+.011*sway+.126*anticipation+cheer*(style<.23?.11:.339)+jump-.018*slump
@@ -178,7 +195,15 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
         const restY=waving?.35+.062*sway:chin?.089:-.387+.109*style+.026*sway*sign
         const restZ=waving?-.22:chin?-.174:-.255-.088*style
         let dx=restX,dy=restY,dz=restZ
-        if(displaying){
+        if(flag>=0&&j){
+          const sweep=Math.sin(beat*(e?1.7+.18*style:2))
+          dx=.075+(.058+.08*cheer)*sweep
+          dy=.277+.15*cheer-.457*slump+.06*sway
+          dz=-.248-.089*slump
+          waveFlag(flags.matrices,flag*16,shoulderX+(offset+dx)*cos+dz*sin,
+            shoulderY+dy,shoulderZ-(offset+dx)*sin+dz*cos,sin,cos,
+            .08+.45*slump+(.19+.24*cheer)*sweep)
+        }else if(displaying){
           dx=.249-.194*width;dy=palmY;dz=palmZ
         }else if(lift){
           // Clap at chest height, cover the temples, pump a fist or wave.
@@ -200,6 +225,6 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
           sin,cos,sign,sign*dx,dy,dz)
       }
     })
-    shirts.flush();heads.flush();arms.flush();hair.flush();card?.flush()
+    shirts.flush();heads.flush();arms.flush();hair.flush();flags.flush();card?.flush()
   }
 }

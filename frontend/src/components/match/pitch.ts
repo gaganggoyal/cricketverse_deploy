@@ -4,6 +4,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import type { Scene } from '@babylonjs/core/scene'
+import type { PitchType } from '@/types'
 
 const {abs,floor,min,max}=Math
 
@@ -111,7 +112,70 @@ function surface(scene:Scene,clay:boolean){
   return material
 }
 
-export function playingSurface(scene:Scene):void {
+// Clay colour, then how readily a stud tears up the top dressing.
+const conditions:Record<PitchType,[number,number,number,number]>={
+  neutral:[1,1,1,1], flat:[1.06,1.045,1.04,.7], bouncy:[1.02,.945,.875,.88],
+  seam:[.82,.98,.79,.94], damp:[.73,.79,.72,1.18], dusty:[1.085,.985,.83,1.32],
+  spin:[1.02,.94,.86,1.17],
+}
+
+function wicket(scene:Scene) {
+  // Concentrate vertices around each crease. Interpolating scuff colour
+  // over the detailed clay preserves the grain without repainting the
+  // 2048px texture or adding another transparent surface and draw call.
+  const half=[...Array.from({length:15},(_,i)=>(i+1)*.5),
+    ...Array.from({length:20},(_,i)=>7.625+i*.125),10.5,11,11.5]
+  const rows=[...half.slice().reverse(),0,...half.map(z=>-z)]
+  const strip=CreateGround('wicket strip',{width:3.4,height:23,subdivisionsX:24,subdivisionsY:rows.length-1},scene)
+  strip.position.y=.02
+  strip.isPickable=false
+  strip.material=surface(scene,true)
+  const vertices=strip.getTotalVertices()
+  const positions=strip.getVerticesData('position')!,uv=strip.getVerticesData('uv')!
+  const colors=new Float32Array(vertices*4).fill(1)
+  const rough=new Float32Array(vertices),dust=new Float32Array(vertices)
+  for(let i=0;i<vertices;i++){
+    const z=rows[floor(i/25)]
+    positions[3*i+2]=z
+    uv[2*i+1]=.5+z/23
+    const x=positions[3*i]*Math.sign(z),d=abs(z)
+    const patch=(cx:number,cz:number,w:number,h:number)=>
+      max(0,1-((x-cx)/w)**2-((d-cz)/h)**2)
+    const chips=.5+.5*Math.sin(i*17+z*12)*Math.cos(x*19+i)
+    // The bowling boot lands just beyond the heel mark. Across from it,
+    // the batter steps toward the ball and scratches out a guard.
+    const boot=patch(.96,8.84,.31,.54)+.54*patch(.87,8.48,.22,.71)
+    const bat=patch(.075,8.4,.24,.42)+.82*patch(-.21,8.98,.38,.46)
+    rough[i]=min(1,(boot+bat)*chips)
+    const channel=patch(-.29,4.8,.76,3.09)
+    dust[i]=(.38+.62*chips)*(channel+.76*patch(.41,8.58,1.02,1.28))*(1-rough[i])
+  }
+  strip.setVerticesData('position',positions)
+  strip.setVerticesData('uv',uv)
+  strip.setVerticesData('color',colors,true)
+  let lastType:PitchType='neutral',lastBalls=0
+  // A replay can jump between innings. Derive wear from the score at the
+  // start of the delivery, never from the number of frames rendered.
+  return (type:PitchType='neutral',balls=0)=>{
+    // Older or incomplete saved deliveries can lack a valid ball number.
+    if(!Object.hasOwn(conditions,type))type='neutral'
+    const age=Number.isFinite(balls)?max(0,balls):0
+    if(type===lastType&&age===lastBalls)return
+    lastType=type
+    lastBalls=age
+    const [red,green,blue,wear]=conditions[type]
+    const progress=wear*Math.sqrt(age/(age+140))
+    for(let i=0;i<vertices;i++){
+      const cut=rough[i]*progress,loose=dust[i]*progress
+      colors[4*i]=red*(1-.32*cut+.128*loose)
+      colors[4*i+1]=green*(1-.46*cut+.085*loose)
+      colors[4*i+2]=blue*(1-.54*cut+.047*loose)
+    }
+    strip.updateVerticesData('color',colors)
+  }
+}
+
+export function playingSurface(scene:Scene) {
   // Mowing direction changes over several metres, whereas the turf tile
   // resolves down to two centimetres. Keep these scales independent.
   const boundaries=(cuts:number[])=>[-85,...cuts.flatMap(n=>[n-.09,n+.09]),85]
@@ -133,8 +197,6 @@ export function playingSurface(scene:Scene):void {
   grass.setVerticesData('color',colors)
   grass.position.y=-.005
   grass.material=surface(scene,false)
-  const strip=CreateGround('wicket strip',{width:3.4,height:23},scene)
-  strip.position.y=.02
-  strip.material=surface(scene,true)
-  strip.isPickable=grass.isPickable=false
+  grass.isPickable=false
+  return wicket(scene)
 }

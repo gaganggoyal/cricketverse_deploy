@@ -118,6 +118,18 @@ test('the ball clears the score strip at release, bounce, impact and every decis
   t.after(()=>tv.dispose())
   const viewport=new Viewport(0,0,1,1)
   const misses=[]
+  // Keep both wickets visible without advancing the run-up during the flyover.
+  let previousHeight=Infinity
+  for(let i=0;i<=20;i++){
+    tv.draw(undefined,i/20,'opening',true)
+    assert.ok(tv.camera.position.y<previousHeight)
+    previousHeight=tv.camera.position.y
+    close(tv.bowler.node.position.z,-19)
+    for(const end of [-10.06,10.06]){
+      const p=V.Project(new V(0,0,end),Matrix.Identity(),tv.scene.getTransformMatrix(),viewport)
+      assert.ok(p.x>.05&&p.x<.95&&p.y>.05&&p.y<.85&&p.z>0&&p.z<1)
+    }
+  }
   // Repeating a pose with no parent movement used to cull the uniform
   // while leaving the umpire's head, hands and shoes on screen.
   for(const t of [.22,.22,.295,.22]){

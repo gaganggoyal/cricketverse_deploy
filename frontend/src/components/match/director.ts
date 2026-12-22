@@ -3,7 +3,7 @@ import { contact, finish, keeperBall, lerp, release, unit, type Point } from '@/
 import type { FieldingPlay } from './fielding'
 import { reaction } from './reactions'
 
-export type CameraPosition = boolean | 'aerial' | 'stumps' | 'player'
+export type CameraPosition = boolean | 'opening' | 'aerial' | 'stumps' | 'player'
 
 const smooth=(n:number)=>unit(n)**2*(3-2*unit(n))
 const shot=(name:string,eye:Point,focus:Point,fov:number,scale=1)=>({name,eye,focus,fov,scale})
@@ -12,6 +12,12 @@ const shot=(name:string,eye:Point,focus:Point,fov:number,scale=1)=>({name,eye,fo
 // recorded action, so a backwards seek gets the same framing as live play.
 export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:Point,
   target:Point,crowd:boolean,play?:FieldingPlay) {
+  if(angle==='opening'){
+    // A short arc within the boundary keeps the far stands behind the wicket.
+    const u=smooth(t), bearing=lerp(-.88,-.16,u), radius=lerp(60,38,u)
+    return shot('flyover',[radius*Math.sin(bearing),lerp(33,13,u),-radius*Math.cos(bearing)],
+      [0,0,lerp(-4,4,u)],lerp(.85,.64,u))
+  }
   const [x,y,z]=ball
   const [tx,,tz]=target
   const post=unit((t-contact)/(finish-contact))

@@ -55,6 +55,18 @@ export function crowdPart(scene:Scene,name:string) {
     // The shoulder is the origin, the elbow bends along +Z and the wrist
     // lands on local +Y. A single instance covers each articulated arm.
     profile(3,[[0,.081,.43,.8],[.5,.064,.36,.95,.84],[.908,.048,.28,.89,.09],[1,.063,.36,1]],1.088)
+  }else if(name==='flag'){
+    // The grip is at the origin. Fold light and shade into the cloth so
+    // that one shared mesh and a team tint suffice for the entire stand.
+    profile(4,[[-.14,.016,.016,.45],[.904,.016,.016,.72]],.918)
+    for(let i=0;i<=8;i++){
+      const u=i/8
+      const x=.64*u,z=.054*Math.sin(9*u),y=.895-.077*u*u
+      const shade=.87+.18*Math.cos(9*u)
+      const k=point(x,y-.385,z,shade*.79)
+      point(x,y,z,shade)
+      if(i)indices.push(k-2,k,k+1,k-2,k+1,k-1)
+    }
   }else if(name==='four'||name==='six'){
     // A single non-overlapping surface keeps the digit legible even with
     // a low-precision depth buffer and a telephoto camera across the ground.

@@ -6,6 +6,7 @@ import { Color3 } from '@babylonjs/core/Maths/math.color'
 import portraits from '@/data/portraits.json'
 import { unit } from '@/game/flight'
 import { cheekLift } from './faceMotion'
+import type { Quality } from '../arena/Picture'
 
 // Each tapered strip represents a small lock. Grow it from a point on the
 // fitted scalp, following the local surface and its painted parting. The
@@ -101,15 +102,7 @@ function groom(index:number, helmet:boolean, full:boolean) {
   return {data,whiskers}
 }
 
-export function playerHair(head:Mesh,index:number,helmet:boolean,full:boolean) {
-  if(helmet&&!portraits[index].beard.length)return
-  const key=[index,helmet,full].join('/')
-  let style=cache.get(key)
-  if(!style){
-    style=groom(index,helmet,full)
-    cache.set(key,style)
-  }
-  const {data,whiskers}=style
+function attachHair(head:Mesh,data:VertexData) {
   const scene=head.getScene()
   const hair=new Mesh('hair',scene)
   data.applyToMesh(hair)
@@ -120,6 +113,19 @@ export function playerHair(head:Mesh,index:number,helmet:boolean,full:boolean) {
   }
   hair.material=material
   hair.parent=head
+  return hair
+}
+
+export function playerHair(head:Mesh,index:number,helmet:boolean,full:boolean) {
+  if(helmet&&!portraits[index].beard.length)return
+  const key=[index,helmet,full].join('/')
+  let style=cache.get(key)
+  if(!style){
+    style=groom(index,helmet,full)
+    cache.set(key,style)
+  }
+  const {data,whiskers}=style
+  const hair=attachHair(head,data)
   if(!whiskers.length)return
   // Share the immutable groom, but each player has his own expression.
   // All five points of a lock follow its root as the lip and cheek lift.
@@ -134,4 +140,99 @@ export function playerHair(head:Mesh,index:number,helmet:boolean,full:boolean) {
     }
     hair.updateVerticesData('position',positions)
   }
+}
+
+// A tied style clears the collar and helmet even when the wearer looks
+// over one shoulder. Sweep the roots back from the fitted hairline and
+// gather the lengths behind the ears. Each profile keeps its own wrap.
+const tiedStyles=new Map<string,VertexData>()
+const hairTints=['#332521','#5a3623','#201c20','#302223','#241d1e','#473027']
+export function tiedHair(head:Mesh,index:number,helmet:boolean,quality:Quality,crown:number[]) {
+  const key=[index,helmet,quality].join('/')
+  const saved=tiedStyles.get(key)
+  if(saved)return attachHair(head,saved)
+  const positions:number[]=[],indices:number[]=[],colors:number[]=[],normals:number[]=[]
+  const compact=quality==='Compact',full=quality==='Full'
+  const count=compact?16:full?40:24
+  const tint=Color3.FromHexString(hairTints[index])
+  const ribbon=Color3.FromHexString(index%2?'#382646':'#202839')
+  const height=helmet?-66:[30,6,47,18,-8,34][index]
+  const radius=(helmet?32:41)+[0,4,-4,2,-1,3][index]
+  // Each ring gives depth, height, horizontal and vertical radius in mm.
+  const rings=[
+    [20,0,56,49],[52,helmet?-17:height*.65,59,47],[75,helmet?-42:height*.86,46,36],
+    [89,helmet?-57:height,32,28],[96,height,23,22],[97,height,24,23,1],
+    [105,height,23,22,1],[106,height,22,20],
+  ]
+  const layers=compact?6:full?13:10
+  for(let j=0;j<=layers;j++){
+    const t=j/layers
+    const angle=-.96+t*2.53
+    const r=radius*Math.cos(angle)
+    rings.push([107+radius*.79*(Math.sin(angle)+.82),height+9*Math.sin(2*t),r,r*.94])
+  }
+  for(let row=0;row<rings.length;row++){
+    const [depth,y,rx,ry,tie]=rings[row]
+    const twist=Math.max(0,(row-7)/layers)
+    for(let i=0;i<count;i++){
+      const a=2*Math.PI*i/count
+      const lock=3*a+index-twist*7
+      const ridge=Math.sin(a*13-9*twist+index)
+      const r=tie?1:1+.072*Math.sin(lock)+.026*ridge
+      const shade=tie?1:.92+.21*ridge+.18*Math.sin(lock)+.16*Math.sin(a*23+twist*14)
+      const color=tie?ribbon:tint
+      const k=positions.length/3,next=i===count-1?k-count+1:k+1
+      positions.push(rx*r*Math.cos(a)*.001,(y+ry*r*Math.sin(a))*.001,-depth*.001)
+      colors.push(color.r*shade,color.g*shade,color.b*shade,1)
+      if(row)indices.push(k,k-count,next,next,k-count,next-count)
+    }
+  }
+  VertexData.ComputeNormals(positions,indices,normals)
+  if(!helmet&&!compact){
+    const faces=head.getIndices()!,p=head.getVerticesData('position')!,n=head.getVerticesData('normal')!
+    let seed=1261+index
+    const random=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)
+    for(let i=0;i<faces.length;i+=3){
+      const a=faces[i],b=faces[i+1],c=faces[i+2]
+      const density=(crown[a]+crown[b]+crown[c])/3
+      if(density<.52)continue
+      const root=V.FromArray(p,3*a)
+      const u=V.FromArray(p,3*b).subtract(root),v=V.FromArray(p,3*c).subtract(root)
+      const area=V.Cross(u,v).length()*.5
+      const locks=Math.floor(area*density*(full?25000:11000)+random())
+      for(let j=0;j<locks;j++){
+        const s=Math.sqrt(random()),t=s*random()
+        const point=root.add(u.scale(s-t)).add(v.scale(t))
+        const out=V.FromArray(n,3*a).scale(1-s).add(V.FromArray(n,3*b).scale(s-t))
+          .add(V.FromArray(n,3*c).scale(t)).normalize()
+        const crest=unit((point.z-.04)/.07)*unit((point.y-.053)/.022)
+        const flow=new V(-point.x*5+crest*styles[index][1]+random()*.4-.2,
+          (height*.001-point.y)*8+crest*1.26,-1)
+        flow.subtractInPlace(out.scale(V.Dot(out,flow))).normalize()
+        const side=V.Cross(out,flow).normalize().scale(full?.00096:.00148)
+        const k=positions.length/3
+        const shade=.77+random()*.69
+        const length=.012+.016*random(),rise=.002+.003*random()
+        const vertex=(at:number,across:number,offset:number,light:number)=>{
+          const pos=point.add(flow.scale(length*at)).add(side.scale(across)).add(out.scale(offset))
+          positions.push(pos.x,pos.y,pos.z)
+          normals.push(out.x,out.y,out.z)
+          colors.push(tint.r*shade*light,tint.g*shade*light,tint.b*shade*light,1)
+        }
+        vertex(0,-1,-.0004,.72)
+        vertex(0,1,-.0004,.72)
+        vertex(.5,-.75,rise,1.22)
+        vertex(.5,.75,rise,.95)
+        vertex(1,0,-length*length/.23,1)
+        indices.push(k,k+1,k+2,k+2,k+1,k+3,k+2,k+3,k+4)
+      }
+    }
+  }
+  const data=new VertexData()
+  data.positions=new Float32Array(positions)
+  data.normals=new Float32Array(normals)
+  data.colors=new Float32Array(colors)
+  data.indices=new Uint16Array(indices)
+  tiedStyles.set(key,data)
+  return attachHair(head,data)
 }

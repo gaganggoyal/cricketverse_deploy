@@ -1,8 +1,8 @@
 # QuickCric 3D library
 
-**Spent ₹0** on 22 December 2026. The match uses QuickCric’s moving bodies, fitted faces and separate equipment. The Blender files below are exports of those players. They stay outside the web download.
+**Spent ₹0** through 23 December 2026. The match uses QuickCric’s moving bodies, fitted faces and separate equipment. The Blender files below are exports of those players. They stay outside the web download.
 
-[Watch the first delivery](../../docs/quickcric-audit/players.mp4) · [Check sources](SHA256SUMS)
+[Watch the first delivery](../../docs/quickcric-audit/players.mp4) · [See the new offline previews](../../docs/quickcric-audit/launch-progress.md) · [Check sources](SHA256SUMS)
 
 ## QuickCric players for Blender
 
@@ -43,7 +43,9 @@ The six [Mint heads](https://mint.gg/free-3d-models/collection/male-heads/realis
 | [Middle Eastern](https://mint.gg/free-3d-models/middle-eastern-man-head) | [GLB](heads/middle-eastern-man-head.glb) | [4](../../frontend/public/arena/portrait-4.webp) |
 | [South Asian](https://mint.gg/free-3d-models/south-asian-man-head) | [GLB](heads/south-asian-man-head.glb) | [1](../../frontend/public/arena/portrait-1.webp) |
 
-QuickCric selects the batter’s and bowler’s faces by a stable hash of the player name. Different names can select the same face. The keeper has a fixed face. The head follows the animated neck, and the eyelids move during blinks. Eyes are painted. Auto and Full add tapered locks along the exposed hairline and on two bearded faces. The helmet hides the crown. Women, fielders and umpires keep the existing MakeHuman system.
+QuickCric selects faces by a stable hash of the player name, including the appointed keeper. Different names can select the same face. The head follows the animated neck, and the eyelids move during blinks. The men’s portraits use painted eyes. Auto and Full add tapered locks along the exposed hairline and on two bearded faces. The helmet hides the crown.
+
+The women’s close-ups use six fitted MakeHuman heads with separate eyes, gaze motion, brows and tied hair. Helmet clearance and geometry vary with the role and quality setting. The match retains the simpler heads on distant fielders and umpires. The two exported GLBs above cover the fictional male players. The [women’s delivery](../../docs/quickcric-audit/women-yorker.mp4) uses the game meshes.
 
 To rebuild the fitted meshes and WebP textures from the repository root with Blender 5.3 and cwebp installed, run
 
