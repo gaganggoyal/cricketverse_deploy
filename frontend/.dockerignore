@@ -1,0 +1,10 @@
+# Keep npm ci's Linux dependencies and the image's clean Next build.
+node_modules
+.next
+out
+*.tsbuildinfo
+*.log
+.env
+.env.*
+.npmrc
+.DS_Store

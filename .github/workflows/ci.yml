@@ -50,3 +50,35 @@ jobs:
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           python3 ../docs/quickcric-audit/check_preview.py
+
+  production-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      NEXT_PUBLIC_APP_URL: https://quickcric.online
+      NEXT_PUBLIC_SIM_URL: https://quickcric.online/sim
+      NEXT_PUBLIC_MP_URL: wss://quickcric.online/mp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install the loopback probe dependencies
+        run: |
+          npm ci --prefix frontend
+          python -m pip install websockets==12.0
+      - name: Build the production images and check REST, WebSockets and rematch
+        run: |
+          test ! -e .env
+          touch .env
+          python docs/quickcric-audit/check_services.py --container-config > Caddyfile.smoke
+          stack=(docker compose -p quickcric-ci -f docker-compose.prod.yml -f deployment/vps/compose.smoke.yml)
+          "${stack[@]}" config --quiet
+          trap '"${stack[@]}" down' EXIT
+          "${stack[@]}" up --build --detach --wait --wait-timeout 90
+          python docs/quickcric-audit/check_services.py --containers

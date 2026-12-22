@@ -3,8 +3,8 @@ import json
 import time
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.error import URLError
-from urllib.parse import quote, urlsplit
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
@@ -13,7 +13,7 @@ PAGES = [
     "/", "/setup", "/setup/teams", "/setup/captain", "/setup/batting-order",
     "/setup/bowling-overs", "/setup/bowling-order", "/setup/toss", "/setup/review",
     "/match/showcase", "/match/showcase?view=players", "/matches", "/tournament",
-    "/multiplayer", "/studio", "/privacy", "/auth/login",
+    "/multiplayer", "/studio", "/privacy", "/auth/login", "/result/probe",
 ]
 
 
@@ -69,16 +69,28 @@ def check():
     for file in static.rglob("*"):
         if file.is_file() and file.suffix in {".js", ".css", ".woff2"}:
             assets.paths.add("/_next/static/" + quote(file.relative_to(static).as_posix()))
-    for icon in json.loads(get("/manifest.json")[0])["icons"]:
+    manifest = json.loads(get("/manifest.json")[0])
+    assert manifest["orientation"] == "any" and manifest["theme_color"] == "#090e19"
+    for icon in manifest["icons"]:
         assert icon["src"].startswith("/icons/")
         assets.paths.add(icon["src"])
     for file in (FRONTEND / "public/arena").iterdir():
         if file.is_file() and not file.name.startswith("."):
             assets.paths.add("/arena/" + file.name)
-    assets.paths.update({"/sw.js", "/commentary/open-0.mp3", "/commentary/4-0.mp3"})
+    assets.paths.update({"/sw.js", "/commentary/open-0.mp3", "/commentary/4-0.mp3",
+                         "/commentary/Stumped-0.mp3", "/commentary/show-bowled-0.mp3"})
     for path in sorted(assets.paths):
         _, headers = get(path, media=path.endswith(".mp3"))
         assert headers.get_content_type() != "text/html", path
+    try:
+        get("/dashboard")
+    except HTTPError as redirect:
+        with redirect:
+            assert redirect.code == 307
+            target = urlsplit(redirect.headers["Location"])
+            assert target.path == "/auth/login" and parse_qs(target.query) == {"redirect": ["/dashboard"]}
+    else:
+        raise AssertionError("Missing guest dashboard redirect")
     assert json.loads(get("/api/auth/me")[0])["user"] is None
     for path in ["/api/players?limit=11", "/api/stadiums"]:
         data, headers = get(path)
@@ -87,7 +99,7 @@ def check():
         if path.startswith("/api/players"):
             assert len(rows) == 11
         print(path, len(rows), headers.get("X-QuickCric-Source", "database"))
-    print(f"Passed {len(PAGES)} pages, {len(assets.paths)} resources and 3 guest API checks")
+    print(f"Passed {len(PAGES)} pages, dashboard redirect, {len(assets.paths)} resources and 3 guest API checks")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,12 @@
+# Disposable CI checkout only. Mount neither the production DB socket nor
+# certificate storage. Compose resolves paths from docker-compose.prod.yml.
+services:
+  sim-engine:
+    volumes: !reset []
+  frontend:
+    volumes: !reset []
+  caddy:
+    ports: !override
+      - "127.0.0.1:18080:8080"
+    volumes: !override
+      - ./Caddyfile.smoke:/etc/caddy/Caddyfile:ro
