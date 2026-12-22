@@ -18,6 +18,19 @@ function direction(angle:number,out:number,side:number){
 const releasePoint=new V(.25,2.18,.30)
 const deliveryDirection=direction(deliveryAngle,elevation,1)
 
+// Blend into the front-foot brace by distance, so the shorter approach
+// keeps the same planting point. Delay the no-ball plant for the extra
+// reach. As the heel rises after release, pivot about the front spikes.
+export function deliveryStride(z:number,overstep:boolean){
+  const anchor=overstep?-8.62:-8.81
+  // Even the quickest change-up approach needs a firm last 90 ms.
+  const brace=smooth((z-anchor+.59)/(overstep?.245:.29))*smooth((-7.96-z)/.24)
+  const roll=1.13*unit((z+8.4)/.34)
+  const ankle=anchor-z+.192*(1-Math.cos(roll))+.098*Math.sin(roll)
+  const settle=smooth((z+9.54)/.42)*smooth((-7.89-z)/.32)
+  return {brace,roll,ankle,settle}
+}
+
 // Local seconds around release, spine pitch/yaw/roll, then swing and
 // outward tilt for each upper arm and forearm. Raise the leading arm
 // first, pull the elbow to the ribs and carry the right hand across the

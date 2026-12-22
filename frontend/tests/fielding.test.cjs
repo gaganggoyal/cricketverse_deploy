@@ -188,7 +188,7 @@ test('delivery stride plants the front heel behind the line except on a no-ball 
   const {release}=require('../src/game/flight')
   const shoe=game.bowler.node.getChildMeshes().find(m=>m.material?.name==='#f5f7fafalse')
   const heel=()=>V.TransformCoordinates(new V(0,0,-.158),shoe.computeWorldMatrix(true))
-  for(const ball of [dot,stumped]){
+  for(const ball of [dot,stumped,{...dot,spin:false,speed_kmh:101,delivery_type:'Change-up'}]){
     for(const outcome of ['0','NB']){
       const e={...ball,cue:undefined,outcome}
       game.draw(e,release)
@@ -206,6 +206,65 @@ test('delivery stride plants the front heel behind the line except on a no-ball 
       assert.ok(game.bowler.node.position.z>z)
       game.draw(e,release)
       near(heel(),front)
+    }
+  }
+})
+
+test('pace and spin roll off the planted spikes without stretching the legs or reversing the boot',t=>{
+  const game=stadium()
+  t.after(()=>game.dispose())
+  game.lineup({striker:dot.batter,partner:dot.non_striker,bowler:dot.bowler})
+  const actor=game.bowler,shoe=actor.feet[0]
+  const spike=()=>V.TransformCoordinates(new V(0,-.067,.125),shoe.computeWorldMatrix(true))
+  for(const ball of [dot,stumped])for(const outcome of ['0','NB']){
+    const e={...ball,cue:undefined,outcome}
+    const {approach,total}=actionTimes(e)
+    const draw=seconds=>game.draw(e,playback(e,(approach+seconds)/total))
+    draw(0)
+    const planted=spike()
+    let last=0
+    for(const ms of [-320,-200,-170,-150,-120,-90,-50,0,8,16,25,33,42,50,58,67,75,90,120]){
+      draw(ms/1000)
+      const [left,right]=actor.joints
+      assert.ok(V.Distance(left.shoulder,right.shoulder)<.45,'shoulder span at '+ms+' ms')
+      for(const {hip,knee,ankle} of actor.joints){
+        for(const end of [hip,ankle]){
+          assert.ok(Math.abs(V.Distance(end,knee)-.468)<.001,'leg at '+ms+' ms')
+        }
+      }
+      if(ms<0)continue
+      const angle=shoe.rotationQuaternion.toEulerAngles().x
+      // Once airborne the boot starts unwinding for the next stride.
+      if(ms<=75)assert.ok(angle>last-.05,'toe roll at '+ms+' ms')
+      if(ms<=16)near(spike(),planted)
+      last=angle
+    }
+    assert.ok(last>.95)
+    draw(0)
+    near(spike(),planted)
+  }
+})
+
+test('a stumping starts from the regular guard, with planted steps out and back on replay',t=>{
+  const game=stadium()
+  t.after(()=>game.dispose())
+  const actor=game.batsman
+  const feet=()=>actor.feet.map(world)
+  game.draw({...stumped,wicket_type:undefined,is_wicket:false,outcome:'0'},0)
+  const guard=feet()
+  game.draw(stumped,contact)
+  const advanced=feet()
+  assert.ok(advanced.every(p=>p.z<8.84))
+  for(const time of [0,.27,.31,.35,.36,.37,.38,.39,.41,.43,contact,.65,.68,.72,.76,.79,.81,.84,.87,.9,.35]){
+    game.draw(stumped,time)
+    const [left,right]=feet()
+    if(time<=.36||time>=.8)near(left,guard[0])
+    if(time<=.295||time>=.885)near(right,guard[1])
+    if(time>=.39&&time<=.76)near(right,advanced[1])
+    if(time>=.45&&time<=.675)near(left,advanced[0])
+    assert.ok(V.Distance(left,right)>.21)
+    for(const {hip,knee,ankle} of actor.joints){
+      for(const end of [hip,ankle])assert.ok(Math.abs(V.Distance(end,knee)-.436)<.001)
     }
   }
 })

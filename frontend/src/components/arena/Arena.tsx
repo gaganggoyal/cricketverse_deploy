@@ -1,5 +1,5 @@
 'use client'
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, FastForward, Maximize, Minimize, Pause, Play, RotateCcw, SkipForward, StepForward, Volume2, VolumeX } from 'lucide-react'
 import { Lineup } from './Lineup'
@@ -19,6 +19,7 @@ import { takes } from '@/game/showcase'
 import { v4 as uuid } from 'uuid'
 import { endCrowd, playBounce, playContact, playCrowdReaction } from '@/lib/crowdSound'
 import { saveMatch } from '@/lib/matchHistory'
+import { auth } from '@/lib/api'
 import { InningsScorecard } from '@/components/match/InningsScorecard'
 import type { CommentaryLang } from '@/types'
 
@@ -61,7 +62,7 @@ const Screen = forwardRef<ScreenRef,{game:Game;clip?:Clip;camera:Camera;paused:b
   const [progress,seek]=useState(0)
   useImperativeHandle(ref,()=>({seek}),[])
   return <>
-    <Telecast {...props} t={progress}/>
+    <div className="qc-viewport"><Telecast {...props} t={progress}/></div>
     {props.clip&&props.paused&&!props.clip.next?<div className="qc-scrub">
       <input aria-label="Seek replay" type="range" min="0" max="1" step=".001" value={progress}
         onChange={event=>props.scrub(Number(event.target.value))}/>
@@ -83,7 +84,9 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   // its game on the client. Read the preset once, before creating WebGL.
   const [players]=useState(()=>!!initial.showcase&&typeof window!=='undefined'&&
     new URLSearchParams(window.location?.search).get('view')==='players')
-  const [camera,setCamera]=useState<Camera>(players?'Player':initial.setup.opening_camera??'TV')
+  const [camera,setCamera]=useState<Camera>(()=>
+    typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ?'Field':players?'Player':initial.setup.opening_camera??'TV')
   const [meter]=useState(()=>new FrameMeter())
   const [quality,setQuality]=useState<Quality>(players?'Full':'Auto')
   const [instant,setInstant]=useState(true)
@@ -118,11 +121,12 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   showReplay.current=instant&&camera==='TV'&&speed===1&&auto
   const completed=useRef(initial.state==='complete')
   useEffect(()=>{
+    // Establish ownership early in case connectivity drops before the result.
+    if(!initial.showcase && initial.state!=='complete')void auth.getUser()
     booth.current=new Booth(setIssue)
     void booth.current.loadVoices(leadIn(initial), initial.initialSeed)
-    if(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) setCamera('Field')
     const pause=()=>{if(document.hidden){setPaused(true);setAuto(false);booth.current?.mute()}}
-    const resize=()=>setWide(!!document.fullscreenElement)
+    const resize=()=>setWide(!!panel.current&&document.fullscreenElement===panel.current)
     const exit=(e:KeyboardEvent)=>{if(e.key==='Escape')setWide(false)}
     document.addEventListener('visibilitychange',pause)
     document.addEventListener('fullscreenchange',resize)
@@ -279,12 +283,46 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   }
   function fullscreen() {
     if(wide) {
-      if(document.fullscreenElement)void document.exitFullscreen()
+      if(document.fullscreenElement===panel.current&&panel.current)void document.exitFullscreen().catch(()=>{})
       setWide(false)
     } else {
+      // Keep the in-page layout on phones without element fullscreen.
       setWide(true)
       panel.current?.requestFullscreen?.().catch(()=>{})
     }
+  }
+  function togglePlayback() {
+    if(!busy){
+      if(auto)setAuto(false)
+      else if(active)begin(true)
+      return
+    }
+    setPaused(!paused)
+    if(!paused)booth.current?.mute()
+    else if(sound)booth.current?.unlock()
+  }
+  function toggleSound() {
+    setIssue('')
+    if(sound)booth.current?.mute()
+    else {
+      if(busy||auto)booth.current?.unlock()
+      if(last)booth.current?.say(lang,last.call,last)
+      else booth.current?.say(lang,'open')
+    }
+    setSound(!sound)
+  }
+  function shortcut(event:ReactKeyboardEvent<HTMLDivElement>) {
+    if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.repeat||
+      (event.target as HTMLElement).matches('input,select,textarea,[contenteditable]'))return
+    // Space on a focused button must retain its native action.
+    const key=event.key.toLowerCase()
+    if(key==='k'||key===' '&&event.target===event.currentTarget)togglePlayback()
+    else if(key==='f')fullscreen()
+    else if(key==='m')toggleSound()
+    else if(key==='n'&&active&&!busy&&!auto)begin(false)
+    else if(key==='r'&&last&&!busy)replay([{e:last,frame:f}])
+    else return
+    event.preventDefault()
   }
   const log=handoff.innings.flatMap(frame=>frame.events.map((e,index)=>({frame,e,index})))
   const highlights=log.filter(({e},i)=>e.runs>=4||e.is_wicket||i===log.length-1||e.call==='fifty'||e.call==='hundred')
@@ -310,13 +348,11 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
     <main className="qc-wrap">
       <div className="qc-grid">
         <section>
-          <div className={'qc-panel'+(wide?' wide':'')} ref={panel}>
+          <div className={'qc-panel'+(wide?' wide':'')} ref={panel} tabIndex={0} role="region"
+            aria-label="Match broadcast" aria-describedby="qc-shortcuts" onKeyDown={shortcut}>
             <Screen ref={screen} game={game} clip={clip} camera={camera} paused={paused} scrub={scrub} meter={meter} quality={quality}/>
             <div className="qc-controls">
-              {busy||auto?<button className="qc-action" onClick={()=>{
-                if(!busy)setAuto(false)
-                else {setPaused(!paused);if(playing)booth.current?.mute();else if(sound)booth.current?.unlock()}
-              }}>{paused?<Play size={17}/>:<Pause size={17}/>} {paused?'Resume':'Pause'}</button>
+              {busy||auto?<button className="qc-action" onClick={togglePlayback}>{paused?<Play size={17}/>:<Pause size={17}/>} {paused?'Resume':'Pause'}</button>
               :active?<button className="qc-action" onClick={()=>begin(true)}><Play size={17} fill="currentColor"/>{last?'Play':game.showcase?'Watch over':'Play live'}</button>
               :game.showcase?<button className="qc-action" onClick={()=>{cut();setGame(showcase(game.showcase));setTab('Live')}}><RotateCcw size={16}/>Restart</button>
               :done?<button className="qc-action" onClick={()=>navigate(game.mode==='tournament'?'/tournament':launch(m,game.mode,game.mode==='daily'?game.initialSeed:undefined))}>
@@ -326,15 +362,11 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
                 active&&<button className="qc-ghost" onClick={()=>begin(false)}><StepForward size={16}/>Next ball</button>}
               <button className="qc-icon" disabled={busy||!last} title="Slow-motion replay" aria-label="Replay last ball" onClick={()=>last&&replay([{e:last,frame:f}])}><RotateCcw size={17}/></button>
               <button className="qc-icon" title="Playback speed from next ball" onClick={()=>setSpeed(speed===4?1:speed*2)}>{speed}×</button>
-              <button className="qc-icon" title={sound?'Mute audio':'Enable audio'} aria-label={sound?'Mute audio':'Enable audio'} onClick={()=>{
-                setIssue('')
-                if(sound)booth.current?.mute()
-                else{if(busy||auto)booth.current?.unlock();if(last)booth.current?.say(lang,last.call,last);else booth.current?.say(lang,'open')}
-                setSound(!sound)
-              }}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
-              <button className="qc-icon" title="Full screen" aria-label="Toggle full screen" onClick={fullscreen}>{wide?<Minimize size={18}/>:<Maximize size={18}/>}</button>
+              <button className="qc-icon" title={sound?'Mute audio':'Enable audio'} aria-label={sound?'Mute audio':'Enable audio'} onClick={toggleSound}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
+              <button className="qc-icon" title={wide?'Exit full screen':'Full screen'} aria-label="Toggle full screen" aria-pressed={wide} onClick={fullscreen}>{wide?<Minimize size={18}/>:<Maximize size={18}/>}</button>
             </div>
           </div>
+          <p id="qc-shortcuts">With the broadcast focused, press K to play or pause, N for the next ball, R to replay, M for sound or F for full screen.</p>
           <div className="qc-caption" aria-live="polite">
             {busy&&!announced?`${clip.e.bowler} to ${clip.e.batter}${clip.e.free_hit?' · Free hit':''}`:
               busy?clip.e.commentary:result(game)?.text??(last?`${last.label}  ·  ${last.bowler} to ${last.batter} — ${last.commentary}`:f.target&&game.mode!=='daily'?`Target ${f.target} from ${remaining(game)} balls.`:welcome)}

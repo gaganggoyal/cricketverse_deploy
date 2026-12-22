@@ -2,7 +2,7 @@ const test=require('node:test')
 const assert=require('node:assert/strict')
 const {NullEngine}=require('@babylonjs/core/Engines/nullEngine')
 const {Scene}=require('@babylonjs/core/scene')
-const {bowlingGrip,glove,shoe}=require('../src/components/match/extremities')
+const {bowlingGrip,glove,shoe,soleDrop}=require('../src/components/match/extremities')
 
 function stadium(t){
   const engine=new NullEngine()
@@ -35,6 +35,14 @@ test('boots retain the planted spike and heel contact points for both feet',t=>{
     const p=boot.getVerticesData('position')
     const tip=p.findIndex((v,i)=>i%3===2&&v===maximum.z)
     assert.ok(side*p[tip-2]<0)
+    for(let degrees=-8;degrees<=73;degrees++){
+      const angle=degrees*Math.PI/180
+      let bottom=0
+      for(let i=0;i<p.length;i+=3){
+        bottom=Math.max(bottom,-p[i+1]*Math.cos(angle)+p[i+2]*Math.sin(angle))
+      }
+      assert.ok(Math.abs(soleDrop(angle)-bottom)<1e-6,'sole at '+degrees+' degrees')
+    }
   }
 })
 

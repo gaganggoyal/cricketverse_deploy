@@ -4,6 +4,23 @@ import { actionTimes, contact, deliveryPhysics, finish, lerp, release, unit } fr
 
 const ease=(n:number)=>unit(n)**2*(3-2*unit(n))
 
+// Shuffle out to the spinner, then reverse the steps after the bails
+// have fallen. Keep the same guard before the charge and on returning.
+export function charge(t:number){
+  const progress=unit((t-release)/.155)-unit((t-.675)/.21)
+  return {x:.19*progress,z:1.05*progress,progress}
+}
+
+export function chargeStep(t:number,side:number,width:number){
+  const {x,z,progress}=charge(t)
+  const step=ease((progress-(side>0?0:.42))/.58)
+  const lift=Math.sin(Math.PI*step)
+  // Subtract the movement of the pelvis to pin each planted foot in
+  // world space. Swing the pads outwards as the trailing leg passes.
+  return new V(side*(.132+.093*lift)+x-.19*step,.118+.122*lift,
+    -side*width+1.05*step-z)
+}
+
 // The stance follows the player across innings and changes of strike.
 // Vary the width, shoulder angle and pickup independently of the face.
 export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:number){

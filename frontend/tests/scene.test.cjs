@@ -101,3 +101,42 @@ test('replaying two mixed-team innings reuses Babylon resources after warming ea
   assert.ok(disconnected&&tv.scene.isDisposed)
   assert.equal(engine.scenes.length,0)
 })
+
+test('a resize failure disposes the scene once and ignores callbacks after teardown',()=>{
+  global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
+  let resize,disconnects=0,failures=0
+  global.ResizeObserver=class {
+    constructor(fn){resize=fn}
+    observe(){}
+    disconnect(){disconnects++}
+  }
+  const engine=new NullEngine({renderWidth:960,renderHeight:540,textureSize:2048})
+  engine.createCanvas=(width,height)=>({width,height,getContext:()=>({
+    clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}
+  })})
+  const tv=new CricketEngine({},'#004BA0','#FFCB05',true,engine,false,'Compact',undefined,()=>{failures++})
+  engine.resize=()=>{throw Error('context unavailable')}
+  resize()
+  assert.equal(tv.scene.isDisposed,true)
+  resize()
+  tv.dispose()
+  assert.equal(disconnects,1)
+  assert.equal(failures,1)
+})
+
+test('a failed scene setup leaves no registered engine or observer before retry',()=>{
+  global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
+  let disconnects=0
+  global.ResizeObserver=class {
+    observe(){throw Error('canvas detached')}
+    disconnect(){disconnects++}
+  }
+  const engine=new NullEngine({renderWidth:640,renderHeight:360,textureSize:2048})
+  engine.createCanvas=(width,height)=>({width,height,getContext:()=>({
+    clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}
+  })})
+  assert.throws(()=>new CricketEngine({},'#004BA0','#FFCB05',true,engine,false,'Compact'), /canvas detached/)
+  assert.equal(disconnects,1)
+  assert.equal(engine.scenes.length,0)
+  assert.equal(engine.isDisposed,true)
+})

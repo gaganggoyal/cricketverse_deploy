@@ -59,6 +59,15 @@ class Leatherwork {
   }
 }
 
+// Support height of the rotated boot. The spikes have a 4 mm radius
+// at the tip and end short of the toe box. Using a bounding box corner
+// instead leaves the leading spikes above the pitch at toe-off.
+export function soleDrop(tilt:number){
+  const c=Math.cos(tilt),s=Math.abs(Math.sin(tilt))
+  return Math.max(.067*c+(tilt<0?.11:.125)*s,.06*c+.145*s,.054*c+.154*s,
+    .051*c+.156*s,.048*c+.157*s,.038*c+.158*s)
+}
+
 export function shoe(scene:Scene,side:number,kit:string):Mesh{
   const boot=new Leatherwork()
   const accent=rgb(kit)

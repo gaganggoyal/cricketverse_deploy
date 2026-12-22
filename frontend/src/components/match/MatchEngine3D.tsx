@@ -16,13 +16,13 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { contact, decisionTime, field, finish, keeperBall, keeperStation, lerp, release, secondsAt, stumping, trajectory, unit, type Point } from '@/game/flight'
 import { runningPose, sculpt, shortHair, skinTone } from './athlete'
-import { bowlingPose } from './bowling'
-import { battingPose } from './batting'
+import { bowlingPose, deliveryStride } from './bowling'
+import { battingPose, charge, chargeStep } from './batting'
 import { reaction } from './reactions'
 import { blinkAt, matchPortrait, playerNeck, portraitId, portraitSkin } from './portrait'
 import { collar, makeUniform, playerBuild, shirtNumber, type Limb } from './uniform'
 import { makeHelmet, makePad, makeBlade, makeGrip } from './equipment'
-import { bowlingGrip, glove, shoe } from './extremities'
+import { bowlingGrip, glove, shoe, soleDrop } from './extremities'
 import { contactShadows } from './contactShadows'
 import { playingSurface } from './pitch'
 import { fieldingPlan, type FieldingPlay } from './fielding'
@@ -57,7 +57,7 @@ export class CricketEngine {
   private players: TransformNode[] = []
   private bails: Mesh[] = []
   private flashes: Mesh[] = []
-  private observer: ResizeObserver
+  private observer?: ResizeObserver
   private last?: Delivery
   private progress = 0
   private angle:CameraPosition = false
@@ -65,76 +65,101 @@ export class CricketEngine {
   private power = false
   private stopped = false
 
-  constructor(canvas: HTMLCanvasElement, bat: string, bowl: string, private night: boolean, renderer?: Engine, private women=false, private quality:Quality='Auto', cast?: Cast) {
+  constructor(canvas: HTMLCanvasElement, bat: string, bowl: string, private night: boolean, renderer?: Engine, private women=false, private quality:Quality='Auto', cast?: Cast, private onFailure?:()=>void) {
     this.engine = renderer ?? new Engine(canvas, quality!=='Compact', { stencil:false, preserveDrawingBuffer:false })
-    const limit=quality==='Compact'?1:quality==='Full'?2:1.6
-    this.engine.setHardwareScalingLevel(1 / Math.min(limit,window.devicePixelRatio || 1))
-    const s = this.scene = new Scene(this.engine)
-    s.clearColor = night ? new Color4(.025,.055,.115,1) : new Color4(.52,.73,.91,1)
-    const cam = this.camera = new FreeCamera('director', v(0,11,-60), s)
-    cam.minZ = .1
-    cam.maxZ = 340
-    if(quality==='Full')this.focus=playerLens(s,cam)
-    const light = new HemisphericLight('sky',v(0,1,0),s)
-    light.intensity = night?.64:.66
-    light.diffuse = new Color3(.88,.93,1)
-    light.groundColor = Color3.FromHexString('#736675')
-    const key = new DirectionalLight('key',v(-.5,-1,.55),s)
-    key.intensity = night?.85:.89
-    key.diffuse=new Color3(1,.956,.905)
-    const edge=new DirectionalLight('rim',v(.7,-.37,-.84),s)
-    edge.intensity=night?.29:.21
-    edge.diffuse=new Color3(.78,.86,1)
-    // Low fill from the grandstand opposite the key. The opposing ends
-    // should both read under the lights, including faces under a brim.
-    const fill=new DirectionalLight('grandstand',v(.54,-.12,-1),s)
-    fill.intensity=night?.32:.23
-    fill.diffuse=new Color3(1,.941,.867)
-    fill.specular=Color3.Black()
-    this.ground(night)
-    const compact=quality==='Compact'||(quality==='Auto'&&this.engine.getRenderWidth()<=950)
-    if(this.engine.getCaps().instancedArrays)this.supporters=stands(s,bat,bowl,compact)
-    this.spectators=this.supporters?(compact?1296:3312):0
-    this.batsman = this.person('striker',bat,0)
-    this.bowler = this.person('bowler',bowl,1)
-    this.partner = this.person('partner',bat,2)
-    this.runner = this.person('fielder',bowl,3)
-    this.keeper=this.person('keeper',bowl,4)
-    this.players.push(this.keeper.node)
-    for (let i = 1; i < 10; i++) {
-      const rig = this.person('fielder',bowl,i,true)
-      rig.pose(0)
-      rig.node.computeWorldMatrix(true)
-      // The fielders share a material palette and move as units in wide shots.
-      const parts=rig.node.getChildMeshes() as Mesh[]
-      for(const part of parts){
-        if(!part.isVerticesDataPresent('color'))part.setVerticesData('color',new Float32Array(part.getTotalVertices()*4).fill(1))
-        if(!part.isVerticesDataPresent('uv'))part.setVerticesData('uv',new Float32Array(part.getTotalVertices()*2))
+    try {
+      const limit=quality==='Compact'?1:quality==='Full'?2:1.6
+      this.engine.setHardwareScalingLevel(1 / Math.min(limit,window.devicePixelRatio || 1))
+      const s = this.scene = new Scene(this.engine)
+      s.clearColor = night ? new Color4(.025,.055,.115,1) : new Color4(.52,.73,.91,1)
+      const cam = this.camera = new FreeCamera('director', v(0,11,-60), s)
+      cam.minZ = .1
+      cam.maxZ = 340
+      if(quality==='Full')this.focus=playerLens(s,cam)
+      const light = new HemisphericLight('sky',v(0,1,0),s)
+      light.intensity = night?.64:.66
+      light.diffuse = new Color3(.88,.93,1)
+      light.groundColor = Color3.FromHexString('#736675')
+      const key = new DirectionalLight('key',v(-.5,-1,.55),s)
+      key.intensity = night?.85:.89
+      key.diffuse=new Color3(1,.956,.905)
+      const edge=new DirectionalLight('rim',v(.7,-.37,-.84),s)
+      edge.intensity=night?.29:.21
+      edge.diffuse=new Color3(.78,.86,1)
+      // Low fill from the grandstand opposite the key. The opposing ends
+      // should both read under the lights, including faces under a brim.
+      const fill=new DirectionalLight('grandstand',v(.54,-.12,-1),s)
+      fill.intensity=night?.32:.23
+      fill.diffuse=new Color3(1,.941,.867)
+      fill.specular=Color3.Black()
+      this.ground(night)
+      const compact=quality==='Compact'||(quality==='Auto'&&this.engine.getRenderWidth()<=950)
+      if(this.engine.getCaps().instancedArrays)this.supporters=stands(s,bat,bowl,compact)
+      this.spectators=this.supporters?(compact?1296:3312):0
+      this.batsman = this.person('striker',bat,0)
+      this.bowler = this.person('bowler',bowl,1)
+      this.partner = this.person('partner',bat,2)
+      this.runner = this.person('fielder',bowl,3)
+      this.keeper=this.person('keeper',bowl,4)
+      this.players.push(this.keeper.node)
+      for (let i = 1; i < 10; i++) {
+        const rig = this.person('fielder',bowl,i,true)
+        rig.pose(0)
+        rig.node.computeWorldMatrix(true)
+        // The fielders share a material palette and move as units in wide shots.
+        const parts=rig.node.getChildMeshes() as Mesh[]
+        for(const part of parts){
+          if(!part.isVerticesDataPresent('color'))part.setVerticesData('color',new Float32Array(part.getTotalVertices()*4).fill(1))
+          if(!part.isVerticesDataPresent('uv'))part.setVerticesData('uv',new Float32Array(part.getTotalVertices()*2))
+        }
+        const merged = Mesh.MergeMeshes(parts,true,true,undefined,false,true)!
+        rig.node.dispose()
+        this.players.push(merged)
       }
-      const merged = Mesh.MergeMeshes(parts,true,true,undefined,false,true)!
-      rig.node.dispose()
-      this.players.push(merged)
+      this.umpire=this.person('umpire','#d92947',10)
+      if(cast)this.lineup(cast)
+      this.umpire.node.position.set(.16,0,-11.55)
+      this.ball = this.oval('#fffdf3',.039,.039,.039)
+      const leather=this.mat('#fffdf3')
+      leather.emissiveColor=new Color3(.21,.21,.18)
+      leather.specularColor=new Color3(.19,.19,.18)
+      const seam=M.CreateTorus('seam',{diameter:.078,thickness:.0028,tessellation:20},s)
+      seam.material=this.mat('#afa38d')
+      seam.parent=this.ball
+      for(let i=0;i<14;i++) {
+        const radius = .034*(1-i/15)
+        const dot = this.oval('#e0ff8a',radius,radius,radius)
+        dot.material = this.mat('#e0ff8a',true)
+        this.trail.push(dot)
+      }
+      this.observer = new ResizeObserver(()=>this.redraw(true))
+      // Babylon's legacy requestPointerLock type differs from lib.dom's Element.
+      this.observer.observe(canvas as unknown as Element)
+      s.executeWhenReady(()=>this.redraw())
+      this.redraw()
+    } catch (error) {
+      // Construction can fail before React receives a reference to dispose.
+      // Engine disposal also releases a partially constructed scene.
+      if (!this.stopped) {
+        this.stopped = true
+        this.observer?.disconnect()
+        this.engine.dispose()
+      }
+      throw error
     }
-    this.umpire=this.person('umpire','#d92947',10)
-    if(cast)this.lineup(cast)
-    this.umpire.node.position.set(.16,0,-11.55)
-    this.ball = this.oval('#fffdf3',.039,.039,.039)
-    const leather=this.mat('#fffdf3')
-    leather.emissiveColor=new Color3(.21,.21,.18)
-    leather.specularColor=new Color3(.19,.19,.18)
-    const seam=M.CreateTorus('seam',{diameter:.078,thickness:.0028,tessellation:20},s)
-    seam.material=this.mat('#afa38d')
-    seam.parent=this.ball
-    for(let i=0;i<14;i++) {
-      const radius = .034*(1-i/15)
-      const dot = this.oval('#e0ff8a',radius,radius,radius)
-      dot.material = this.mat('#e0ff8a',true)
-      this.trail.push(dot)
+  }
+  // Resize, texture and scene callbacks can arrive while playback is paused
+  // or after leaving the screen, outside the broadcast's animation loop.
+  private redraw(resize=false) {
+    if(this.stopped)return
+    try {
+      if(resize)this.engine.resize()
+      this.draw(this.last,this.progress,this.angle,this.power)
+    } catch(error) {
+      this.dispose()
+      if(!this.onFailure)throw error
+      this.onFailure()
     }
-    this.observer = new ResizeObserver(()=>{this.engine.resize();this.draw(this.last,this.progress,this.angle,this.power)})
-    this.observer.observe(canvas as unknown as Element)
-    s.executeWhenReady(()=>{ if(!this.stopped) this.draw(this.last,this.progress,this.angle,this.power) })
-    this.draw()
   }
   private mat(hex: string,lit=false) {
     const key = hex + lit
@@ -183,7 +208,7 @@ export class CricketEngine {
       wall.position.y=y
       return wall
     }
-    const crowd = new Texture('/arena/stadium.webp',s,false,true,Texture.TRILINEAR_SAMPLINGMODE,()=>{if (!this.stopped) this.draw(this.last,this.progress,this.angle,this.power)})
+    const crowd = new Texture('/arena/stadium.webp',s,false,true,Texture.TRILINEAR_SAMPLINGMODE,()=>this.redraw())
     // The closest spectators in the panorama are much larger than the
     // seated characters. Use its back rows for each bank above the rope.
     crowd.uScale=21
@@ -311,17 +336,15 @@ export class CricketEngine {
       if(bowling)closeHand=bowlingGrip(hand)
       handsOnBall.push(hand)
       feet.push(foot)
-      return (hip:V,knee:V,ankle:V,shoulder:V,bend:V,grip:V,axis:V,held:boolean,step:number,toe:V,load:number,plant:number)=>{
+      return (hip:V,knee:V,ankle:V,shoulder:V,bend:V,grip:V,axis:V,held:boolean,step:number,swing:number,load:number,plant:number,roll:number)=>{
         // Pitch the trailing boot through toe-off. The catch and front
         // bowling foot stay pinned to their measured contact positions.
         const yaw=(isBat?i<0?.51-.41*load:1.02:keeper?i*.26:kind==='fielder'?i*.09:0)*(1-step)
-        const swing=Math.atan2(ankle.y-toe.y-.065,Math.max(.026,toe.z-ankle.z))
-        const tilt=lerp(isBat&&i>0?.19*load:0,Math.min(1.27,Math.max(-.14,swing)),step)
+        const tilt=lerp(isBat&&i>0?.19*load:roll,Math.min(1.27,Math.max(-.14,swing)),step)
         const rotation=Quaternion.FromEulerAngles(tilt,yaw,0)
         const offset=v(0,-.031,.067).applyRotationQuaternionInPlace(rotation)
         const floor=(Math.abs(node.position.x)<1.8&&Math.abs(node.position.z)<11.6?.02:0)
-        const bottom=.067*Math.cos(tilt)+.158*Math.abs(Math.sin(tilt))
-        ankle.y=Math.max(ankle.y,floor+bottom-offset.y)
+        ankle.y=Math.max(ankle.y,floor+soleDrop(tilt)-offset.y)
         if(plant){
           // Solve after the boot rolls onto its toe. Raising the ankle
           // after this step would shorten the trailing shin on a drive.
@@ -330,6 +353,9 @@ export class CricketEngine {
           const radius=Math.sqrt(Math.max(0,leg**2-along.lengthSquared()*.25))
           along.normalize()
           const pole=knee.subtract(centre)
+          // A nearly straight sampled leg can reverse its bend when
+          // blending into the follow-through. Keep the kneecap forward.
+          if(kind==='bowler')pole.set(.016*i,0,.18)
           const forward=pole.subtract(along.scale(V.Dot(pole,along))).normalize()
           const bent=centre.add(forward.scale(radius))
           knee.copyFrom(V.Lerp(knee,bent,plant))
@@ -418,7 +444,7 @@ export class CricketEngine {
       // the short spin approach and the longer pace run-up.
       const gait=runningPose(metres+(bowler&&e?.spin?6.4:0))
       const blend=bowler?run*unit((release-t)*13):running
-      const plant=bowler&&e?unit((node.position.z+9.64)/.58)*unit((-8.01-node.position.z)/.37):0
+      const delivery=bowler&&e?deliveryStride(node.position.z,e.outcome==='NB'):undefined
       const legBlend=bowler&&e?unit((-4.8-node.position.z)/.86):blend
       const stride=Math.sin(t*(bowler?67:113))*run
       const carry=isBat?unit(metres/1.9):0
@@ -437,7 +463,9 @@ export class CricketEngine {
       const dip=lunge?.brace ? .14-.085*running+.025*lunge.reach+.151*lunge.sink-.08*gather*(1-lunge.reach) :
         keeper?.384+.063*crouching-take*.12-(receive?.hands??0)*.12:isBat?(striker?.082:.046)-.042*running:ump?0:bowler?.025:
         .14-.085*running+.35*crouch-.085*gather*(1-crouch)+.06*followThrough
-      const waist=lerp(.975-dip + Math.abs(stride)*.049 - (stance?.dip??0)+breath+.041*open,(gait(0,0).y+gait(1,0).y)/2,blend)
+      const gaitHeight=(gait(0,0).y+gait(1,0).y)/2
+      const height=lerp(.975-dip + Math.abs(stride)*.049 - (stance?.dip??0)+breath+.041*open,gaitHeight,blend)
+      const waist=delivery?lerp(height,.949,delivery.settle):height
       const celebrate=e?.is_wicket?unit((t-decisionTime(e)-.03)*17):0
       const appeal=bowler&&e?.wicket_type==='Caught'?unit((t-finish-.006)/.032):celebrate
       // Stagger blinks between players and keep their eyes on the ball
@@ -525,19 +553,9 @@ export class CricketEngine {
           foot.z+=step*(i<0?stance.advance:-.135)
           foot.y+=Math.sin(pi*step)*.063
         }
-        const brace=i<0?plant:0
-        if(brace){
-          // World-space ankle anchor. The heel is 91 mm behind the ankle.
-          // Model no-balls as oversteps, leaving the foot beyond the line.
-          foot.set(-.075,.118,(e?.outcome==='NB'?-8.62:-8.85)-node.position.z)
-        }
-        if(miss){
-          // Stagger shoe plants during the charge and subsequent retreat.
-          const step=unit((unit((t-release)/.155)-(i>0?0:.43))/.57)
-            -unit((unit((t-.675)/.21)-(i>0?.43:0))/.57)
-          foot.set(i*.162+node.position.x-.19*step,.106+.125*Math.sin(step*pi),
-            i*.162+1.05*step+node.position.z-8.94)
-        }
+        const brace=i<0&&delivery?delivery.brace:0
+        if(brace&&delivery)foot.set(-.075,.118,delivery.ankle)
+        if(miss&&stance)foot.copyFrom(chargeStep(t,i,stance.width))
         if(lunge){
           const step=i<0?lunge.trail:lunge.lead
           foot.x+=i*(i<0?.161:.391)*step
@@ -564,6 +582,9 @@ export class CricketEngine {
           knee.z+=.04*lunge.reach+.063*lunge.sink
         }
         const shoulder=v(.197*i*build,.454,0).applyRotationQuaternionInPlace(Quaternion.FromEulerVector(body.rotation)).add(body.position)
+        // Raise the shoulder girdle together as the front leg braces, so
+        // the bowling arm alone doesn't have to make up the drop in height.
+        if(delivery)shoulder.y+=.045*delivery.settle
         let handAxis=dir
         let grip=shoulder.add(v(i*.068,-.56,.07))
         let bend=V.Center(shoulder,grip).add(v(i*.03,0,-.095))
@@ -625,9 +646,17 @@ export class CricketEngine {
         }
         const pump=kind==='fielder'?blend*(1-gather):0
         const step=legBlend*(1-brace)
-        move(V.Lerp(hip,gait(j,0),blend),V.Lerp(knee,gait(j,1),step),V.Lerp(foot,gait(j,2),step),
+        const pelvis=V.Lerp(hip,gait(j,0),blend)
+        // Retain the sampled side-to-side rock about the braced waist.
+        if(delivery)pelvis.y+=blend*(waist-gaitHeight)
+        // Measure the boot pitch in one gait sample. Combining a planted
+        // ankle with a running toe would reverse the roll at toe-off.
+        const ankle=gait(j,2),toe=gait(j,3)
+        const swing=Math.atan2(ankle.y-toe.y-.065,Math.max(.026,toe.z-ankle.z))
+        move(pelvis,V.Lerp(knee,gait(j,1),step),V.Lerp(foot,ankle,step),
           V.Lerp(shoulder,gait(j,4),pump),V.Lerp(bend,gait(j,5),pump),V.Lerp(grip,gait(j,6),pump),
-          handAxis,bowler||isBat&&(i>0||carry<.5),step,gait(j,3),stance?.front??0,isBat?1-running:brace)
+          handAxis,bowler||isBat&&(i>0||carry<.5),step,swing,miss?0:stance?.front??0,
+          isBat?1-running:bowler?1:0,brace&&delivery?delivery.roll:0)
       }
       uniform.pose(body,joints,build)
       updateShadow?.(feet[0].position,feet[1].position,body.position,joints)
@@ -686,9 +715,9 @@ export class CricketEngine {
     a.position.set(0,0,8.94);a.rotation.y=pi
     if(e?.wicket_type==='Stumped'){
       // Charge the spinner, miss the ball and get back too late.
-      const charge=unit((t-release)/.155)-unit((t-.675)/.21)
-      a.position.z-=1.05*charge
-      a.position.x+=.19*charge
+      const step=charge(t)
+      a.position.z-=step.z
+      a.position.x+=step.x
     }
     this.partner.node.position.set(1.46,0,-9.08)
     this.partner.node.rotation.y=-.34
@@ -772,8 +801,9 @@ export class CricketEngine {
     this.scene.render()
   }
   dispose(){
+    if(this.stopped)return
     this.stopped=true
-    this.observer.disconnect()
+    this.observer?.disconnect()
     this.scene.dispose()
     this.engine.dispose()
   }

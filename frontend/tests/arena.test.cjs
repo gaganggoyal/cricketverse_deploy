@@ -417,3 +417,116 @@ test('the first announced score survives a refresh during the reaction and repla
   assert.equal(read().events.length,1)
   again.unmount()
 })
+
+test('lost contexts recover on a fresh canvas or manual retry and preserve the delivery',()=>{
+  const {Telecast}=require('../src/components/arena/Telecast')
+  const {FrameMeter}=require('../src/components/arena/Picture')
+  const game=createGame(quickSetup(),'restore',2232)
+  const next=bowl(game)
+  const clip={e:current(next).events[0],frame:current(game),next,duration:8000}
+  const meter=new FrameMeter()
+  const canvases=[]
+  const props={game,clip,t:.93,camera:'Player',paused:true,meter,quality:'Full'}
+  let view
+  act(()=>{view=create(React.createElement(Telecast,props),{createNodeMock(el){
+    if(el.type!=='canvas')return null
+    const canvas=new EventTarget()
+    canvases.push(canvas)
+    return canvas
+  }})})
+  const score=()=>view.root.findByProps({className:'qc-total'}).findByType('strong').children.join('')
+  function lose(canvas){
+    const loss=new Event('webglcontextlost',{cancelable:true})
+    act(()=>{canvas.dispatchEvent(loss)})
+    assert.equal(loss.defaultPrevented,true)
+    assert.equal(meter.source,'Fallback')
+    assert.equal(score(),'6/0')
+    assert.ok(view.root.findByProps({'aria-label':'Overhead shot tracker'}))
+  }
+  lose(canvases[0])
+  act(()=>{canvases[0].dispatchEvent(new Event('webglcontextrestored'))})
+  assert.equal(meter.source,'Loading')
+  assert.equal(canvases.length,2)
+  assert.equal(score(),'6/0')
+  lose(canvases[1])
+  act(()=>view.root.findByProps({'aria-label':'Retry 3D broadcast'}).props.onClick())
+  assert.equal(canvases.length,3)
+  assert.equal(meter.source,'Loading')
+  act(()=>{canvases[1].dispatchEvent(new Event('webglcontextrestored'))})
+  assert.equal(canvases.length,3)
+  assert.equal(score(),'6/0')
+  act(()=>view.unmount())
+})
+
+test('broadcast keys handle play, pause, sound and in-page full screen without hijacking controls',t=>{
+  const game=createGame(quickSetup(),'keys',2232)
+  const {view,click,unmount}=mount(game)
+  t.after(unmount)
+  const region=()=>view.root.findByProps({'aria-label':'Match broadcast'})
+  const panel={matches:()=>false}
+  const key=(key,target=panel,extra={})=>{
+    let handled=false
+    act(()=>region().props.onKeyDown({key,target,currentTarget:panel,preventDefault(){handled=true},...extra}))
+    return handled
+  }
+  assert.equal(view.root.findAllByType('canvas').length,0)
+  assert.equal(key(' ',{matches:()=>false}),false)
+  assert.equal(key('m',{matches:()=>true}),false)
+  assert.equal(key('r',panel,{metaKey:true}),false)
+  assert.equal(key('f',panel,{repeat:true}),false)
+  assert.ok(key('f'))
+  assert.equal(region().props.className,'qc-panel wide')
+  assert.ok(key('F'))
+  assert.equal(region().props.className,'qc-panel')
+  assert.ok(key('m'))
+  assert.ok(view.root.findByProps({'aria-label':'Enable audio'}))
+  assert.ok(key('n'))
+  assert.equal(key('n'),false)
+  assert.ok(key('k'))
+  assert.equal(tick,null)
+  assert.ok(key(' '))
+  act(()=>tick(performance.now()+10000))
+  assert.ok(key('r'))
+  click('Skip')
+  assert.equal(current(persisted(game.id)).events.length,1)
+})
+
+test('quick and custom T5 broadcasts finish both innings ball by ball, reload and play all highlights',()=>{
+  const {fillLineups}=require('../src/components/setup/plan')
+  const {result}=require('../src/game/engine')
+  for(const setup of [quickSetup(),{...fillLineups(quickSetup('MIW','DCW')),team_b_name:'Challengers',toss_winner:'A',toss_decision:'bowl'}]){
+    const id='match-'+setup.team_b_name
+    let g=createGame(setup,id,421)
+    let ui=mount(g)
+    ui.click('Mute audio')
+    assert.equal(current(g).side,setup.toss_decision==='bat'?'A':'B')
+    for(let innings=0;innings<2;innings++){
+      if(innings){
+        ui.click('Start chase')
+        g=persisted(id)
+        assert.equal(current(g).target,g.innings[0].score+1)
+      }
+      for(let i=0;g.state==='playing'&&i<60;i++){
+        ui.click('Next ball')
+        act(()=>tick(performance.now()+20000))
+        const expected=bowl(g)
+        g=persisted(id)
+        assert.deepEqual(current(g).events,current(expected).events)
+        const score=ui.view.root.findByProps({className:'qc-total'}).findByType('strong')
+        assert.equal(score.children.join(''),current(g).score+'/'+current(g).wickets)
+      }
+      assert.equal(g.state,innings?'complete':'break')
+      ui.unmount()
+      ui=mount(persisted(id))
+    }
+    assert.equal(ui.view.root.findByProps({className:'qc-banner'}).findByType('strong').children.join(''),result(g).text)
+    ui.click('Scorecard')
+    ui.click('Highlights')
+    ui.click('Play highlights')
+    let count=0
+    while(tick&&count++<90)act(()=>tick(performance.now()+10000))
+    assert.ok(count>1&&count<90)
+    assert.deepEqual(persisted(id),g)
+    ui.unmount()
+  }
+})

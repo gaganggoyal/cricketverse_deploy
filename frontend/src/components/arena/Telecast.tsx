@@ -73,6 +73,7 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
   const scene=useRef<CricketEngine>()
   const [ready,setReady]=useState(false)
   const [failed,setFailed]=useState(false)
+  const [attempt,setAttempt]=useState(0)
   const women=useMemo(()=>new Set([...m.team_a,...m.team_b]
     .filter(p=>p.skill_description?.includes("Women's")).map(p=>p.name)),[m])
   const fieldingWomen=(frame.side==='A'?m.team_b:m.team_a).filter(p=>women.has(p.name)).length>5
@@ -111,18 +112,39 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
       scene.current=undefined
       previous?.dispose()
     }
-    el?.addEventListener('webglcontextlost',fallback)
+    // Let the browser restore the lost context. Rebuild on a fresh canvas
+    // so an old renderer cannot issue draws against the restored resources.
+    let lost=false
+    const onLoss=(event:Event)=>{
+      event?.preventDefault()
+      lost=true
+      fallback()
+    }
+    const onRestore=()=>{
+      if(!lost)return
+      lost=false
+      setAttempt(n=>n+1)
+    }
+    el?.addEventListener('webglcontextlost',onLoss)
+    el?.addEventListener('webglcontextrestored',onRestore)
     setFailed(false)
     import('@/components/match/MatchEngine3D').then(({CricketEngine})=>{
-      if(!active||!canvas.current) return
-      const engine=new CricketEngine(canvas.current,bat,bowl,night,undefined,fieldingWomen,quality,startingCast.current)
+      if(!active||!el||el!==canvas.current) return
+      const engine=new CricketEngine(el,bat,bowl,night,undefined,fieldingWomen,quality,startingCast.current,fallback)
       if(!active){engine.dispose();return}
       scene.current=engine
       meter.setup('3D',engine.spectators)
       setReady(true)
     }).catch(fallback)
-    return ()=>{active=false;el?.removeEventListener('webglcontextlost',fallback);scene.current?.dispose();scene.current=undefined;setReady(false)}
-  },[bat,bowl,night,enabled,fieldingWomen,meter,quality])
+    return ()=>{
+      active=false
+      el?.removeEventListener('webglcontextlost',onLoss)
+      el?.removeEventListener('webglcontextrestored',onRestore)
+      scene.current?.dispose()
+      scene.current=undefined
+      setReady(false)
+    }
+  },[bat,bowl,night,enabled,fieldingWomen,meter,quality,attempt])
   useEffect(()=>meter.pause(),[meter,camera])
   useEffect(()=>{
     if(paused||!clip||!ready)meter.pause()
@@ -150,6 +172,7 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
           meter.setup('Fallback')
           tv.dispose()
           scene.current=undefined
+          setReady(false)
           setFailed(true)
         }
       }
@@ -169,10 +192,12 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
   const showStadium = reaction ? (e.is_wicket?!yellow:!blue) : !yellow && !blue
   const tile = reaction ? (e.is_wicket?'100% 100%':e.runs===6?'0 100%':'100% 0') : yellow?'0 0':'100% 0'
   return <>
-    {enabled && <canvas key={quality} className="qc-canvas" ref={canvas} aria-label="3D match broadcast" />}
+    {enabled && <canvas key={quality+attempt} className="qc-canvas" ref={canvas} aria-label="3D match broadcast" aria-hidden={!play} />}
     {showField ? <Field clip={clip} t={t} power={power}/> :
       (!play||reaction||intro) && <div className="qc-still" style={showStadium?{backgroundImage:'url(/arena/stadium.webp)'}:
         usePitch?{backgroundImage:'url(/arena/pitch.webp)'}:{backgroundImage:`url(/arena/${action}.webp)`,backgroundPosition:tile,backgroundSize:'202% 202%'}}/>}
+    {enabled&&failed&&<button className="qc-retry" onClick={()=>setAttempt(n=>n+1)}
+      aria-label="Retry 3D broadcast" title="3D unavailable. The field tracker will keep playing.">Retry 3D</button>}
   </>
 }
 

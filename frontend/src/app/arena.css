@@ -108,9 +108,16 @@
 .qc-grid {display:grid;grid-template-columns:minmax(0,1fr) clamp(355px,29vw,420px);gap:20px;padding-bottom:40px}
 .qc-grid>section,.qc-grid>aside {min-width:0}
 .qc-panel,.qc-side {border:1px solid var(--border);border-radius:14px;overflow:hidden;background:#101926}
-.qc-panel.wide {position:fixed;inset:0;z-index:50;background:black;display:flex;flex-direction:column;justify-content:center;border:0;border-radius:0;padding-bottom:env(safe-area-inset-bottom)}
+.qc-panel.wide {position:fixed;inset:0;z-index:50;background:black;display:flex;flex-direction:column;justify-content:center;border:0;border-radius:0;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+body:has(.qc-panel.wide) {overflow:hidden}
+.qc-watch:has(.qc-panel.wide) :is(.qc-header,.qc-side,.qc-grid>section>:not(.qc-panel)) {visibility:hidden}
+#qc-shortcuts {position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.qc-panel:not(.wide):focus-visible + #qc-shortcuts {position:static;clip-path:none;width:auto;height:auto;color:var(--muted);font-size:13px;margin-top:8px}
 .qc-tv {position:relative;aspect-ratio:16/9;isolation:isolate;overflow:hidden;background:#0b1d28;container-type:inline-size}
-.wide .qc-tv {width:min(100%,calc((100dvh - 64px) * 16 / 9));align-self:center}
+.wide .qc-viewport {display:grid;place-items:center;min-height:0}
+.wide .qc-tv {width:min(100%,calc((100dvh - 64px) * 16 / 9))}
+.qc-retry {position:absolute;right:3%;top:18%;z-index:1;min-height:40px;padding:0 12px;font-size:13px;font-weight:700;border:1px solid #647b9a;background:#0c182bea;border-radius:8px}
+.qc-retry:hover {border-color:var(--lime)}
 .qc-canvas,.qc-still,.qc-field {position:absolute;inset:0;width:100%;height:100%;background-position:center;background-size:cover}
 .qc-field {background:radial-gradient(#143447,#0c1a29)}
 .qc-live,.qc-watermark,.qc-speed,.qc-splash,.qc-bug,.qc-banner {position:absolute}
@@ -233,12 +240,12 @@
  .qc-bug {width:96%;left:2%;font-size:1.91cqw}.qc-striker,.qc-equation,.qc-total {padding:.55em}
  .qc-controls {gap:2px;padding:6px}
  .qc-controls .qc-action,.qc-controls .qc-ghost {font-size:12px;padding-inline:10px}
- .qc-controls .qc-icon {width:34px;font-size:12px}
+ .qc-controls .qc-icon {width:40px;font-size:12px}
  .qc-controls button:not(.qc-icon) svg {display:none}
  .qc-skip {gap:7px}.qc-skip button {font-size:11px;gap:2px}.qc-skip svg {width:12px}
 }
 @media(max-width:385px){
- .qc-watch .qc-fixture {display:none}.qc-controls .qc-icon {width:30px}.qc-controls .qc-action,.qc-controls .qc-ghost {padding-inline:6px}
+ .qc-watch .qc-fixture {display:none}.qc-controls .qc-icon {width:clamp(32px,10.6vw,40px)}.qc-controls .qc-action,.qc-controls .qc-ghost {padding-inline:6px}
 }
 @media(prefers-reduced-motion:reduce){.qc * {transition:none!important}}
 
@@ -397,3 +404,28 @@
 .qc-venue strong {font-size:1.55em;overflow-wrap:anywhere}
 .qc-stand {display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin:10px 0}
 .qc-stand b {color:white}
+/* Reserve the actual control and scrub heights, including wrapped replay
+   buttons and safe areas, before fitting the picture to the remaining space. */
+@supports (width:1cqh) {
+ .qc-panel.wide {display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto auto}
+ .wide .qc-viewport {container-type:size}
+ .wide .qc-tv,.wide:has(.qc-scrub) .qc-tv {width:min(100cqw,calc(100cqh * 16 / 9))}
+}
+@media(pointer:coarse) {
+ .qc-controls button,.qc-cameras button,.qc-picture .qc-options button,.qc-scrub button,.qc-skip button {min-height:44px}
+ .qc-controls .qc-icon {height:44px}
+ .qc-scrub input {height:32px}
+ .qc-panel button,.qc-producer button {touch-action:manipulation}
+}
+@media(max-width:350px) {
+ .qc-controls {flex-wrap:wrap;justify-content:center}
+ .qc-controls .qc-icon[title="Slow-motion replay"] {margin-left:0}
+}
+@media(orientation:landscape) and (max-height:500px) {
+ .qc-watch {padding-inline:env(safe-area-inset-left) env(safe-area-inset-right)}
+ .qc-controls {padding-block:4px}
+ .qc-watch .qc-header>div {min-height:44px}
+ .qc-watch .qc-header {margin-bottom:6px}
+ .qc-watch .qc-panel:not(.wide) .qc-viewport {display:grid;place-items:center;background:#040910}
+ .qc-panel:not(.wide) .qc-tv {width:min(100%,calc((100dvh - 114px) * 16 / 9))}
+}
