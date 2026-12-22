@@ -4,7 +4,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { useLiveMatch, useSetupStore } from '@/lib/store'
 import { InningsScorecard } from '@/components/match/InningsScorecard'
 import { AdSlot } from '@/components/ads/AdSlot'
-import { inningsToCard, computePlayerOfMatch, saveMatch, getSavedMatches, InningsCard, SavedMatch } from '@/lib/matchHistory'
+import { inningsToCard, computePlayerOfMatch, saveMatch, getMatchHistory, InningsCard, SavedMatch } from '@/lib/matchHistory'
 
 function Spinner() {
   return <span className="inline-block w-4 h-4 border-2 border-white/40 border-t-white rounded-full animate-spin align-middle" />
@@ -26,13 +26,23 @@ export default function ResultPage() {
   // match in memory — fall back to the saved snapshot for this id.
   const [saved, setSaved] = useState<SavedMatch | null>(null)
   const [savedLookupDone, setSavedLookupDone] = useState(false)
+  const [syncFailed, setSyncFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     if (isLive) return
-    getSavedMatches()
-      .then(list => setSaved(list.find(m => m.id === matchId) ?? null))
-      .catch(() => {})
-      .finally(() => setSavedLookupDone(true))
-  }, [isLive, matchId])
+    let active = true
+    setSaved(null)
+    setSavedLookupDone(false)
+    getMatchHistory()
+      .then(({ matches, retry }) => {
+        if (!active) return
+        setSaved(matches.find(m => m.id === matchId) ?? null)
+        setSyncFailed(retry)
+      })
+      .catch(() => { if (active) setSyncFailed(true) })
+      .finally(() => { if (active) setSavedLookupDone(true) })
+    return () => { active = false }
+  }, [isLive, matchId, attempt])
 
   const teamAName = setup.team_a_name ?? 'Team A'
   const teamBName = setup.team_b_name ?? 'Team B'
@@ -97,6 +107,11 @@ export default function ResultPage() {
             <>
               <Spinner />
               <div className="text-[var(--muted)] text-sm mt-3">Loading match...</div>
+            </>
+          ) : syncFailed ? (
+            <>
+              <div role="status">Could not load account scorecards.</div>
+              <button className="mt-4 text-[var(--gold)] underline" onClick={() => setAttempt(n => n + 1)}>Try again</button>
             </>
           ) : (
             <>

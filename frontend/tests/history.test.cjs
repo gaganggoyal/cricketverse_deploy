@@ -4,6 +4,7 @@ global.self = global
 global.React = require('react')
 const { create, act } = require('react-test-renderer')
 const { getMatchHistory, getSavedMatches, saveMatch } = require('../src/lib/matchHistory')
+const { auth } = require('../src/lib/api')
 const { remember, snapshot, persisted } = require('../src/game/save')
 const { createGame, quickSetup, startChase, advance } = require('../src/game/engine')
 const { newCup, storeCup, loadCup, finishFixture, gameFor } = require('../src/game/cup')
@@ -60,7 +61,105 @@ test('failed adoption keeps device results visible alongside account scorecards'
   const { matches, retry } = await getMatchHistory()
   assert.equal(retry, true)
   assert.deepEqual(matches.map(m => m.id), ['finished','cloud'])
+  assert.deepEqual(JSON.parse(data.get(key)), [{...match, pendingAccount:'current'}])
+})
+
+test('a failed session lookup offers retry and keeps the guest card readable', async () => {
+  await saveMatch(match)
+  global.fetch = async () => { throw Error('Offline') }
+  assert.deepEqual(await getMatchHistory(), { matches:[match], retry:true })
+})
+
+test('a pending upload stays with its original account when users switch', async () => {
+  let account = 'first'
+  const posts = []
+  global.fetch = async (path, init) => {
+    if (path === '/api/auth/me') return ok({user:account ? {id:account} : null})
+    assert.equal(init.headers['X-QuickCric-Account'], account)
+    if (init.method !== 'POST') return ok([])
+    posts.push(account)
+    if (posts.length === 1) throw Error('Offline')
+    return ok({ saved:1 })
+  }
+  await saveMatch(match)
+  account = null
+  assert.deepEqual(await getSavedMatches(), [])
+  account = 'second'
+  assert.deepEqual(await getSavedMatches(), [])
+  assert.deepEqual(posts, ['first'])
+  account = 'first'
+  assert.deepEqual(await getMatchHistory(), { matches:[match], retry:false })
+  assert.deepEqual(posts, ['first', 'first'])
+  assert.equal(data.has(key), false)
+})
+
+test('an offline finish belongs to the last confirmed account before the first await', async () => {
+  global.fetch = async () => ok({ user:{id:'first'} })
+  await auth.getUserAndProfile()
+  global.fetch = async () => { throw Error('Offline') }
+  const saving = saveMatch(match)
+  assert.deepEqual(JSON.parse(data.get(key)), [{ ...match, pendingAccount:'first' }])
+  await saving
+  let account = 'second'
+  const uploads = []
+  global.fetch = async (path, init) => {
+    if (path === '/api/auth/me') return ok({user:{id:account}})
+    if (path === '/api/auth/logout') return ok({})
+    if (init.method !== 'POST') return ok([])
+    uploads.push(init.headers['X-QuickCric-Account'])
+    return ok({ saved:1 })
+  }
+  assert.deepEqual(await getSavedMatches(), [])
+  account = 'first'
+  assert.deepEqual(await getSavedMatches(), [match])
+  assert.deepEqual(uploads, ['first'])
+  await auth.signOut()
+  global.fetch = async () => { throw Error('Offline') }
+  await saveMatch(match)
   assert.deepEqual(JSON.parse(data.get(key)), [match])
+})
+
+test('a second account cannot evict a full queue and retries respect the batch limit', async () => {
+  const pending = Array.from({length:101}, (_, i) => ({...match, id:'id-' + i, pendingAccount:'first'}))
+  data.set(key, JSON.stringify(pending))
+  let account = 'second'
+  const sizes = []
+  global.fetch = async (path, init) => {
+    if (path === '/api/auth/me') return ok({user:{id:account}})
+    if (init.method !== 'POST') return ok([])
+    const body = JSON.parse(init.body)
+    const saved = Array.isArray(body) ? body.length : 1
+    sizes.push(saved)
+    return ok({ saved })
+  }
+  await auth.getUser()
+  await saveMatch({...match, id:'id-0'})
+  assert.deepEqual(JSON.parse(data.get(key)), pending)
+  account = 'first'
+  const history = await getMatchHistory()
+  assert.equal(history.retry, false)
+  assert.equal(history.matches.length, 10)
+  assert.deepEqual(sizes, [1,100,1])
+  assert.equal(data.has(key), false)
+})
+
+test('a conflicting match ID leaves only that record pending for retry', async () => {
+  await saveMatch(match)
+  const other = {...match, id:'other'}
+  await saveMatch(other)
+  global.fetch = async (path, init) => {
+    if (path === '/api/auth/me') return ok({user:{id:'first'}})
+    if (init.method !== 'POST') return ok([])
+    const body = JSON.parse(init.body)
+    if (Array.isArray(body) || body.id === 'other') {
+      return {ok:false, status:409, json:async () => ({error:'ID unavailable'})}
+    }
+    return ok({saved:1})
+  }
+  const {matches,retry} = await getMatchHistory()
+  assert.equal(retry, true)
+  assert.equal(matches.length, 2)
+  assert.deepEqual(JSON.parse(data.get(key)), [{...other,pendingAccount:'first'}])
 })
 
 test('a completing upload preserves a second result written by another tab', async () => {

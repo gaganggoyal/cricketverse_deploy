@@ -6,79 +6,18 @@
 // and any API failure degrade to device-local history instead of losing
 // the match.
 // ─────────────────────────────────────────────────────────────────
-import { auth, fetchMatchHistory, saveMatchHistory } from '@/lib/api'
+import { ApiError, auth, fetchMatchHistory, lastHistoryOwner, saveMatchHistory, type SessionUser } from '@/lib/api'
 import { InningsState } from '@/types'
 
-export interface ScorecardBatRow {
-  name: string
-  runs: number
-  balls: number
-  fours: number
-  sixes: number
-  out: boolean
-}
-
-export interface ScorecardBowlRow {
-  name: string
-  overs: string
-  runs: number
-  wickets: number
-  economy: number
-}
-
-export interface InningsCard {
-  extras?: { WD: number; NB: number; B: number; LB: number }
-  teamName: string
-  score: number
-  wickets: number
-  overs: string
-  batting: ScorecardBatRow[]
-  bowling: ScorecardBowlRow[]
-}
-
-export interface SavedMatch {
-  id: string
-  playedAt: string           // ISO date
-  format: string
-  stadium: string
-  teamAName: string
-  teamBName: string
-  winnerName: string         // resolved team name, or 'Match tied'
-  margin: string
-  potm: { name: string; line: string } | null
-  innings: [InningsCard, InningsCard]
-}
+import { type InningsCard, type SavedMatch, rowToSaved, savedToRow, validMatch } from './scorecard'
+export type { ScorecardBatRow, ScorecardBowlRow, InningsCard, SavedMatch } from './scorecard'
 
 const KEY = 'quickcric_matches'
 const MAX = 10
 
-const count = (n: number) => Number.isSafeInteger(n) && n >= 0
-const text = (s: string) => typeof s === 'string'
-
-// Check each device and account snapshot independently so a broken
-// scorecard cannot hide the other nine or crash the full innings table.
-function validInnings(c: InningsCard) {
-  return c && text(c.teamName) && text(c.overs)
-    && count(c.score) && count(c.wickets) && c.wickets <= 10
-    && Array.isArray(c.batting) && c.batting.every(b =>
-      b && text(b.name) && [b.runs, b.balls, b.fours, b.sixes].every(count) && typeof b.out === 'boolean')
-    && Array.isArray(c.bowling) && c.bowling.every(b =>
-      b && text(b.name) && text(b.overs) && count(b.runs) && count(b.wickets) && Number.isFinite(b.economy))
-    && (c.extras == null || ([c.extras.WD, c.extras.NB, c.extras.B, c.extras.LB].every(count)
-      && Object.values(c.extras).every(count)))
-}
-
-function validMatch(m: SavedMatch) {
-  return m && text(m.id) && /^[A-Za-z0-9_-]+$/.test(m.id)
-    && text(m.playedAt) && Number.isFinite(Date.parse(m.playedAt))
-    && [m.teamAName, m.teamBName, m.format, m.stadium, m.winnerName, m.margin].every(text)
-    && (m.potm == null || (text(m.potm.name) && text(m.potm.line)))
-    && Array.isArray(m.innings) && m.innings.length === 2 && m.innings.every(validInnings)
-}
-
-function mostRecent(matches: SavedMatch[]) {
+function mostRecent<T extends SavedMatch>(matches: T[]) {
   const sorted = matches.filter(validMatch).sort((a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt))
-  const unique = new Map<string, SavedMatch>()
+  const unique = new Map<string, T>()
   for (const match of sorted) {
     if (!unique.has(match.id)) unique.set(match.id, match)
     if (unique.size === MAX) break
@@ -87,96 +26,118 @@ function mostRecent(matches: SavedMatch[]) {
 }
 
 // ── localStorage fallback ─────────────────────────────────────────
-function localGet(): SavedMatch[] {
+type Pending = SavedMatch & { pendingAccount?: string }
+
+function localGet(): Pending[] {
   if (typeof window === 'undefined') return []
   try {
     const raw = localStorage.getItem(KEY)
     const list = raw ? JSON.parse(raw) : []
-    return Array.isArray(list) ? mostRecent(list) : []
+    if (!Array.isArray(list)) return []
+    // The ten-card history limit applies to guest results and to the UI.
+    // Unacknowledged uploads must survive activity by other accounts.
+    const pending = new Map<string, Pending>()
+    const guests: Pending[] = []
+    for (const m of list) {
+      if (!validMatch(m)) continue
+      if (m.pendingAccount == null) guests.push(m)
+      else if (typeof m.pendingAccount === 'string') {
+        const key = JSON.stringify([m.pendingAccount, m.id])
+        const prior = pending.get(key)
+        if (!prior || Date.parse(prior.playedAt) < Date.parse(m.playedAt)) pending.set(key, m)
+      }
+    }
+    return Array.from(pending.values()).concat(mostRecent(guests))
   } catch {
     return []
   }
 }
 
-function localSave(match: SavedMatch) {
+function localSave(match: Pending) {
   if (typeof window === 'undefined') return
   try {
-    const list = localGet().filter(m => m.id !== match.id)
-    list.unshift(match)
-    localStorage.setItem(KEY, JSON.stringify(list.slice(0, MAX)))
+    const list = localGet().filter(m => m.id !== match.id || m.pendingAccount !== match.pendingAccount)
+    const pending = list.filter(m => m.pendingAccount != null)
+    const guests = list.filter(m => m.pendingAccount == null)
+    localStorage.setItem(KEY, JSON.stringify([match, ...pending, ...guests.slice(0, match.pendingAccount ? MAX : MAX-1)]))
   } catch {
     // Storage full/blocked — history is a nice-to-have, never break the result page.
   }
 }
 
-// ── Row mapping ───────────────────────────────────────────────────
-function rowToSaved(row: any): SavedMatch {
-  return {
-    id: row.id,
-    playedAt: row.played_at,
-    format: row.format ?? '',
-    stadium: row.stadium ?? '',
-    teamAName: row.team_a_name ?? 'Team A',
-    teamBName: row.team_b_name ?? 'Team B',
-    winnerName: row.winner_name ?? '',
-    margin: row.margin ?? '',
-    potm: row.potm ?? null,
-    innings: row.innings,
-  }
+// Guest matches are adopted on first sign-in. After an upload starts, a
+// retry belongs only to that account, even if its response was lost.
+function visibleTo(account?: string): SavedMatch[] {
+  return localGet().filter(m => m.pendingAccount == null || m.pendingAccount === account)
+    .map(({ pendingAccount, ...match }) => match)
 }
 
-// user_id is no longer sent: the API derives it from the session cookie.
-function savedToRow(m: SavedMatch) {
-  return {
-    id: m.id,
-    played_at: m.playedAt,
-    format: m.format,
-    stadium: m.stadium,
-    team_a_name: m.teamAName,
-    team_b_name: m.teamBName,
-    winner_name: m.winnerName,
-    margin: m.margin,
-    potm: m.potm,
-    innings: m.innings,
-  }
+function sameRecord(a: SavedMatch, b: SavedMatch) {
+  return a.id === b.id && a.playedAt === b.playedAt
 }
 
-async function signedIn(): Promise<boolean> {
-  return (await auth.getUser()) !== null
+function markPending(account: string, matches: SavedMatch[]) {
+  try {
+    const current = localGet()
+    const pending = current.map(m => m.pendingAccount == null && matches.some(u => sameRecord(u, m))
+      ? { ...m, pendingAccount: account } : m)
+    if (pending.some((m, i) => m !== current[i])) localStorage.setItem(KEY, JSON.stringify(pending))
+  } catch { /* Still try the server when local storage is full. */ }
 }
 
 // Another tab or a second match can write to the same key during upload.
 // Remove only the records the API has acknowledged.
-function removeUploaded(uploaded: SavedMatch[]) {
+function removeUploaded(account: string, uploaded: SavedMatch[]) {
   try {
     const current = localGet()
-    const pending = current.filter(m => !uploaded.some(u => u.id === m.id && u.playedAt === m.playedAt))
+    const pending = current.filter(m => (m.pendingAccount != null && m.pendingAccount !== account)
+      || !uploaded.some(u => sameRecord(u, m)))
     if (pending.length === current.length) return
     if (pending.length) localStorage.setItem(KEY, JSON.stringify(pending))
     else localStorage.removeItem(KEY)
   } catch { /* The server upsert is safe to retry on the next read. */ }
 }
 
-export async function getMatchHistory() {
-  if (!(await signedIn())) return { matches: localGet(), retry: false }
-  const locals = localGet()
-  let adopted = false
-  if (locals.length) {
-    try {
-      const response = await saveMatchHistory(locals.map(savedToRow))
-      adopted = response.saved === locals.length
-    } catch { /* Keep unsent results visible alongside account history. */ }
+async function upload(account: string, matches: SavedMatch[]): Promise<SavedMatch[]> {
+  if (!matches.length) return []
+  markPending(account, matches)
+  try {
+    const rows = matches.map(savedToRow)
+    const response = await saveMatchHistory(rows.length === 1 ? rows[0] : rows, account)
+    return response.saved === matches.length ? matches : []
+  } catch (error) {
+    // An oversized legacy record or a conflicting ID must not strand the
+    // rest of the queue. Avoid extra requests during connectivity failures.
+    if (matches.length > 1 && error instanceof ApiError && [400, 409].includes(error.status)) {
+      const saved: SavedMatch[] = []
+      for (const match of matches) saved.push(...await upload(account, [match]))
+      return saved
+    }
+    return []
+  }
+}
+
+export async function getMatchHistory(confirmed?: SessionUser) {
+  const user = confirmed ?? await auth.sessionUser().catch(() => undefined)
+  if (!user) return { matches: visibleTo(), retry: user === undefined }
+  const locals = visibleTo(user.id)
+  const uploaded: SavedMatch[] = []
+  for (let i = 0; i < locals.length; i += 100) {
+    const batch = locals.slice(i, i + 100)
+    const saved = await upload(user.id, batch)
+    uploaded.push(...saved)
+    if (!saved.length) break
   }
   try {
-    const rows = await fetchMatchHistory(MAX)
+    const rows = await fetchMatchHistory(MAX, user.id)
     const remote = rows.filter(Boolean).map(rowToSaved)
-    if (adopted) removeUploaded(locals)
+    if (uploaded.length) removeUploaded(user.id, uploaded)
     return {
-      matches: mostRecent([...localGet(), ...locals, ...remote]),
-      retry: locals.length > 0 && !adopted,
+      matches: mostRecent([...visibleTo(user.id), ...locals, ...remote]),
+      retry: uploaded.length < locals.length,
     }
   } catch {
-    return { matches: mostRecent([...localGet(), ...locals]), retry: true }
+    return { matches: mostRecent([...visibleTo(user.id), ...locals]), retry: true }
   }
 }
 
@@ -186,12 +147,12 @@ export async function getSavedMatches(): Promise<SavedMatch[]> {
 
 export async function saveMatch(match: SavedMatch): Promise<void> {
   // Commit before the first await in case of a refresh during the session check.
-  localSave(match)
-  if (await signedIn()) {
-    try {
-      const response = await saveMatchHistory(savedToRow(match))
-      if (response.saved === 1) removeUploaded([match])
-    } catch { /* The next history read retries the upload. */ }
+  const account = lastHistoryOwner()
+  localSave({ ...match, pendingAccount: account })
+  const user = await auth.sessionUser().catch(() => undefined)
+  if (user && (!account || account === user.id)) {
+    const uploaded = await upload(user.id, [match])
+    if (uploaded.length) removeUploaded(user.id, uploaded)
   }
 }
 

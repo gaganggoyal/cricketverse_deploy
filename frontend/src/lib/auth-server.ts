@@ -145,16 +145,10 @@ export async function getProfile(userId: string): Promise<UserProfile | null> {
   return queryOne<UserProfile>(`SELECT * FROM user_profiles WHERE id = ?`, [userId])
 }
 
-/**
- * Admin check. Supabase had no real gate here — the old client-side code
- * accepted any @cricketverse.app email — so this is now a server-side
- * lookup against admin_users, with the email domain kept as a fallback
- * for the original owner accounts.
- */
+// Signup does not verify mailbox ownership. Only explicit grants count.
 export async function isAdmin(user: AuthUser): Promise<boolean> {
   const row = await queryOne<{ role: string }>(`SELECT role FROM admin_users WHERE user_id = ?`, [user.id])
-  if (row) return true
-  return user.email.endsWith('@cricketverse.app') || user.email.endsWith('@quickcric.online')
+  return row !== null
 }
 
 /** Helper for route handlers: returns the user or throws a 401-shaped error. */

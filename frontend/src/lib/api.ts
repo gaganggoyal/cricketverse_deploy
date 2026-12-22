@@ -45,16 +45,44 @@ const patch= <T>(p: string, body: unknown) => req<T>(p, { method: 'PATCH', body:
 type AuthListener = (user: SessionUser | null) => void
 const listeners = new Set<AuthListener>()
 
+// A hint for assigning offline saves only. The server always authenticates
+// the session cookie and checks the expected account before accepting a row.
+const OWNER = 'quickcric.history.owner'
+export function lastHistoryOwner() {
+  try { return localStorage.getItem(OWNER) ?? undefined } catch { return undefined }
+}
+function rememberOwner(user: SessionUser | null) {
+  try {
+    if (user) localStorage.setItem(OWNER, user.id)
+    else localStorage.removeItem(OWNER)
+  } catch { /* Storage may be disabled. */ }
+}
+async function readSession() {
+  const before = lastHistoryOwner()
+  const session = await get<{ user: SessionUser | null; profile: any | null }>('/api/auth/me')
+  // Ignore stale responses from a request started before a sign-in/out.
+  if (before === lastHistoryOwner()) rememberOwner(session.user)
+  return session
+}
+
 function broadcast(user: SessionUser | null) {
+  rememberOwner(user)
   listeners.forEach(fn => { try { fn(user) } catch {} })
 }
 
 export const auth = {
+  sessionAndProfile: readSession,
+
+  /** History sync must distinguish a failed lookup from a signed-out guest. */
+  async sessionUser(): Promise<SessionUser | null> {
+    const { user } = await readSession()
+    return user
+  },
+
   /** Current user, or null when signed out. Never throws on 401. */
   async getUser(): Promise<SessionUser | null> {
     try {
-      const { user } = await get<{ user: SessionUser | null }>('/api/auth/me')
-      return user
+      return await auth.sessionUser()
     } catch {
       return null
     }
@@ -63,7 +91,7 @@ export const auth = {
   /** Current user together with their profile row, in one round trip. */
   async getUserAndProfile(): Promise<{ user: SessionUser | null; profile: any | null }> {
     try {
-      return await get<{ user: SessionUser | null; profile: any }>('/api/auth/me')
+      return await readSession()
     } catch {
       return { user: null, profile: null }
     }
@@ -175,13 +203,15 @@ export async function getMatchByShareToken(token: string) {
 }
 
 // ── MATCH HISTORY ─────────────────────────────────────────────────
-export async function fetchMatchHistory(limit = 50) {
-  return get<any[]>(`/api/match-history?limit=${limit}`)
+export async function fetchMatchHistory(limit: number, account: string) {
+  return req<any[]>(`/api/match-history?limit=${limit}`, { headers: { 'X-QuickCric-Account': account } })
 }
 
 /** Accepts a single row or a batch (used to adopt localStorage history). */
-export async function saveMatchHistory(rows: any | any[]) {
-  return post<{ saved: number }>('/api/match-history', rows)
+export async function saveMatchHistory(rows: unknown, account: string) {
+  return req<{ saved: number }>('/api/match-history', {
+    method: 'POST', body: JSON.stringify(rows), headers: { 'X-QuickCric-Account': account },
+  })
 }
 
 // ── PROFILE / REFERRALS ───────────────────────────────────────────
