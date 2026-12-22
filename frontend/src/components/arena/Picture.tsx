@@ -87,7 +87,7 @@ export function Picture({meter,quality,change,locked,mix,muted}:{
         {(['Auto','Compact','Full'] as const).map(option=>
           <button key={option} disabled={locked} aria-pressed={option===quality} onClick={()=>change(option)}>{option}</button>)}
       </div>
-      <p>{locked?'Pause playback to change picture quality. ':''}Full adds sharper faces, finer skin detail and denser hair. Compact reduces resolution and the number of animated fans.</p>
+      <p>{locked?'Pause playback to change picture quality. ':''}Full adds finer skin and hair detail and softens the background in close-ups on supported devices. Compact reduces resolution and the number of animated fans.</p>
       {stats.source==='3D'?<>
         <div className="qc-metrics">
           <span>Picture<b>{stats.width?stats.width+' × '+stats.height:'Ready'}</b></span>

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CricketEngine } from '@/components/match/MatchEngine3D'
 import { fieldingPlan } from '@/components/match/fielding'
 import { reactionActor } from '@/components/match/reactions'
-import { FRANCHISES } from '@/data/teams'
+import { franchise, matchKits } from '@/game/kits'
 import { current, legal, nameOf, nextBowler, opposite, overs, phaseOf, result, type Delivery, type Frame, type Game } from '@/game/engine'
 import { contact, deliveryTrace, field, finish, keeperStation, lerp, release, trajectory, unit } from '@/game/flight'
 import type { MatchSetup } from '@/types'
@@ -11,9 +11,8 @@ import type { FrameMeter, Quality } from './Picture'
 
 export type Clip = { e:Delivery; frame:Frame; next?:Game; duration:number; alternate?:boolean }
 export type Camera = 'TV' | 'Player' | 'Side' | 'Field' | 'Stumps' | 'Aerial'
-export const franchise = (name:string) => FRANCHISES.find(t=>t.name===name||t.name+' ('+t.league+')'===name)
+export { franchise }
 export const short = (name:string) => franchise(name)?.short_name ?? name.slice(0,5).toUpperCase()
-const colour = (name:string,backup:string) => name==='Harbour Blues'?'#004BA0':name==='Sun Kings'?'#FFCB05':franchise(name)?.color ?? backup
 const moment = (e:Delivery) => e.call==='hat'?'Hat-trick':e.call==='hundred'?'Century':e.call==='fifty'?'Fifty':
   e.is_wicket ? e.wicket_type : e.outcome==='6' ? `Six · ${Math.round(Math.hypot(e.landing.x,8.15+e.landing.z))} m` :
   ({'4':'Four','WD':'Wide','NB':'No ball','B':'Bye','LB':'Leg bye','0':'Dot ball','1':'Single','2':'Two runs','3':'Three runs'} as Record<string,string>)[e.outcome]
@@ -72,9 +71,22 @@ function Pitch({m,frame,clip,t,camera,power,paused,meter,quality}:Playback & {m:
   const scene=useRef<CricketEngine>()
   const [ready,setReady]=useState(false)
   const [failed,setFailed]=useState(false)
-  const women=(frame.side==='A'?m.team_a:m.team_b).some(p=>p.skill_description?.includes("Women's"))
-  const bat=colour(frame.teamName,'#166ada')
-  const bowl=colour(nameOf(m,opposite(frame.side)),'#ffd424')
+  const women=useMemo(()=>new Set([...m.team_a,...m.team_b]
+    .filter(p=>p.skill_description?.includes("Women's")).map(p=>p.name)),[m])
+  const fieldingWomen=(frame.side==='A'?m.team_b:m.team_a).filter(p=>women.has(p.name)).length>5
+  const kits=useMemo(()=>matchKits(m),[m])
+  const bat=kits[frame.side], bowl=kits[opposite(frame.side)]
+  const cast=useMemo(()=>{
+    const pool=frame.side==='A'?m.team_b:m.team_a
+    const index=Math.min(frame.schedule.length-1,Math.floor(frame.balls/6))
+    const bowler=clip?.e.bowler??pool.find(p=>p.id===frame.schedule[index])?.name
+    const keeper=pool.find(p=>p.role==='WK-Batter'&&p.name!==bowler)
+    if(!bowler)return
+    return {striker:clip?.e.batter??frame.batting[frame.striker].name,
+      partner:clip?.e.non_striker??frame.batting[frame.partner].name,bowler,keeper:keeper?.name,women}
+  },[frame,clip,m,women])
+  const startingCast=useRef(cast)
+  startingCast.current=cast
   const night=['night','evening'].includes(m.time_of_play)
   const enabled=camera!=='Field'
   useEffect(()=>{
@@ -84,12 +96,12 @@ function Pitch({m,frame,clip,t,camera,power,paused,meter,quality}:Playback & {m:
     setFailed(false)
     import('@/components/match/MatchEngine3D').then(({CricketEngine})=>{
       if(!active||!canvas.current) return
-      scene.current=new CricketEngine(canvas.current,bat,bowl,night,undefined,women,quality)
+      scene.current=new CricketEngine(canvas.current,bat,bowl,night,undefined,fieldingWomen,quality,startingCast.current)
       meter.setup('3D',scene.current.spectators)
       setReady(true)
     }).catch(()=>{if(active){meter.setup('Fallback');setFailed(true)}})
     return ()=>{active=false;scene.current?.dispose();scene.current=undefined;setReady(false)}
-  },[bat,bowl,night,enabled,women,meter,quality])
+  },[bat,bowl,night,enabled,fieldingWomen,meter,quality])
   useEffect(()=>meter.pause(),[meter,camera])
   useEffect(()=>{
     if(paused||!clip||!ready)meter.pause()
@@ -98,6 +110,7 @@ function Pitch({m,frame,clip,t,camera,power,paused,meter,quality}:Playback & {m:
       const last=frame.events.at(-1)
       const hold=!clip&&(camera==='TV'||camera==='Player'&&reactionActor(last))?last:undefined
       try {
+        if(cast&&!hold)scene.current.lineup(cast)
         scene.current.draw(clip?.e??hold,hold?1:t,angle,power)
         if(clip&&!paused)meter.draw(clip,performance.now(),canvas.current.width,canvas.current.height)
       } catch {
@@ -107,16 +120,16 @@ function Pitch({m,frame,clip,t,camera,power,paused,meter,quality}:Playback & {m:
         setFailed(true)
       }
     }
-  },[ready,failed,clip,t,camera,power,frame,paused,meter])
+  },[ready,failed,clip,t,camera,power,frame,paused,meter,cast])
   const play=ready&&!failed
   const e=clip?.e
   // The cutaways show a single team. Use the terraces for other kit colours.
   const blue=bat==='#004BA0', yellow=bowl==='#FFCB05'
-  const action=women?'women':'men'
+  const action=cast&&women.has(cast.striker)?'women':'men'
   const reaction = !play && e && camera==='TV' && (e.is_wicket || e.runs>=4) && t>.96
   const intro = !play && camera==='TV' && e?.ball===1 && t<.12 && yellow
   const showField = !enabled || failed || (clip && !play && !intro && !reaction)
-  const usePitch = !women && blue && yellow && !clip
+  const usePitch = !women.size && blue && yellow && !clip
   const showStadium = reaction ? (e.is_wicket?!yellow:!blue) : !yellow && !blue
   const tile = reaction ? (e.is_wicket?'100% 100%':e.runs===6?'0 100%':'100% 0') : yellow?'0 0':'100% 0'
   return <>
@@ -138,7 +151,7 @@ export function Telecast({game,clip,t,camera,paused,meter,quality}:Playback & {g
   const left=m.total_overs*6-balls
   const bowler = e?.bowler ?? (active?nextBowler(game).name:live.events.at(-1)?.bowler)
   const creased=f.batting[f.striker]
-  const stripe=colour(f.teamName,'#066dda')
+  const stripe=useMemo(()=>matchKits(m),[m])[f.side]
   const portrait=!clip&&!active&&camera==='Player'&&reactionActor(f.events.at(-1))
   return <div className="qc-tv">
     <Pitch m={m} frame={f} clip={clip} t={t} paused={paused} meter={meter} quality={quality}

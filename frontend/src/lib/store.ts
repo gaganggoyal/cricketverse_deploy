@@ -15,6 +15,7 @@ interface SetupStore {
   setTimeOfPlay: (t: string) => void
   setTeamA: (players: Player[], name?: string) => void
   setTeamB: (players: Player[], name?: string) => void
+  setKit: (side: 'a' | 'b', name?: string) => void
   setCaptainA: (p: Player) => void
   setCaptainB: (p: Player) => void
   setBattingOrderA: (players: Player[]) => void
@@ -47,9 +48,11 @@ export const useSetupStore = create<SetupStore>()(persist((set) => ({
   setTimeOfPlay: (time_of_play) =>
     set((s) => ({ setup: { ...s.setup, time_of_play: time_of_play as any } })),
   setTeamA: (team_a, team_a_name) =>
-    set((s) => ({ setup: { ...s.setup, team_a, captain_a:null, batting_order_a:[], bowling_plan_a:[], bowling_order_a:[], ...(team_a_name ? { team_a_name } : {}) } })),
+    set((s) => ({ setup: { ...s.setup, team_a, captain_a:null, batting_order_a:[], bowling_plan_a:[], bowling_order_a:[], ...(team_a_name !== undefined ? { team_a_name } : {}) } })),
   setTeamB: (team_b, team_b_name) =>
-    set((s) => ({ setup: { ...s.setup, team_b, captain_b:null, batting_order_b:[], bowling_plan_b:[], bowling_order_b:[], ...(team_b_name ? { team_b_name } : {}) } })),
+    set((s) => ({ setup: { ...s.setup, team_b, captain_b:null, batting_order_b:[], bowling_plan_b:[], bowling_order_b:[], ...(team_b_name !== undefined ? { team_b_name } : {}) } })),
+  setKit: (side, name) =>
+    set((s) => ({ setup: { ...s.setup, [side==='a'?'kit_a':'kit_b']:name } })),
   setCaptainA: (captain_a) => set((s) => ({ setup: { ...s.setup, captain_a } })),
   setCaptainB: (captain_b) => set((s) => ({ setup: { ...s.setup, captain_b } })),
   setBattingOrderA: (batting_order_a) => set((s) => ({ setup: { ...s.setup, batting_order_a } })),

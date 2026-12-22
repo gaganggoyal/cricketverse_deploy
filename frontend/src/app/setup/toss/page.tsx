@@ -1,146 +1,94 @@
 'use client'
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useRef, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { launch as newMatch } from '@/game/save'
-import type { MatchSetup } from '@/types'
+import { ArrowRight } from 'lucide-react'
+import { launch } from '@/game/save'
 import { useSetupStore } from '@/lib/store'
 import { WizardHeader } from '@/components/setup/WizardShell'
+import { fillLineups, pitchNames, timeNames } from '@/components/setup/plan'
+
+type Face = 'Heads' | 'Tails'
 
 export default function TossPage() {
   const router = useRouter()
   const { setup, setToss, clearToss } = useSetupStore()
-
-  // A toss left over from a previous match made `decided` true on arrival,
-  // showing FLIP COIN and LET'S PROCEED side by side. Every visit to this
-  // page starts with an unflipped coin.
-  useEffect(() => { clearToss() }, [clearToss])
-
-  const opponentPreChoice = useMemo<'bat' | 'bowl'>(() => (Math.random() < 0.5 ? 'bat' : 'bowl'), [])
-
-  const [flipping, setFlipping] = useState(false)
-  const [flipped, setFlipped]   = useState(false)
-  const [winner, setWinner]     = useState<'A' | 'B' | null>(null)
+  const [call, setCall] = useState<Face>()
+  const [face, setFace] = useState<Face>()
   const [launching, setLaunching] = useState(false)
+  const [error, setError] = useState('')
+  const timer = useRef<ReturnType<typeof setTimeout>>()
 
-  const [error,setError]=useState('')
-  const teamAName = setup.team_a_name ?? 'My Team'
-  const teamBName = setup.team_b_name ?? 'Opponent'
+  useEffect(() => {
+    clearToss()
+    return () => clearTimeout(timer.current)
+  }, [clearToss])
 
-  const flip = () => {
-    setFlipping(true)
-    setTimeout(() => {
-      setFlipping(false)
-      setFlipped(true)
-      const tossWinner: 'A' | 'B' = Math.random() < 0.5 ? 'A' : 'B'
-      setWinner(tossWinner)
-      if (tossWinner === 'B') setToss('B', opponentPreChoice)
-    }, 1600)
+  const a = setup.team_a_name, b = setup.team_b_name
+  const dew = setup.stadium?.dew_factor && (setup.time_of_play === 'evening' || setup.time_of_play === 'night')
+  const swing = setup.time_of_play === 'overcast' || setup.time_of_play === 'morning' || setup.time_of_play === 'drizzle'
+
+  function flip(choice: Face) {
+    if (call) return
+    setCall(choice)
+    const result: Face = Math.random() < .5 ? 'Heads' : 'Tails'
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    timer.current = setTimeout(() => {
+      if (result !== choice) setToss('B', dew || swing || Math.random() < .5 ? 'bowl' : 'bat')
+      setFace(result)
+    }, reduced ? 0 : 1100)
   }
 
-  const chooseDecision = (decision: 'bat' | 'bowl') => setToss('A', decision)
-
-  const launch = () => {
-    if (launching) return
+  function start() {
+    if (launching || !face || !setup.toss_winner || !setup.toss_decision) return
     setLaunching(true)
     try {
-      router.push(newMatch(setup as MatchSetup))
+      router.push(launch({...fillLineups(setup), toss_winner: setup.toss_winner, toss_decision: setup.toss_decision}))
     } catch (e) {
       setLaunching(false)
       setError(e instanceof Error ? e.message : 'Check the match setup.')
     }
   }
 
-  const decided = !!setup.toss_decision
-
-  return (
-    <div className="min-h-screen bg-[var(--dark)]">
-      <WizardHeader stepIndex={9} title="The toss" subtitle="Whoever calls it right chooses to bat or bowl first" />
-
-      <div className="px-6 max-w-lg mx-auto flex flex-col items-center pt-8 pb-20">
-        <div className="flex items-center justify-between w-full mb-10 text-center">
-          <div className="flex-1">
-            <div className="text-2xl mb-1">{setup.captain_a?.flag_emoji ?? '🏏'}</div>
-            <div className="text-sm font-medium text-[var(--cream)]">{teamAName}</div>
-            <div className="text-[10px] text-[var(--muted)]">Capt. {setup.captain_a?.name ?? '—'}</div>
-          </div>
-          <div className="text-[var(--muted)] text-xs px-3">VS</div>
-          <div className="flex-1">
-            <div className="text-2xl mb-1">{setup.captain_b?.flag_emoji ?? '🏏'}</div>
-            <div className="text-sm font-medium text-[var(--cream)]">{teamBName}</div>
-            <div className="text-[10px] text-[var(--muted)]">Capt. {setup.captain_b?.name ?? '—'}</div>
-          </div>
+  const won = face === call
+  const decision = setup.toss_decision
+  const batting = (decision === 'bat') === won ? a : b
+  return <>
+    <WizardHeader stepIndex={7} title="The toss"
+      subtitle={[setup.format, setup.stadium?.name, pitchNames[setup.pitch!] + ' pitch', timeNames[setup.time_of_play!]].join(' · ')} />
+    <div className="setup-wrap setup-content">
+      <section className="setup-card setup-toss">
+        <div className="setup-pair">
+          <div>{a}<small>{setup.captain_a?.name} · C</small></div>
+          <span>vs</span>
+          <div>{b}<small>{setup.captain_b?.name} · C</small></div>
         </div>
-
-        {error && <p role="alert" className="mb-4">{error}</p>}
-        <div className="coin-wrap mb-10">
-          <div className={`coin ${flipping ? 'flipping' : ''}`}>
-            <div className="coin-face heads">🪙</div>
-            <div className="coin-face tails">🏆</div>
-          </div>
+        <div className={'setup-coin' + (call && !face ? ' flipping' : '')} aria-hidden>{face ?? 'QC'}</div>
+        <div role="status">
+          {!call && <h2>Call for {a}</h2>}
+          {call && !face && <h2>You called {call.toLowerCase()}…</h2>}
+          {face && <>
+            <h2>{won ? a : b} won the toss</h2>
+            <p className="setup-hint">{decision ? (won ? 'You' : b) + ' chose to ' + decision + ' first.' :
+              dew ? 'Dew could make the chase easier.' : swing ? 'Early swing could reward bowling first.' :
+              'Set the target or back your batters to chase.'}</p>
+          </>}
         </div>
-
-        {!flipped && (
-          <button
-            onClick={flip}
-            disabled={flipping}
-            className="px-8 py-3 bg-[var(--gold)] text-[var(--dark)] rounded-xl font-bold tracking-widest text-sm disabled:opacity-50 hover:bg-[var(--gold-light)] transition-all"
-            style={{ fontFamily: 'monospace' }}
-          >
-            {flipping ? 'FLIPPING...' : 'FLIP COIN'}
+        {!call && <div className="setup-choices">
+          <button className="qc-action" onClick={() => flip('Heads')}>Heads</button>
+          <button className="qc-action" onClick={() => flip('Tails')}>Tails</button>
+        </div>}
+        {face && won && !decision && <div className="setup-choices">
+          <button className="qc-action" onClick={() => setToss('A','bat')}>Bat first</button>
+          <button className="qc-action" onClick={() => setToss('A','bowl')}>Bowl first</button>
+        </div>}
+        {face && decision && <>
+          <p>{batting} bat first.</p>
+          <button className="qc-action" disabled={launching} onClick={start}>
+            {launching ? 'Preparing match…' : 'Start match'} <ArrowRight size={18} />
           </button>
-        )}
-
-        {flipped && winner === 'A' && !decided && (
-          <div className="text-center">
-            <div className="text-sm text-[var(--gold)] mb-4">{teamAName} won the toss! What will you do?</div>
-            <div className="flex gap-3">
-              <button onClick={() => chooseDecision('bat')} className="px-6 py-3 border border-[var(--border-hi)] rounded-xl text-sm text-[var(--cream)] hover:border-[var(--gold)] transition-all">🏏 Bat first</button>
-              <button onClick={() => chooseDecision('bowl')} className="px-6 py-3 border border-[var(--border-hi)] rounded-xl text-sm text-[var(--cream)] hover:border-[var(--gold)] transition-all">🎯 Bowl first</button>
-            </div>
-          </div>
-        )}
-
-        {flipped && winner === 'B' && (
-          <div className="text-center text-sm text-[var(--cream)]">
-            <span className="text-[var(--gold)]">{teamBName}</span> won the toss and chose to <span className="text-[var(--gold)]">{opponentPreChoice}</span> first.
-          </div>
-        )}
-
-        {decided && (
-          <button
-            onClick={launch}
-            disabled={launching}
-            className="mt-8 px-8 py-4 bg-[var(--gold)] text-[var(--dark)] rounded-xl font-bold tracking-widest text-lg hover:bg-[var(--gold-light)] transition-all disabled:opacity-70"
-            style={{ fontFamily: 'monospace' }}
-          >
-            {launching
-              ? <span className="inline-flex items-center gap-3"><span className="w-5 h-5 border-2 border-[rgba(234,243,251,0.4)] border-t-[var(--dark)] rounded-full animate-spin" /> PREPARING YOUR MATCH...</span>
-              : "LET'S PROCEED TO LIVE ACTION →"}
-          </button>
-        )}
-      </div>
-
-      <style jsx>{`
-        .coin-wrap { perspective: 1000px; }
-        .coin {
-          width: 120px; height: 120px; border-radius: 50%; position: relative;
-          transform-style: preserve-3d;
-        }
-        .coin.flipping { animation: tossCoin 1.6s ease-in-out; }
-        @keyframes tossCoin {
-          0%   { transform: translateY(0) rotateY(0deg); }
-          50%  { transform: translateY(-160px) rotateY(1080deg); }
-          100% { transform: translateY(0) rotateY(2160deg); }
-        }
-        .coin-face {
-          position: absolute; inset: 0; border-radius: 50%;
-          display: flex; align-items: center; justify-content: center;
-          font-size: 48px; backface-visibility: hidden;
-          border: 3px solid var(--gold); background: var(--card);
-          box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-        }
-        .coin-face.tails { transform: rotateY(180deg); }
-      `}</style>
+        </>}
+        {error && <p role="alert">{error}</p>}
+      </section>
     </div>
-  )
+  </>
 }

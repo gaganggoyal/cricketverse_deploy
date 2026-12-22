@@ -70,7 +70,7 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
   terrace.isPickable=false
   const shirts=batch(scene,material,'jersey',count),heads=batch(scene,material,'head',count)
   const hair=batch(scene,material,'hair',count),arms=batch(scene,material,'arms',count*2)
-  const palette=[bat,bowl,'#f3f3eb','#da594a','#33858d','#484765','#e78b44','#30a2d3']
+  const palette=[bat,bowl,'#d9d7d3','#aa5049','#307779','#38465a','#c58153','#467e99']
   const colours=palette.map(hex=>Color3.FromHexString(hex).asArray().concat(1))
   const skin=['#af7149','#814625','#df945d','#efb383','#a36140','#f2c497'].map(hex=>Color3.FromHexString(hex).asArray().concat(1))
   // Seeded once per stand, independent of the scorer and of the replay clock.
@@ -78,11 +78,11 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296
   const fans=Array.from({length:count},(_,i)=>{
     const row=Math.floor(i/seats)
-    const a=2*Math.PI*(i%seats+.5*(row%2)+.14*(random()-.5))/seats
+    const a=2*Math.PI*(i%seats+.5*(row%2)+.27*(random()-.5))/seats
     const sin=Math.sin(a),cos=Math.cos(a),r=70.3+row*.68
     // Neighbouring sections favour one team without wearing identical kits.
     const side=Number(random()>.5+.31*Math.cos(a*9))
-    const build=.86+.28*random(),width=.84+.32*random()
+    const build=.84+.32*random(),width=.84+.29*random()
     const cap=random()<.23
     const top=random()<.63?side:2+Math.floor(random()*6)
     const face=skin[Math.floor(random()*skin.length)]
@@ -91,7 +91,8 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
     hair.colors.set(cap?colours[side]:random()>.91?[.64,.57,.5,1]:[.11,.08,.06,1],4*i)
     arms.colors.set(face,8*i);arms.colors.set(face,8*i+4)
     const card=side===0&&random()<.16?cardCount++:-1
-    return {sin,cos,x:r*sin,z:r*cos,y:1.595+.49*row,side,build,width,cap,card,
+    const seat=1.595+.49*row+.09*(random()-.5)+(random()<.14?.135:0)
+    return {sin,cos,x:r*sin,z:r*cos,y:seat,side,build,width,cap,card,
       delay:.07+row*.021+.22*random(),phase:random()*6.28,pace:1.7+random()*1.1,
       style:random(),hairLength:cap?1:.86+random()**3*1.2}
   })
@@ -133,8 +134,8 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
       const sway=Math.sin(beat)
       const jump=cheer*(.045+.051*Math.sin(beat*4))
       const height=y+.019+.011*sway+.126*anticipation+cheer*(style<.23?.11:.339)+jump-.018*slump
-      const lean=.044*sway+.12*cheer*Math.sin(beat*1.7)
-      const forward=.035+.063*anticipation+.079*slump
+      const lean=.061*sway+.12*cheer*Math.sin(beat*1.7)
+      const forward=.028+.045*style+.063*anticipation+.079*slump
       const hx=x-forward*sin+lean*.58*cos,hz=z-forward*cos-lean*.58*sin
       const hy=height+.619*build-.07*slump
       shirts.place(i,x,height,z,sin,cos,width,build,1,lean)
@@ -169,9 +170,13 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
       for(let j=0;j<2;j++){
         const sign=2*j-1
         const offset=.194*width*sign
-        const restX=.04-.117*style
-        const restY=-.395+.076*style+.026*sway*sign
-        const restZ=-.255-.088*style
+        // Between deliveries some supporters clasp their hands, lean
+        // on a palm or wave. Move both hands back onto a sign in unison.
+        const waving=slot<0&&style>.83&&sign>0
+        const chin=slot<0&&style<.19&&sign<0
+        const restX=waving?.08+.054*sway:chin?-.16:.035-.208*style
+        const restY=waving?.35+.062*sway:chin?.089:-.387+.109*style+.026*sway*sign
+        const restZ=waving?-.22:chin?-.174:-.255-.088*style
         let dx=restX,dy=restY,dz=restZ
         if(displaying){
           dx=.249-.194*width;dy=palmY;dz=palmZ

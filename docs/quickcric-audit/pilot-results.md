@@ -2,11 +2,25 @@
 
 The [live showcase](https://quickcric.online/match/showcase?view=players) includes a scripted six-ball broadcast, three possible finishes and a handoff to the live simulator. The fictional players use real-time 3D animation and remain visibly computer-generated in close-ups. The match uses captured running motion and real stadium sound alongside animated cricket actions and synthetic commentary. No paid capture or external recording session has taken place.
 
-[Watch the first delivery](players.mp4) to compare the batter at guard, the bowler's approach, the release and the defensive stroke. This offline render uses the Player camera, the game's Full quality meshes, colour textures and poses, and the opening audio mix. It approximates lighting, shadows and texture filtering. It omits the interface, normal mapping and animated spectator instances. It cannot establish browser frame rate or final WebGL appearance.
+[Watch the first delivery](players.mp4) to compare the batter at guard, the bowler's approach, the release and the defensive stroke in the local build. This offline render uses the Player camera, Full quality meshes, animated spectators in the lower stands and the opening audio mix. It approximates lighting, shadows, depth of field and texture filtering. It omits the interface and normal mapping. It cannot establish browser frame rate or final WebGL appearance.
 
 The [player studies](../../assets/cricket/players.jpg) show separate Blender renders of [the two exported players](../../assets/cricket/README.md). They use Full quality face maps, including normal maps, and studio lighting.
 
-## Player reactions in the next build
+## Local preview
+
+[See six frames from the updated match](players-update.jpg). The Player camera shows the batter taking guard, the bowler approaching the crease, a wicket celebration, the winning salute, contact and a second run-up. These are offline renders of the game geometry, including the lower crowd tiers. The renderer approximates lighting and depth of field and omits normal mapping and the score overlay. Browser frame rate and WebGL appearance still need a device check.
+
+The opening shot uses the selected players. Shirt numbers, body proportions, sleeve treatments and facial details follow the athlete when the strike changes. The six detailed men's faces share a set of fictional profiles. Other players and the crowd use lighter models. Full quality softens the stands in close-ups on compatible WebGL 2 devices. Focus returns to the field before release.
+
+### Set up and captain a match
+
+1. Open **Custom match** from Home. Choose T5, T10, T20 or ODI, then set the venue, pitch and playing conditions.
+2. Load a fixture or select two XIs. Use **Custom XI** to substitute players and rename a team. The shirt previews show the colours that will be used in both innings. The second team changes colours when the shirts are too similar.
+3. Choose **Auto-fill & review** or pick captains, batting orders, allocations and bowling orders manually. Expand each bowling schedule in Review to see the planned spells. Pick an opening camera and optionally pause at the end of each over. Reduced motion opens on Field.
+4. Call the toss for the first side. The winning captain chooses whether to bat or bowl. Select **Start match**, then **Play live** or **Next ball**.
+5. Open **Tactics** for the field, the striker's recent scoring shots and estimated chances from the simulation. These estimates cover selected outcomes and do not need to sum to 100%. Change bowlers before an over starts. Changes to intent, field and length during a delivery apply to the next ball.
+
+### Player reactions
 
 [Preview the wicket and winning six](reactions.mp4). This offline render pairs the new Player camera shots with two synthetic calls and stadium audio. It uses the same rendering approximations as the first delivery. The two shots are edited together for review.
 
@@ -61,11 +75,11 @@ The app ships with the prepared player data. To rebuild the run cycle, install N
 
 ## Verification
 
-* 77 frontend tests passed for the release. The next build passed 82, including new checks for the reaction camera, bat grip, face position, replay controls and unscripted winning boundaries. The suite covers three complete TV takes with automatic replays and call order, ten unscripted chases, pause and handoff before and after scoring, the delivery stride for pace and spin, bat contact, keeper takes, the boundary catch, returns, crowd movements, replay seeking, frame measurements, audio levels and local recordings. Microphone, storage, audio and browser APIs were simulated. Scene tests used Babylon's NullEngine.
+* All 98 frontend tests passed on the local build. The setup tests cover manual and preset teams, keyboard selection, kit clashes, both toss results and two innings in every format. Match tests cover tactics, pausing after an over, the reaction camera, bat grip, face position, replay controls and unscripted winning boundaries. The suite also covers three complete TV takes with automatic replays and call order, ten unscripted chases, pause and handoff before and after scoring, the delivery stride for pace and spin, bat contact, keeper takes, the boundary catch, returns, crowd movements, replay seeking, frame measurements, audio levels and local recordings. Microphone, storage, audio and browser APIs were simulated. Scene tests used Babylon's NullEngine.
 * Player tests check the change of ends, kit deformation and rewind, skin weights, wrist taper, pad rotation, bat fit, close-up helmet clearance and blink reversal, face maps, hair, seam grip, foot placement, shoulder-to-wrist reach, arm clearance around the head and moving shadows. Additional checks keep the bowling arm segments at their assigned lengths, test the sleeve through an overhead lift and check the uniform stays visible after rewinding. The two GLBs passed Khronos validation and Blender reimport checks across 572 frames.
 * Camera tests project the ball into a 16∶9 viewport for the pilot deliveries plus a stumping and a run-out. At release, bounce, contact and the tested decisions, it cleared the reserved score-strip area in all five 3D views. Player also passed at 101 points from release to contact on each sampled delivery, including a wide. This checks positions only. Lighting, occlusion and smoothness require a display.
 * 29 Python tests passed. TypeScript, the production build and whitespace checks passed. The existing multipart deprecation and Browserslist warnings remain. The local preview uses the standalone server with public assets and static chunks copied into its build directory.
-* The local Player preview and all 18 portrait textures returned HTTP 200. A 4,096-byte range of the audio mix returned HTTP 206. The 8.3-second offline clip decoded successfully with 249 video frames at 1280 × 720 and an AAC audio track.
+* All eight setup pages, the local Player preview, stadium data and sampled player and stadium assets responded successfully on the local production build. The 8.3-second offline clip decoded successfully with 249 video frames at 1024 × 576 and an AAC audio track.
 * The reaction preview decoded successfully with 134 frames at 1024 × 576, 24 fps and AAC audio. The rendered poses include a change of camera after each decision. The clip's frame rate is independent of browser performance.
 * The benchmark ran 3,960 first innings. The IPL sample averaged 190.0 runs with 322 of 3,240 all out. The WPL sample averaged 164.7 with 71 of 720 all out. See the [calibration notes](delivery.md) for limitations.
 * Home, setup, match, history, tournament, multiplayer, studio, the fallback player and venue APIs and sampled assets returned HTTP 200 locally. A 5,000-byte audio request returned HTTP 206. All 472 MP3 files decoded successfully. The three mixes peaked at −1.4 dBFS in ffmpeg. The cue sheet matched every bundled filename. The mastering test round-tripped one synthetic call through a temporary WAV.

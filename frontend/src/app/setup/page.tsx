@@ -1,178 +1,107 @@
 'use client'
-import { useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useEffect, useState } from 'react'
+import { Cloud, CloudDrizzle, MapPin, Moon, Sun, Sunrise, Sunset } from 'lucide-react'
 import { useSetupStore } from '@/lib/store'
-import { Stadium } from '@/types'
+import { formats } from '@/game/engine'
+import type { Format, PitchType, Stadium, TimeOfPlay } from '@/types'
 import { getStadiums } from '@/lib/api'
-import { WizardHeader, WizardFooter } from '@/components/setup/WizardShell'
-import { useState } from 'react'
-
-const FORMATS = [
-  { label: 'T5',  overs: 5,  desc: '5 overs · Quick match',      badge: 'FASTEST' },
-  { label: 'T10', overs: 10, desc: '10 overs · Blast format',   badge: '' },
-  { label: 'T20', overs: 20, desc: '20 overs · World Cup',      badge: 'POPULAR' },
-  { label: 'ODI', overs: 50, desc: '50 overs · Classic format', badge: '' },
-]
-
-const PITCHES = [
-  { key: 'flat',    icon: '🟫', label: 'Flat',         desc: 'High scores · True bounce · Batter paradise' },
-  { key: 'spin',    icon: '🌀', label: 'Spin',         desc: 'Turn & grip · Slow · Spinners dominate' },
-  { key: 'seam',   icon: '🟢', label: 'Green seamer',  desc: 'Lateral movement · Helpful for pacers' },
-  { key: 'dusty',  icon: '🟡', label: 'Dusty',         desc: 'Crumbles late · Spinners feast' },
-  { key: 'damp',   icon: '💧', label: 'Damp',          desc: 'Swing heaven · Early wickets likely' },
-  { key: 'bouncy', icon: '⚪', label: 'Hard & bouncy', desc: 'High bounce · Express pace threat' },
-]
-
-const TIMES = [
-  { key: 'morning',   icon: '🌅', label: 'Morning',     desc: 'Dew factor · Swing likely' },
-  { key: 'afternoon', icon: '☀️', label: 'Afternoon',   desc: 'True conditions · Fast outfield' },
-  { key: 'evening',   icon: '🌆', label: 'Day-Night',   desc: 'Dew in 2nd innings · Pace aided' },
-  { key: 'night',     icon: '🌙', label: 'Floodlit',    desc: 'Heavy dew · Batting favoured' },
-  { key: 'overcast',  icon: '☁️', label: 'Overcast',    desc: 'Cloud cover aids swing' },
-  { key: 'drizzle',   icon: '🌦️', label: 'Drizzle risk', desc: 'More swing for the new ball' },
-]
-
 import { FALLBACK_STADIUMS } from '@/data/stadiums'
+import { WizardHeader, WizardFooter } from '@/components/setup/WizardShell'
+import { pitchNames, timeNames } from '@/components/setup/plan'
+
+const surfaces: Record<PitchType, string> = {
+  flat: 'True bounce and good value for shots.',
+  spin: 'Grip and turn reward slow bowling.',
+  seam: 'The ball moves off the surface.',
+  dusty: 'Sharp turn makes boundaries harder to find.',
+  damp: 'The new ball is a threat. Protect your openers.',
+  bouncy: 'Extra carry rewards fast bowling and attacking shots.',
+  neutral: 'An even contest between bat and ball.',
+}
+const conditions = {
+  morning: [Sunrise, 'Early swing'], afternoon: [Sun, 'Even conditions'],
+  evening: [Sunset, 'Day into night'], night: [Moon, 'Fast scoring'],
+  overcast: [Cloud, 'More swing'], drizzle: [CloudDrizzle, 'Tricky batting'],
+} as const
 
 export default function SetupPage() {
-  const router = useRouter()
-  const { step, setup, setStep, setFormat, setStadium, setPitch, setTimeOfPlay } = useSetupStore()
-  const [stadiums, setStadiums] = useState<Stadium[]>([])
+  const { setup, setFormat, setStadium, setPitch, setTimeOfPlay } = useSetupStore()
+  const [venues, setVenues] = useState<Stadium[]>(FALLBACK_STADIUMS)
+  const stadium = setup.stadium ?? FALLBACK_STADIUMS[4]
+  const format = setup.format ?? 'T20'
+  const pitch = setup.pitch ?? stadium.pitch_bias
+  const time = setup.time_of_play ?? 'evening'
 
   useEffect(() => {
-    getStadiums().then(setStadiums).catch(() => setStadiums(FALLBACK_STADIUMS))
+    let active = true
+    getStadiums().then(data => {
+      if (active && Array.isArray(data) && data.length) setVenues(data)
+    }).catch(() => { /* The bundled venues are ready even while offline. */ })
+    return () => { active = false }
   }, [])
 
-  const localStep = step > 2 ? 0 : step
-
-  const canNext = () => {
-    if (localStep === 0) return !!setup.format
-    if (localStep === 1) return !!setup.stadium
-    if (localStep === 2) return !!(setup.pitch && setup.time_of_play)
-    return true
+  // Keep the draft's venue if it came from the bundled list while offline.
+  const list = venues.some(s => s.id === stadium.id) ? venues : [stadium, ...venues.filter(s => s.name !== stadium.name)]
+  function confirm() {
+    setFormat(format, formats[format])
+    setStadium(stadium)
+    setPitch(pitch)
+    setTimeOfPlay(time)
   }
-
-  const next = () => {
-    if (!canNext()) return false
-    if (localStep < 2) setStep(localStep + 1)
-    else return true // WizardFooter will navigate to /setup/teams
-  }
-  const prev = () => { if (localStep > 0) setStep(localStep - 1) }
-
-  // Single-choice steps advance on selection — the top-right button stays
-  // as a fallback for users returning to change an earlier answer.
-  const advanceToTeams = () => setTimeout(() => router.push('/setup/teams'), 300)
-
-  const titles = [
-    ['Match Format', 'Choose the type of match you want to watch'],
-    ['Choose Stadium', `${stadiums.length} iconic venues worldwide`],
-    ['Pitch & conditions', 'Set the stage for the match'],
-  ]
-
-  return (
-    <div className="min-h-screen bg-[var(--dark)]">
-      <WizardHeader stepIndex={localStep} title={titles[localStep][0]} subtitle={titles[localStep][1]} />
-
-      <div className="px-6 max-w-2xl mx-auto pb-32">
-
-        {localStep === 0 && (
-          <div className="grid grid-cols-2 gap-3">
-            {FORMATS.map(f => (
-              <div
-                key={f.label}
-                onClick={() => { setFormat(f.label, f.overs); setStep(1) }}
-                className={`relative border rounded-xl p-5 cursor-pointer transition-all ${
-                  setup.format === f.label
-                    ? 'border-[var(--gold)] bg-[rgba(22,115,199,0.08)]'
-                    : 'border-[var(--border)] bg-[var(--card)] hover:border-[var(--border-hi)]'
-                }`}
-              >
-                {f.badge && (
-                  <div className="absolute top-2 right-2 text-[9px] px-2 py-0.5 bg-[var(--pitch)] text-green-300 rounded-full tracking-wide">
-                    {f.badge}
-                  </div>
-                )}
-                <div className="text-3xl font-bold text-[var(--gold)]" style={{fontFamily:'monospace'}}>{f.label}</div>
-                <div className="text-xs text-[var(--muted)] mt-1">{f.desc}</div>
-              </div>
-            ))}
+  return <>
+    <WizardHeader stepIndex={0} title="Set up your match" subtitle="Choose the format, ground and playing conditions for both innings." />
+    <div className="setup-wrap setup-content setup-grid">
+      <div className="setup-stack">
+        <section className="setup-card">
+          <h2>Format</h2>
+          <div className="setup-formats">
+            {(Object.keys(formats) as Format[]).map(key => <button key={key} aria-pressed={format === key}
+              onClick={() => setFormat(key, formats[key])}>
+              <strong>{key}</strong><small>{formats[key]} overs</small>
+            </button>)}
           </div>
-        )}
-
-        {localStep === 1 && (
-          <div className="grid grid-cols-2 gap-2 max-h-[420px] overflow-y-auto pr-1">
-            {(stadiums.length ? stadiums : FALLBACK_STADIUMS).map(s => (
-              <div
-                key={s.id}
-                onClick={() => { setStadium(s); setTimeout(() => setStep(2), 250) }}
-                className={`border rounded-xl p-3 cursor-pointer transition-all ${
-                  setup.stadium?.id === s.id
-                    ? 'border-[var(--gold)] bg-[rgba(22,115,199,0.06)]'
-                    : 'border-[var(--border)] bg-[var(--card)] hover:border-[var(--border-hi)]'
-                }`}
-              >
-                <div className="text-lg mb-1">🏟️</div>
-                <div className="text-sm font-medium text-[var(--cream)] leading-tight">{s.name}</div>
-                <div className="text-[10px] text-[var(--muted)] mt-0.5">{s.city}, {s.country}</div>
-                <div className="text-[10px] font-mono text-[var(--gold)] mt-1">Cap: {s.capacity?.toLocaleString()}</div>
-              </div>
-            ))}
+        </section>
+        <section className="setup-card">
+          <h2><label htmlFor="setup-ground">Venue</label></h2>
+          <select id="setup-ground" value={stadium.id} onChange={e => {
+            const ground = list.find(s => String(s.id) === e.target.value)
+            if (!ground) return
+            setStadium(ground)
+            setPitch(ground.pitch_bias in pitchNames ? ground.pitch_bias : 'neutral')
+          }}>
+            {list.map(s => <option key={s.id} value={s.id}>{s.name} · {s.city}</option>)}
+          </select>
+          <div className="setup-ground">
+            <p><MapPin size={16} /> {stadium.city}, {stadium.country}</p>
+            <strong>{stadium.name}</strong>
+            <p>{stadium.capacity ? stadium.capacity.toLocaleString('en-IN') + ' seats · ' : ''}{pitchNames[stadium.pitch_bias]} pitch</p>
           </div>
-        )}
-
-        {localStep === 2 && (
-          <div className="space-y-5">
-            <div>
-              <div className="text-sm font-medium mb-3">Pitch type</div>
-              <div className="grid grid-cols-3 gap-2">
-                {PITCHES.map(p => (
-                  <div
-                    key={p.key}
-                    onClick={() => { setPitch(p.key); if (setup.time_of_play) advanceToTeams() }}
-                    className={`border rounded-xl p-3 cursor-pointer text-center transition-all ${
-                      setup.pitch === p.key
-                        ? 'border-[var(--gold)] bg-[rgba(22,115,199,0.08)]'
-                        : 'border-[var(--border)] bg-[var(--card)] hover:border-[var(--border-hi)]'
-                    }`}
-                  >
-                    <div className="text-2xl mb-1">{p.icon}</div>
-                    <div className="text-xs font-medium">{p.label}</div>
-                    <div className="text-[9px] text-[var(--muted)] mt-1 leading-tight">{p.desc}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div>
-              <div className="text-sm font-medium mb-3">Time of play</div>
-              <div className="grid grid-cols-3 gap-2">
-                {TIMES.map(t => (
-                  <div
-                    key={t.key}
-                    onClick={() => { setTimeOfPlay(t.key); if (setup.pitch) advanceToTeams() }}
-                    className={`border rounded-xl p-3 cursor-pointer text-center transition-all ${
-                      setup.time_of_play === t.key
-                        ? 'border-[var(--gold)] bg-[rgba(22,115,199,0.08)]'
-                        : 'border-[var(--border)] bg-[var(--card)] hover:border-[var(--border-hi)]'
-                    }`}
-                  >
-                    <div className="text-xl mb-1">{t.icon}</div>
-                    <div className="text-xs font-medium">{t.label}</div>
-                    <div className="text-[9px] text-[var(--muted)] mt-1 leading-tight">{t.desc}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+          <p className="setup-hint">Selecting a ground sets its usual pitch. You can override it below.</p>
+        </section>
       </div>
-
-      <WizardFooter
-        onBack={localStep > 0 ? prev : undefined}
-        onNext={next}
-        nextHref={localStep === 2 ? '/setup/teams' : undefined}
-        nextDisabled={!canNext()}
-        nextLabel={localStep === 0 ? 'Choose stadium →' : localStep === 1 ? 'Set conditions →' : 'Build teams →'}
-      />
+      <div className="setup-stack">
+        <section className="setup-card">
+          <h2><label htmlFor="setup-pitch">Pitch</label></h2>
+          <select id="setup-pitch" value={pitch} onChange={e => setPitch(e.target.value)}>
+            {(Object.keys(pitchNames) as PitchType[]).map(key => <option key={key} value={key}>{pitchNames[key]}</option>)}
+          </select>
+          <p className="setup-hint" aria-live="polite">{surfaces[pitch]}</p>
+        </section>
+        <section className="setup-card">
+          <h2>Time & weather</h2>
+          <div className="setup-weather">
+            {(Object.keys(conditions) as TimeOfPlay[]).map(key => {
+              const [Icon, description] = conditions[key]
+              return <button key={key} aria-pressed={time === key} onClick={() => setTimeOfPlay(key)}>
+                <Icon size={20} />{timeNames[key]}<small>{description}</small>
+              </button>
+            })}
+          </div>
+          {Boolean(stadium.dew_factor) && (time === 'night' || time === 'evening') &&
+            <p className="setup-hint">Dew gives the chasing side a scoring advantage here.</p>}
+        </section>
+      </div>
     </div>
-  )
+    <WizardFooter onNext={confirm} nextHref="/setup/teams" nextLabel="Build teams" />
+  </>
 }

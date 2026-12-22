@@ -22,15 +22,15 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   const overRope=e?.outcome==='6' && Math.hypot(x,z)>71
   // Stay on the catch or the landing through the decision. Only then
   // come back to the individual, leaving headroom for the raised blade.
-  if(angle==='player'&&t>.9){
+  if((angle==='player'||live&&!e?.cue)&&t>.9){
     const r=reaction(e,t)
     const close=smooth((t-.9)/.1)
     if(r?.actor==='batter'){
-      return shot('acknowledgement',[-4.4,3.51,-3.4],
+      return shot('acknowledgement',[-4.4,1.21,-3.4],
         [-.14-.11*r.lift,1.42+.14*r.lift,8.76],lerp(.108,r.salute?.102:.076,close))
     }
     if(r?.actor==='bowler'){
-      return shot('celebration',[9.95,3.84,3.1],[-.89,1.46,-4.75],lerp(.117,.075,close))
+      return shot('celebration',[9.95,1.18,3.1],[-.89,1.46,-4.75],lerp(.117,.073,close))
     }
   }
   // Once the ball has left the playing area, the normal tracker would be
@@ -39,9 +39,12 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   // The showcase has an extended lead-in before the bowler reaches
   // their mark. Hold the striker in frame until the run-up starts.
   if((live||angle==='player')&&(!e||e.cue==='yorker'&&t<.098)){
-    return shot('guard',[-6.2,2.14,-3.4],[-.15,1.19,8.77],lerp(.116,.108,smooth(t/.098)))
+    return shot('guard',[-6.2,1.05,-3.4],[-.15,1.25,8.77],lerp(.103,.097,smooth(t/.098)))
   }
-  if(angle==='player'&&e){
+  // At the start of a new over, introduce the bowler from the front
+  // before cutting back behind the arm for the delivery.
+  const introduce=live&&e?.ball===1&&!e.cue&&t<.18
+  if((angle==='player'||introduce)&&e){
     // Follow the run from in front of the bowler. Zoom out before the
     // leading arm rises so the full delivery arc clears the top edge.
     const flight=unit((t-release)/(contact-release))
@@ -49,8 +52,8 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
       const open=smooth((t-.18)/.085)
       const approach=lerp(e.spin?-12.6:-19,-8.4,unit(t/release))
       const distance=Math.hypot(3.41,approach+1)
-      return shot('run-up',[-4.3,2.84,-1],[-.89,lerp(1.37,1.09,open),approach],
-        2*Math.atan(lerp(.62,1.34,open)/distance))
+      return shot('run-up',[-4.3,lerp(1.04,2.84,open),-1],[-.89,lerp(1.37,1.09,open),approach],
+        2*Math.atan(lerp(.57,1.34,open)/distance))
     }
     // Long lens just outside the bowler's line. Leave room for the score
     // strip under the bat, then hold the finish of the stroke on dot balls.

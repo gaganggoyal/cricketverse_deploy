@@ -10,8 +10,8 @@
 
 | Player | Pieces | Joints | Triangles | Animation clips |
 |---|---:|---:|---:|---|
-| [Ari Sethi, batter](rig/batsman.glb) | 15 | 18 | 36,965 | Yorker, Drive, Six |
-| [Luca Fox, bowler](rig/bowler.glb) | 11 | 24 | 27,012 | Pace |
+| [Ari Sethi, batter](rig/batsman.glb) | 15 | 18 | 37,520 | Yorker, Drive, Six |
+| [Luca Fox, bowler](rig/bowler.glb) | 11 | 24 | 27,312 | Pace |
 
 Import a file using **File → Import → glTF 2.0**. Select the QuickCric armature and choose a clip in the Action Editor. **Rest Position** shows the neutral A-pose. Use **Pose Position** for playback. In the batter file, the helmet shell, grille, gloves, shoes, pads, handle and blade are individually selectable. The right hand drives the bat. Removing the helmet exposes hair shaped to fit under the shell.
 

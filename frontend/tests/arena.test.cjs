@@ -333,3 +333,16 @@ test('quality can change while paused and camera selection survives stepping thr
   click('Skip')
   assert.equal(current(g).wickets,1)
 })
+
+test('review choices initialise the broadcast camera and over pauses',t=>{
+  const original=window.matchMedia
+  window.matchMedia=()=>({matches:false})
+  t.after(()=>{window.matchMedia=original})
+  const setup={...quickSetup(),opening_camera:'Player',pause_after_over:true}
+  const {view,click,unmount}=mount(createGame(setup,'from-setup',61))
+  t.after(unmount)
+  const group=view.root.findByProps({'aria-label':'Camera angle'})
+  assert.equal(group.findByProps({'aria-pressed':true}).children.join(''),'Player')
+  click('Tactics')
+  assert.equal(view.root.findByProps({type:'checkbox'}).props.checked,true)
+})

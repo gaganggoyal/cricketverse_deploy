@@ -1,4 +1,5 @@
 import { direct, type CameraPosition } from './director'
+import { playerLens } from './playerLens'
 import type { Quality } from '../arena/Picture'
 import { Engine } from '@babylonjs/core/Engines/engine'
 import { Scene } from '@babylonjs/core/scene'
@@ -18,7 +19,7 @@ import { runningPose, sculpt, shortHair, skinTone } from './athlete'
 import { bowlingPose } from './bowling'
 import { reaction } from './reactions'
 import { blinkAt, matchPortrait, playerNeck, portraitId, portraitSkin } from './portrait'
-import { collar, makeUniform, shirtNumber, type Limb } from './uniform'
+import { collar, makeUniform, playerBuild, shirtNumber, type Limb } from './uniform'
 import { makeHelmet, makePad, makeBlade, makeGrip } from './equipment'
 import { bowlingGrip, glove, shoe } from './extremities'
 import { contactShadows } from './contactShadows'
@@ -28,6 +29,7 @@ import { stands } from './stands'
 import type { Delivery } from '@/game/engine'
 
 type Rig = 'striker' | 'bowler' | 'partner' | 'fielder' | 'keeper' | 'umpire'
+type Cast = {striker:string;partner:string;bowler:string;keeper?:string;women?:ReadonlySet<string>}
 const pi = Math.PI
 const up = new V(0,1,0)
 const white = '#f5f7fa', navy = '#142035'
@@ -38,6 +40,7 @@ export class CricketEngine {
   private engine: Engine
   private scene: Scene
   private camera: FreeCamera
+  private focus?: ReturnType<typeof playerLens>
   private mats = new Map<string,StandardMaterial>()
   private runner: ReturnType<CricketEngine['person']>
   private fielding?: ReturnType<typeof fieldingPlan>
@@ -48,6 +51,7 @@ export class CricketEngine {
   private bowler: ReturnType<CricketEngine['person']>
   private umpire: ReturnType<CricketEngine['person']>
   private keeper: ReturnType<CricketEngine['person']>
+  private substitutes=new Map<Rig,ReturnType<CricketEngine['person']>>()
   private players: TransformNode[] = []
   private bails: Mesh[] = []
   private flashes: Mesh[] = []
@@ -59,7 +63,7 @@ export class CricketEngine {
   private power = false
   private stopped = false
 
-  constructor(canvas: HTMLCanvasElement, bat: string, bowl: string, private night: boolean, renderer?: Engine, private women=false, private quality:Quality='Auto') {
+  constructor(canvas: HTMLCanvasElement, bat: string, bowl: string, private night: boolean, renderer?: Engine, private women=false, private quality:Quality='Auto', cast?: Cast) {
     this.engine = renderer ?? new Engine(canvas, quality!=='Compact', { stencil:false, preserveDrawingBuffer:false })
     const limit=quality==='Compact'?1:quality==='Full'?2:1.6
     this.engine.setHardwareScalingLevel(1 / Math.min(limit,window.devicePixelRatio || 1))
@@ -68,6 +72,7 @@ export class CricketEngine {
     const cam = this.camera = new FreeCamera('director', v(0,11,-60), s)
     cam.minZ = .1
     cam.maxZ = 340
+    if(quality==='Full')this.focus=playerLens(s,cam)
     const light = new HemisphericLight('sky',v(0,1,0),s)
     light.intensity = night?.64:.66
     light.diffuse = new Color3(.88,.93,1)
@@ -109,6 +114,7 @@ export class CricketEngine {
       this.players.push(merged)
     }
     this.umpire=this.person('umpire','#d92947',10)
+    if(cast)this.lineup(cast)
     this.umpire.node.position.set(.16,0,-11.55)
     this.ball = this.oval('#fffdf3',.039,.039,.039)
     const leather=this.mat('#fffdf3')
@@ -220,11 +226,11 @@ export class CricketEngine {
   }
 
 
-  private person(kind:Rig, kit:string, index:number, passive=false) {
+  private person(kind:Rig, kit:string, index:number, passive=false, group=this.women) {
     const node=new TransformNode(kind,this.scene)
     const isBat=kind==='striker'||kind==='partner'
     const ump=kind==='umpire',keeper=kind==='keeper'
-    const women=this.women&&!ump
+    const women=group&&!ump
     const named=isBat||kind==='bowler'
     const detailed=!women&&(named||keeper)
     const complexion=(id:number)=>detailed?portraitSkin(id):skinTone(id,women)
@@ -238,7 +244,7 @@ export class CricketEngine {
       shape.position.set(x,y,z)
       return shape
     }
-    const build=(women?.92:1)*[1,.975,.95,1.025,1.06][index%5]
+    let build=(women?.92:1)*[1,.975,.95,1.025,1.06][index%5]
     const uniform=makeUniform(this.scene,node,kit,skin,ump?navy:kit,build,passive?256:named?1024:512)
     collar(this.scene,body,kit)
     const updateShadow=passive?undefined:contactShadows(this.scene,node,this.night)
@@ -355,11 +361,17 @@ export class CricketEngine {
     const identify=(name:string)=>{
       if(name===activeName)return
       activeName=name
+      build=playerBuild(name,women)
+      neck.scaling.x=neck.scaling.z=1+(build-1)*.66
+      // A subtle change in cranial proportions distinguishes team-mates
+      // sharing a portrait. Scale the fitted helmet and hair with it.
+      const number=shirtNumber(name)
+      head.scaling.set(.956+.011*(number%9),.97+.01*(number%7),.98+.01*(number%5))
       const id=detailed?portraitId(name):(shirtNumber(name)+(isBat?4:1))%5
       if(id!==profile){
         profile=id
         const next=complexion(id)
-        if(!isBat){
+        if(kind==='bowler'){
           const from=Color3.FromHexString(skin),to=Color3.FromHexString(next)
           for(const hand of handsOnBall){
             const rgba=hand.getVerticesData('color')!
@@ -434,7 +446,13 @@ export class CricketEngine {
       // through release, contact, the catch and the return.
       const blink=boundary||wicket?unit(1-Math.abs(t-(boundary?.927:.947))/.004):blinkAt(t,profile)
       const smile=wicket?wicket.turn:boundary?.lift??0
-      portrait?.expression(blink,smile)
+      // Eyes lead the head for the first part of a shot. Follow the ball
+      // in pitch coordinates, reversing the sign at the striker's end.
+      const focus=e?unit((t-.09)/.145)*unit((contact+.06-t)/.06):0
+      const track=e?unit((t-contact)/.044)*unit((.69-t)/.15)*Math.tanh(e.landing.x*.18):0
+      const look=wicket?wicket.turn-wicket.settle:boundary?.actor==='batter'?-.4*boundary.nod:
+        (bowler?1:-1)*track
+      portrait?.expression(blink,smile,look,focus)
       for(const eye of eyes)eye.scaling.y=1-.94*blink
       const action=bowler?bowlingPose(e,t,gait,legBlend,appeal):undefined
       const lean=keeper?.598+.15*crouching-.15*take+(close?.take??0)*.28:ump?.035:action?action.lean:
@@ -577,6 +595,13 @@ export class CricketEngine {
         if (isBat) {
           grip=hands.add(dir.scale(i*.056))
           if(i>0&&groundBat)shoulder.z+=.096*groundBat
+          // As the bat wraps across the body, let the shoulder blade
+          // slide forwards so the wider builds can reach the same grip.
+          if(follow>0){
+            const across=grip.subtract(shoulder)
+            const travel=Math.min(.045,Math.max(0,across.length()-.7))
+            if(travel>0)shoulder.addInPlace(across.normalize().scale(travel))
+          }
           const pole=v(.84*i,i<0?.76-.73*follow-.44*load:-.43,i<0?.2+.74*follow+.36*load:-.84)
           if(boundary&&i<0){
             const {pump,lift}=boundary
@@ -627,7 +652,7 @@ export class CricketEngine {
           V.Lerp(shoulder,gait(j,4),pump),V.Lerp(bend,gait(j,5),pump),V.Lerp(grip,gait(j,6),pump),
           handAxis,bowler||isBat&&(i>0||carry<.5),step,gait(j,3),load,isBat&&!running?1:brace)
       }
-      uniform.pose(body,joints)
+      uniform.pose(body,joints,build)
       updateShadow?.(feet[0].position,feet[1].position,body.position,joints)
       if(handle&&blade){
         handle.position.copyFrom(hands.add(dir.scale(.025)))
@@ -638,7 +663,31 @@ export class CricketEngine {
         handle.rotationQuaternion=swingAxis
       }
     }
-    return {pose,node,bowlingHand,blade,handsOnBall,joints,feet,uniform,get portrait(){return portrait}}
+    return {kind,kit,index,women,pose,node,bowlingHand,blade,handsOnBall,joints,feet,uniform,identify,get portrait(){return portrait}}
+  }
+
+  lineup({striker,partner,bowler,keeper,women}:Cast){
+    // Custom sides can mix squads. Only allocate a second rig for a
+    // role when required, then reuse it for strike changes and replays.
+    const select=(rig:ReturnType<CricketEngine['person']>,name:string)=>{
+      const group=women?.has(name)??this.women
+      if(group!==rig.women){
+        const alternate=this.substitutes.get(rig.kind)??this.person(rig.kind,rig.kit,rig.index,false,group)
+        this.substitutes.set(rig.kind,rig)
+        rig.node.setEnabled(false)
+        rig=alternate
+        rig.node.setEnabled(true)
+      }
+      rig.identify(name)
+      return rig
+    }
+    this.batsman=select(this.batsman,striker)
+    this.partner=select(this.partner,partner)
+    this.bowler=select(this.bowler,bowler)
+    if(keeper){
+      this.keeper=select(this.keeper,keeper)
+      this.players[0]=this.keeper.node
+    }
   }
 
   draw(e?:Delivery,t=0,reverse:CameraPosition=false,power=false) {
@@ -735,6 +784,7 @@ export class CricketEngine {
     this.camera.position.set(...lens.eye)
     this.camera.setTarget(V.FromArray(lens.focus))
     this.camera.fov=lens.fov
+    this.focus?.(lens,t)
     this.ball.scaling.setAll(lens.scale)
     if (e?.outcome==='6' && Math.hypot(pos[0],pos[2])>71) {
       this.ball.setEnabled(false)

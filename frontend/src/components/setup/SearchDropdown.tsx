@@ -1,5 +1,6 @@
 'use client'
-import { useState, useRef, useEffect } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Search } from 'lucide-react'
 
 export function SearchDropdown<T>({
   items, getLabel, getSubLabel, getKey, onSelect, placeholder, renderIcon,
@@ -15,62 +16,59 @@ export function SearchDropdown<T>({
   isDisabled?: (item: T) => boolean
   disabledLabel?: string
 }) {
-  const [query, setQuery]   = useState('')
-  const [open, setOpen]     = useState(false)
+  const [query, setQuery] = useState('')
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const id = useId()
   const boxRef = useRef<HTMLDivElement>(null)
+  const needle = query.trim().toLowerCase()
+  const filtered = items.filter(i => (getLabel(i) + ' ' + (getSubLabel?.(i) ?? '')).toLowerCase().includes(needle))
 
   useEffect(() => {
-    const onClick = (e: MouseEvent) => {
-      if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false)
-    }
-    document.addEventListener('mousedown', onClick)
-    return () => document.removeEventListener('mousedown', onClick)
-  }, [])
+    if (open && active >= 0) boxRef.current?.querySelector('[aria-selected=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [open, active])
 
-  const filtered = items.filter(i =>
-    getLabel(i).toLowerCase().includes(query.toLowerCase()) ||
-    (getSubLabel?.(i)?.toLowerCase().includes(query.toLowerCase()) ?? false)
-  ).slice(0, 50)
+  function select(item: T) {
+    if (isDisabled?.(item)) return
+    onSelect(item)
+    setOpen(false)
+    setQuery('')
+    setActive(-1)
+  }
 
-  return (
-    <div className="relative" ref={boxRef}>
-      <input
-        value={query}
-        onFocus={() => setOpen(true)}
-        onChange={e => { setQuery(e.target.value); setOpen(true) }}
-        placeholder={placeholder}
-        className="w-full px-4 py-3 bg-[var(--card)] border border-[var(--border)] rounded-xl text-sm text-[var(--cream)] placeholder-[var(--muted)] outline-none focus:border-[var(--gold)] transition-all"
-      />
-      {open && (
-        <div className="absolute z-20 mt-1.5 w-full max-h-72 overflow-y-auto bg-[var(--dark2)] border border-[var(--border-hi)] rounded-xl shadow-2xl">
-          {filtered.length === 0 && (
-            <div className="px-4 py-3 text-xs text-[var(--muted)]">No matches</div>
-          )}
-          {filtered.map(item => {
-            const disabled = isDisabled?.(item) ?? false
-            return (
-              <div
-                key={getKey(item)}
-                onClick={() => { if (disabled) return; onSelect(item); setQuery(''); setOpen(false) }}
-                className={`px-4 py-2.5 flex items-center gap-2.5 transition-colors border-b border-[var(--border)] last:border-0 ${
-                  disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-pointer hover:bg-[rgba(22,115,199,0.08)]'
-                }`}
-              >
-                {renderIcon?.(item)}
-                <div className="min-w-0 flex-1">
-                  <div className="text-sm text-[var(--cream)] truncate">{getLabel(item)}</div>
-                  {getSubLabel && <div className="text-[10px] text-[var(--muted)] truncate">{getSubLabel(item)}</div>}
-                </div>
-                {disabled && (
-                  <div className="text-[9px] text-[var(--gold)] border border-[rgba(22,115,199,0.4)] bg-[rgba(22,115,199,0.1)] px-1.5 py-0.5 rounded-full flex-shrink-0">
-                    {disabledLabel}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
+  return <div className="setup-search" ref={boxRef} onBlur={e => {
+    if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
+  }}>
+    <Search size={18} aria-hidden />
+    <input role="combobox" aria-label={placeholder} aria-expanded={open} aria-controls={id}
+      aria-activedescendant={open && active >= 0 ? id + '-' + active : undefined}
+      autoComplete="off" placeholder={placeholder} value={query}
+      onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
+      onChange={e => { setQuery(e.target.value); setActive(-1); setOpen(true) }}
+      onKeyDown={e => {
+        if (e.key === 'Escape') setOpen(false)
+        if (e.key === 'Enter' && open && filtered[active]) select(filtered[active])
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+        e.preventDefault()
+        setOpen(true)
+        const step = e.key === 'ArrowDown' ? 1 : -1
+        let i = active < 0 && step < 0 ? filtered.length : active
+        for (let n = 0; n < filtered.length; n++) {
+          i = (i + step + filtered.length) % filtered.length
+          if (!isDisabled?.(filtered[i])) { setActive(i); break }
+        }
+      }} />
+    {open && <div className="setup-results" role="listbox" id={id} aria-label={placeholder}>
+      {!filtered.length && <p>No matches</p>}
+      {filtered.map((item, index) => {
+        const disabled = isDisabled?.(item) ?? false
+        return <button key={getKey(item)} role="option" id={id + '-' + index} aria-selected={active === index}
+          disabled={disabled} tabIndex={-1} onMouseDown={e => e.preventDefault()} onClick={() => select(item)}>
+          {renderIcon?.(item)}
+          <span>{getLabel(item)}{getSubLabel && <small>{getSubLabel(item)}</small>}</span>
+          {disabled && <small>{disabledLabel}</small>}
+        </button>
+      })}
+    </div>}
+  </div>
 }

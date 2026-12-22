@@ -1,0 +1,199 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+global.self=global
+global.React=require('react')
+const h=React.createElement
+const {create,act}=require('react-test-renderer')
+const {AppRouterContext}=require('next/dist/shared/lib/app-router-context.shared-runtime')
+const {PathnameContext}=require('next/dist/shared/lib/hooks-client-context.shared-runtime')
+const memory=new Map()
+global.sessionStorage=global.localStorage={
+  getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)
+}
+global.window={matchMedia:()=>({matches:true}),addEventListener(){},removeEventListener(){}}
+global.fetch=async()=>{throw Error('offline')}
+const {useSetupStore:store}=require('../src/lib/store')
+const {SetupGate}=require('../src/components/setup/WizardShell')
+const {availableStage,fillLineups,squadIssue,stages}=require('../src/components/setup/plan')
+const {formats,quickSetup,advance,current,createGame,startChase,nextBowler}=require('../src/game/engine')
+const {kits,matchKits}=require('../src/game/kits')
+const {persisted}=require('../src/game/save')
+const draft=()=>store.getState().setup
+
+test('format, side and order edits invalidate only the dependent stages',()=>{
+  const s=fillLineups(quickSetup())
+  assert.equal(availableStage({}),0)
+  assert.equal(availableStage({...s,team_a:s.team_a.slice(1)}),1)
+  assert.match(squadIssue({...s,team_b_name:'  '+s.team_a_name.toUpperCase()}),/different/)
+  assert.match(squadIssue({...s,team_b:[...s.team_b.slice(1),{...s.team_a[0],id:'other'}]}),/once/)
+  assert.equal(availableStage({...s,captain_b:s.team_a[1]}),2)
+  assert.equal(availableStage({...s,batting_order_a:Array(11).fill(s.team_a[0])}),3)
+  assert.equal(availableStage({...s,bowling_plan_b:[{player_id:s.team_b[0].id,overs:5}]}),4)
+  assert.equal(availableStage({...s,bowling_order_a:[]}),5)
+  assert.equal(availableStage(s),7)
+  store.setState({setup:s})
+  store.getState().setFormat('ODI',50)
+  assert.equal(availableStage(draft()),4)
+  assert.deepEqual(draft().bowling_order_b,[])
+  assert.deepEqual(fillLineups(draft()).batting_order_a,s.batting_order_a)
+  store.getState().setTeamB(s.team_b.slice(1))
+  assert.equal(availableStage(draft()),1)
+  assert.equal(draft().captain_b,null)
+  assert.deepEqual(draft().captain_a,s.captain_a)
+})
+
+test('every format supports two legal innings, including when only part-time bowlers are available',()=>{
+  for(const format of Object.keys(formats))for(const [a,b] of [['MI','CSK'],['MIW','DCW']]){
+    const setup=quickSetup(a,b,format)
+    setup.team_a=setup.team_a.map(p=>({...p,role:'Batter'}))
+    const s=fillLineups(setup)
+    assert.equal(availableStage(s),7)
+    const game=createGame(s,'setup',123)
+    const chase=startChase(advance(game,'innings'))
+    for(const [g,plan] of [[game,s.bowling_plan_b],[chase,s.bowling_plan_a]]){
+      const {schedule}=current(g)
+      assert.equal(schedule.length,formats[format])
+      assert.ok(schedule.every((id,i)=>id!==schedule[i-1]))
+      for(const {player_id,overs} of plan)assert.equal(schedule.filter(id=>id===player_id).length,overs)
+    }
+    assert.equal(advance(chase,'innings').state,'complete')
+  }
+})
+
+test('similar shirts get a change strip and custom kits follow the team through the chase',()=>{
+  const fixture=quickSetup('PBKS','RCB')
+  const clash=matchKits(fixture)
+  assert.equal(clash.changed,true)
+  assert.notEqual(clash.A,clash.B)
+  assert.deepEqual(matchKits({...fixture,kit_a:'Jade',kit_b:'Pink'}),{A:kits.Jade,B:kits.Pink,changed:false})
+  const home=createGame({...fixture,kit_a:'Gold',kit_b:'Gold'},'kits',219)
+  const chase=startChase(advance(home,'innings'))
+  assert.equal(matchKits(home.setup)[current(home).side],kits.Gold)
+  assert.equal(matchKits(chase.setup)[current(chase).side],kits.Royal)
+})
+
+function wizard(t){
+  store.getState().reset()
+  let view,route
+  const router={push:link=>{route=link},replace:link=>{route=link},prefetch(){}}
+  const render=step=>{
+    const path=stages[step][1]
+    assert.equal(route,path)
+    const Page=require('../src/app'+path+'/page').default
+    const content=h(AppRouterContext.Provider,{value:router},
+      h(PathnameContext.Provider,{value:path},h(SetupGate,null,h(Page))))
+    act(()=>{if(view)view.update(content);else view=create(content)})
+  }
+  t.after(()=>act(()=>view?.unmount()))
+  const button=label=>view.root.findAllByType('button').find(b=>b.props['aria-label']===label||
+    b.children.filter(x=>typeof x==='string').join('').trim()===label)
+  const click=label=>{
+    const el=button(label)
+    assert.ok(el,'Missing button '+label)
+    assert.ok(!el.props.disabled,label+' disabled')
+    act(()=>el.props.onClick())
+  }
+  const change=(element,value)=>act(()=>element.props.onChange({target:{value,checked:value}}))
+  const find=props=>view.root.findByProps(props)
+  const next=(label,step)=>{ click(label); render(step) }
+  const flip=async(wins)=>{
+    const rng=Math.random
+    Math.random=()=>wins?.1:.9
+    try {
+      click('Heads')
+      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10))})
+    } finally {Math.random=rng}
+  }
+  const launch=()=>{
+    click('Start match')
+    assert.match(route,/^\/match\//)
+    return persisted(route.slice(7))
+  }
+  router.push('/setup/toss')
+  render(7)
+  assert.equal(route,'/setup')
+  render(0)
+  return {render,find,button,click,change,next,flip,launch,root:()=>view.root}
+}
+
+test('offline fixture to review, camera, winning toss, launch and first over',async t=>{
+  const {click,next,find,change,flip,launch,root}=wizard(t)
+  change(find({id:'setup-ground'}),'s3')
+  assert.equal(draft().pitch,'seam')
+  change(find({id:'setup-pitch'}),'dusty')
+  next('Build teams',1)
+  click('WPL · MI-W vs DC-W')
+  change(root().findAllByType('select')[0],'Jade')
+  next('Auto-fill & review',6)
+  click('Player')
+  change(find({type:'checkbox'}),true)
+  next('Go to toss',7)
+  await flip(true)
+  click('Bowl first')
+  const g=launch()
+  assert.equal(current(g).side,'B')
+  assert.equal(g.setup.pitch,'dusty')
+  assert.equal(g.setup.opening_camera,'Player')
+  assert.equal(g.setup.pause_after_over,true)
+  assert.equal(matchKits(g.setup).A,kits.Jade)
+  assert.equal(nextBowler(g).id,g.setup.bowling_order_a[0].id)
+  assert.equal(current(advance(g,'over')).balls,6)
+})
+
+test('manual setup retains both orders, adjusts allocations and lets the opposition win the toss',async t=>{
+  const {click,next,change,find,root,button,flip,launch}=wizard(t)
+  next('Build teams',1)
+  assert.equal(button('Choose captains').props.disabled,true)
+  click('IPL · MI vs CSK')
+  next('Choose captains',2)
+  const {team_a:a,team_b:b}=draft()
+  const captains=root().findAllByProps({className:'setup-captains'})
+  act(()=>captains[0].findAllByType('button')[2].props.onClick())
+  act(()=>captains[1].findAllByType('button')[3].props.onClick())
+  next('Batting order',3)
+  change(find({'aria-label':a[2].name+' position'}),'0')
+  next('Allocate overs',4)
+  const [from]=draft().bowling_plan_b
+  const to=b.find(p=>!draft().bowling_plan_b.some(x=>p.id===x.player_id))
+  click('Remove over from '+b.find(p=>p.id===from.player_id).name)
+  assert.equal(button('Bowling order').props.disabled,true)
+  click('Add over to '+to.name)
+  next('Bowling order',5)
+  change(find({'aria-label':to.name+' position'}),'0')
+  next('Review match',6)
+  next('Go to toss',7)
+  await flip(false)
+  assert.equal(button('Bat first'),undefined)
+  const g=launch()
+  assert.equal(g.setup.toss_winner,'B')
+  assert.equal(g.setup.toss_decision,'bowl')
+  assert.equal(g.setup.captain_a.id,a[2].id)
+  assert.equal(g.setup.captain_b.id,b[3].id)
+  assert.equal(current(g).batting[0].name,a[2].name)
+  assert.equal(nextBowler(g).id,to.id)
+})
+
+test('keyboard team search blocks overlapping squads and supports replacing a single player',t=>{
+  const {next,root,button,click,change}=wizard(t)
+  next('Build teams',1)
+  const search=(box,term)=>{
+    change(box,term)
+    const press=key=>act(()=>box.props.onKeyDown({key,preventDefault(){}}))
+    press('ArrowDown')
+    press('Enter')
+  }
+  const boxes=()=>root().findAllByProps({role:'combobox'})
+  search(boxes()[0],'Chennai')
+  assert.equal(draft().team_a.length,11)
+  search(boxes()[1],'Chennai')
+  assert.equal(draft().team_b,undefined)
+  assert.equal(root().findByProps({role:'option'}).props.disabled,true)
+  search(boxes()[1],'Kolkata')
+  assert.equal(draft().team_b.length,11)
+  const original=draft().team_a[0]
+  click('Remove '+original.name)
+  assert.equal(button('Choose captains').props.disabled,true)
+  search(boxes()[0],original.name)
+  assert.equal(draft().team_a.at(-1).id,original.id)
+  assert.equal(button('Choose captains').props.disabled,false)
+})

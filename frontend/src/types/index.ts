@@ -103,6 +103,10 @@ export interface MatchSetup {
   team_b: Player[]
   team_a_name: string
   team_b_name: string
+  kit_a?: string
+  kit_b?: string
+  opening_camera?: 'TV' | 'Player' | 'Field'
+  pause_after_over?: boolean
 
   captain_a: Player | null
   captain_b: Player | null

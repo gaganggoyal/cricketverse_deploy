@@ -7,6 +7,7 @@ import type { Scene } from '@babylonjs/core/scene'
 import portraits from '@/data/portraits.json'
 import { unit } from '@/game/flight'
 import { playerHair } from './playerHair'
+import { cheekLift, eyeMotion, reflections } from './faceMotion'
 import type { Quality } from '../arena/Picture'
 
 // A player keeps the same head when bowling, batting or changing ends.
@@ -19,6 +20,7 @@ export function portraitId(name:string) {
 export const portraitSkin=(index:number)=>portraits[index].skin
 export const blinkAt=(t:number,index:number)=>unit(1-Math.abs(t-.072-.041*(index%4))/.009)
 const skinBalance=[.085,.1,.14,.067,.12,.045]
+const stubble=[0,.08,.047,.22,0,.13]
 
 // Flares into the collar, narrows at the throat, then meets the underside
 // of the jaw. Blend the paired neck muscles from the sternum to the ears.
@@ -56,9 +58,15 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
   const full=quality==='Full'
   const source=portraits[index]
   const mesh=new Mesh('head',scene),data=new VertexData()
-  const positions=Float32Array.from(source.positions,n=>n/4000)
+  const points=source.positions.map(n=>n/4000)
+  const normals=source.normals.map(n=>n/127)
+  const tangents=full?source.tangents.map((n,i)=>i%4===3?n:n/127):[]
+  const indices=source.indices.slice(),uvs=source.uvs.map(n=>n/4096)
+  reflections(index,points,indices,uvs,normals,tangents)
+  const positions=new Float32Array(points)
   const colors:number[]=[],lids:{offset:number,delta:number,rest:number}[]=[]
   const smile:{offset:number,x:number,y:number,dx:number,dy:number}[]=[]
+  const eyes:{offset:number,x:number,y:number,motion:NonNullable<ReturnType<typeof eyeMotion>>}[]=[]
   for(let i=0;i<positions.length;i+=3){
     const x=positions[i],y=positions[i+1],z=positions[i+2]
     if(helmet&&y>.046){
@@ -70,38 +78,37 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
         positions[i+2]=.018+(z-.018)/r
       }
     }
-    // The diffuse atlas already contains the eyes. Fold the actual eyelid
-    // vertices toward the lower lid. Rewind always starts from the rest pose.
-    const dx=Math.abs(Math.abs(x)-.034),dy=y-.014
-    if(z>.096&&dx<.025&&Math.abs(dy)<.018){
-      const w=unit((.025-dx)/.011)*unit((.018-Math.abs(dy))/.011)
-      lids.push({offset:i+1,delta:-dy*.94*w,rest:y})
+    const motion=eyeMotion(index,x,y,z)
+    if(motion){
+      eyes.push({offset:i,x,y,motion})
+      if(motion.blink)lids.push({offset:i+1,delta:motion.blink,rest:y})
     }
-    // Pull each lip corner out and up a few millimetres, tapering into
-    // the cheek. Leave the jaw, eyelid vertices and helmet untouched.
-    if(z>.077&&y<-.005&&y>-.091){
-      const side=Math.abs(x)
-      const corner=Math.exp(-(((side-.026)/.016)**2+((y+.052)/.019)**2))
-      const cheek=Math.exp(-(((side-.044)/.021)**2+((y+.026)/.017)**2))
-      const weight=unit((z-.077)/.024)*unit((-.005-y)/.015)*unit(side/.015)
-      if(weight*(corner+cheek)>.002)smile.push({offset:i,x,y,
-        dx:Math.sign(x)*.004*corner*weight,dy:(.0065*corner+.003*cheek)*weight})
+    if(i>=source.positions.length){
+      colors.push(1.19,1.33,1.45,1)
+      continue
     }
-    const brim=(helmet?.28:.04)*unit((y+.013)/.055)*unit((z-.058)/.058)
+    const lift=cheekLift(x,y,z)
+    if(lift)smile.push({offset:i,x,y,...lift})
+    const brim=(helmet?.25:.035)*unit((y+.004)/.051)*unit((z-.058)/.058)
     const jaw=.24*unit((-y-.063)/.049)*unit((.122-z)/.06)
     // The six source portraits were lit separately. Match their skin to
     // the same player's forearms and hands without tinting the hair.
     const mask=unit((y+.115)/.036)*unit((.094-y)/.044)*unit((z-.023)/.065)
     const cheek=unit(1-Math.abs(y+.01)/.035)*unit(1-Math.abs(Math.abs(x)-.044)/.032)
-    const shade=(1-brim-jaw)*(1-mask*skinBalance[index])
-    colors.push(shade,shade*(1-.049*cheek),shade*(1-.034*cheek),1)
+    const side=Math.abs(x)
+    const chin=unit((-.063-y+11*x*x)/.024)*unit((z-.028)/.036)
+    const lip=unit((.033-side)/.015)*unit(1-Math.abs(y+.041+6*x*x)/.009)
+    const growth=stubble[index]*Math.max(chin,lip)*mask
+    const temple=unit((side-.051)/.027)*unit((z-.031)/.044)
+    const shade=(1-brim-jaw)*(1-mask*skinBalance[index])*(1-.114*temple)
+    colors.push(shade*(1-1.12*growth+.04*cheek),shade*(1-.85*growth-.052*cheek),shade*(1-.61*growth-.045*cheek),1)
   }
   data.positions=positions
   // Preserve the smooth normals shared across texture islands.
-  data.normals=source.normals.map(n=>n/127)
-  if(full)data.tangents=source.tangents.map((n,i)=>i%4===3?n:n/127)
-  data.indices=source.indices
-  data.uvs=source.uvs.map(n=>n/4096)
+  data.normals=normals
+  if(full)data.tangents=tangents
+  data.indices=indices
+  data.uvs=uvs
   data.colors=colors
   data.applyToMesh(mesh,true)
   const mat=new StandardMaterial('portrait',scene)
@@ -115,17 +122,28 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
   // Balance the cool studio light baked into the original albedo against
   // the unlit skin swatches used by the exposed arms and hands.
   mat.diffuseColor=new Color3(1.04,.938,.81)
-  mat.specularPower=25
-  mat.specularColor=new Color3(.035,.029,.024)
+  mat.specularPower=34
+  mat.specularColor=new Color3(.059,.052,.045)
   mesh.material=mat
-  if(quality!=='Compact')playerHair(mesh,index,helmet,full)
-  let previous=0,grin=0
-  function expression(amount:number,joy:number){
-    if(amount===previous&&joy===grin)return
+  const moveBeard=quality==='Compact'?undefined:playerHair(mesh,index,helmet,full)
+  let previous=0,grin=0,gaze=0,tension=0
+  function expression(amount:number,joy:number,look=0,focus=0){
+    amount=unit(amount)
+    joy=unit(joy)
+    look=Math.max(-1,Math.min(1,look))
+    focus=unit(focus)
+    if(amount===previous&&joy===grin&&look===gaze&&focus===tension)return
     previous=amount
-    for(const {offset,rest,delta} of lids)positions[offset]=rest+delta*amount
+    gaze=look
+    tension=focus
+    const narrow=(.19*focus+.23*joy)*(1-amount)
+    for(const {offset,x,y,motion:m} of eyes){
+      positions[offset]=x+m.look*look+m.gather*focus
+      positions[offset+1]=y+m.blink*amount+m.narrow*narrow+m.furrow*focus+m.lift*joy
+    }
     if(grin!==joy){
       grin=joy
+      moveBeard?.(joy)
       for(const {offset,x,y,dx,dy} of smile){
         positions[offset]=x+dx*joy
         positions[offset+1]=y+dy*joy

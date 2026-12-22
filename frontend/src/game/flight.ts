@@ -115,7 +115,7 @@ export function deliveryTrace(e:Delivery,end=contact):Point[] {
   return times.map(t=>trajectory(e,t))
 }
 
-export function field(e?: Delivery, powerplay = false): Point[] {
+export function field(e?: Pick<Delivery, 'field'>, powerplay = false): Point[] {
   const spread = e?.field === 'Catching' ? .7 : e?.field === 'Boundary' ? 1.22 : 1
   const stations = [[keeperStart,14],[-9,16],[22,10],[-19,0],[18,-8],[-12,-21],[9,-23],[32,24],[-26,-57],[38,-47]]
   return stations.map(([x,z],i) => {

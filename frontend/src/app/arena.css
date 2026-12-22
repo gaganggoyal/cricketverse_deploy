@@ -335,3 +335,50 @@
  .qc-scrub button {flex:1;padding:8px 3px;font-size:clamp(10px,3vw,12px)}
  .wide:has(.qc-scrub) .qc-tv {width:min(100%,calc((100dvh - 146px) * 16 / 9))}
 }
+
+/* Match tactics */
+.qc-plan {container-type:inline-size;padding-block:10px}
+.qc-plan-title,.qc-plan-row,.qc-plan-odds dl,.qc-plan-pause {display:flex;align-items:center;gap:8px}
+.qc-plan-title,.qc-plan-row,.qc-plan-odds dl {justify-content:space-between}
+.qc-plan-title strong {font-size:14px;line-height:1.25}
+.qc-plan-title span {font:italic 800 25px/1 var(--display);color:var(--lime)}
+.qc-plan-pressure {font-size:12px;color:#c7d7ea}
+.qc-plan-pressure b {color:#ffc65c}
+.qc-plan-row,.qc-plan-odds {margin-top:10px}
+.qc-plan h3 {margin:0 0 6px}
+.qc-plan>h3 {margin-top:10px}
+.qc-plan-row {margin-bottom:6px}
+.qc-plan-row h3,.qc-plan-odds h3 {margin:0;flex:none}
+.qc-plan-row span {font-size:11px;color:#d5e5f8;text-align:right;overflow-wrap:anywhere}
+.qc-plan select {display:block;padding:8px;font-size:13px;font-weight:600;min-height:38px}
+.qc-plan select:disabled {opacity:1;color:#cdddf0;appearance:none;background:var(--card)}
+.qc-plan-field {display:grid;grid-template-columns:1.15fr 1fr;gap:12px;align-items:center;margin-top:10px}
+.qc-plan-field h3 {margin:0}
+.qc-plan-field span {display:block;font-size:11px;color:#becde2;margin-bottom:6px}
+.qc-plan-map {display:grid;justify-items:center;font-size:11px}
+.qc-plan-map svg {width:100%;max-width:136px}
+.qc-plan-map button {padding:3px 10px;min-height:26px;color:#91ceff;font-weight:600}
+.qc-plan-map button[aria-pressed=true] {color:var(--lime)}
+.qc-plan .qc-options {gap:4px}
+.qc-plan .qc-options button {padding:7px 5px;min-height:36px}
+.qc-plan .qc-options button:hover {border-color:var(--lime)}
+.qc-plan-field .qc-options {display:grid;gap:6px}
+.qc-plan>h3+.qc-options button {font-size:11px}
+.qc-plan-odds {padding:8px 12px;border:1px solid var(--border);background:#0b1321;border-radius:10px}
+.qc-plan-odds dl {margin-top:4px}
+.qc-plan-odds dt {color:#b8c9df;font-size:11px}
+.qc-plan-odds dd {font-weight:700;font-size:15px}
+.qc-plan-pause {margin-top:6px;padding:6px 0;font-size:12px;color:#d5e5f8;cursor:pointer}
+.qc-plan .qc-plan-pause input {width:17px;height:17px;accent-color:var(--lime);flex:none}
+@media(prefers-reduced-motion:no-preference){
+ .qc-plan-fielder {transition:transform .35s ease-out}
+}
+@container (max-width:295px){
+ .qc-plan>h3+.qc-options button {padding-inline:3px}
+ .qc-plan-odds {padding-inline:8px}
+}
+@container (min-width:400px){
+ .qc-plan-field {grid-template-columns:1fr 1fr}
+ .qc-plan-map svg {max-width:165px}
+ .qc-plan .qc-options button {font-size:13px;min-height:42px}
+}

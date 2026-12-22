@@ -1,157 +1,129 @@
 'use client'
-import { useState, useRef, useEffect } from 'react'
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { ArrowRight, X } from 'lucide-react'
 import { useSetupStore } from '@/lib/store'
 import { WizardHeader, WizardFooter } from '@/components/setup/WizardShell'
 import { SearchDropdown } from '@/components/setup/SearchDropdown'
+import { TeamShirt } from '@/components/setup/TeamShirt'
+import { kits, matchKits } from '@/game/kits'
+import { fillLineups, squadIssue } from '@/components/setup/plan'
 import { ALL_PLAYERS, PLAYER_BY_ID } from '@/data/players'
-import { FRANCHISES } from '@/data/teams'
-import { Player, Franchise } from '@/types'
+import { FRANCHISES, FRANCHISE_BY_ID } from '@/data/teams'
+import type { Player, Franchise } from '@/types'
 
-function TeamPicker({
-  label, players, teamName, otherPlayers, otherFranchiseId, onSetTeam,
-}: {
-  label: string
-  players: Player[]
-  teamName: string
-  otherPlayers: Player[]
-  otherFranchiseId: string | null
-  onSetTeam: (players: Player[], name: string, franchiseId: string | null) => void
-}) {
-  const [mode, setMode] = useState<'franchise' | 'custom'>('franchise')
-  const otherNames = new Set(otherPlayers.map(p => p.name))
-  const unavailable = (p: Player) => otherNames.has(p.name) || players.some(x => x.name === p.name && x.id !== p.id)
-  const overlaps = (f: Franchise) => f.id === otherFranchiseId || f.playerIds.slice(0,11).some(id => otherNames.has(PLAYER_BY_ID[id].name))
+const roster = (f: Franchise) => f.playerIds.slice(0, 11).map(id => PLAYER_BY_ID[id])
+const franchiseName = (f: Franchise) => f.name + ' (' + f.league + ')'
 
-  const pickFranchise = (f: Franchise) => {
-    if (overlaps(f)) return
-    const roster = f.playerIds.map(id => PLAYER_BY_ID[id]).filter(Boolean).slice(0, 11)
-    onSetTeam(roster, `${f.name} (${f.league})`, f.id)
-  }
+function TeamPicker({ side }: { side: 'a' | 'b' }) {
+  const { setup, setTeamA, setTeamB, setKit } = useSetupStore()
+  const players = (side === 'a' ? setup.team_a : setup.team_b) ?? []
+  const strip = matchKits(setup)
+  const colour = side === 'a' ? strip.A : strip.B
+  const opponents = (side === 'a' ? setup.team_b : setup.team_a) ?? []
+  const teamName = (side === 'a' ? setup.team_a_name : setup.team_b_name) ?? ''
+  const setTeam = side === 'a' ? setTeamA : setTeamB
+  const label = side === 'a' ? 'Your XI' : 'Opposition'
+  const [custom, setCustom] = useState(!!players.length && !FRANCHISES.some(f => franchiseName(f) === teamName))
+  const unavailable = (p: Player) => opponents.some(x => p.name === x.name || p.id === x.id)
+  const disabled = (p: Player) => unavailable(p) || players.some(x => x.name === p.name || x.id === p.id)
+  const bowling = players.filter(p => p.role === 'Bowler' || p.role === 'All-rounder').length
 
-  const toggleCustomPlayer = (p: Player) => {
-    const exists = players.find(x => x.id === p.id)
-    if (exists) { onSetTeam(players.filter(x => x.id !== p.id), teamName, null); return }
-    if (unavailable(p)) return
-    if (players.length < 11) onSetTeam([...players, p], teamName || 'Custom XI', null)
-  }
-
-  return (
-    <div className="border border-[var(--border)] rounded-xl p-4 bg-[var(--card)]">
-      <div className="flex items-center justify-between mb-3">
-        <div className="text-sm font-medium text-[var(--cream)]">{label}</div>
-        <div className="text-[10px] text-[var(--gold)] font-mono">{players.length}/11</div>
-      </div>
-
-      <div className="flex gap-2 mb-3">
-        {(['franchise', 'custom'] as const).map(m => (
-          <button
-            key={m}
-            onClick={() => setMode(m)}
-            className={`flex-1 py-1.5 text-xs rounded-lg border transition-all ${
-              mode === m
-                ? 'border-[var(--gold)] text-[var(--gold)] bg-[rgba(22,115,199,0.08)]'
-                : 'border-[var(--border)] text-[var(--muted)]'
-            }`}
-          >
-            {m === 'franchise' ? 'IPL / WPL team' : 'Custom XI'}
-          </button>
-        ))}
-      </div>
-
-      {mode === 'franchise' ? (
-        <SearchDropdown
-          items={FRANCHISES}
-          getKey={f => f.id}
-          getLabel={f => f.name}
-          getSubLabel={f => f.league}
-          placeholder="Search IPL or WPL team..."
-          renderIcon={f => <span className="text-lg">{f.logo_emoji}</span>}
-          onSelect={pickFranchise}
-          isDisabled={overlaps}
-          disabledLabel="Taken by other team"
-        />
-      ) : (
-        <SearchDropdown
-          items={ALL_PLAYERS}
-          getKey={p => p.id}
-          getLabel={p => p.name}
-          getSubLabel={p => `${p.role} · ${p.country}`}
-          placeholder="Search from top 200 players..."
-          renderIcon={p => <span className="text-lg">{p.flag_emoji}</span>}
-          onSelect={toggleCustomPlayer}
-          isDisabled={unavailable}
-          disabledLabel="Already selected"
-        />
-      )}
-
-      {teamName && (
-        <div className="text-xs text-[var(--gold)] mt-3 mb-1 font-medium">{teamName}</div>
-      )}
-      <div className="flex flex-wrap gap-1.5 mt-2 min-h-[32px]">
-        {players.length === 0 && <span className="text-[10px] text-[var(--muted)]">No players selected yet</span>}
-        {players.map(p => (
-          <div
-            key={p.id}
-            onClick={() => toggleCustomPlayer(p)}
-            className="text-[10px] px-2 py-1 rounded-full bg-[rgba(22,115,199,0.12)] border border-[var(--border-hi)] text-[var(--gold)] cursor-pointer hover:bg-[rgba(22,115,199,0.2)]"
-          >
-            {p.flag_emoji} {p.name} ×
-          </div>
-        ))}
-      </div>
+  return <section className="setup-card">
+    <h2>{label}<span>{players.length} / 11</span></h2>
+    <div className="setup-switch">
+      <button aria-pressed={!custom} onClick={() => setCustom(false)}>IPL / WPL</button>
+      <button aria-pressed={custom} onClick={() => setCustom(true)}>Custom XI</button>
     </div>
-  )
+    {custom ? <>
+      <label className="setup-label">{label} name
+        <input value={teamName} maxLength={40} placeholder={label}
+          onChange={e => useSetupStore.setState({setup: {...setup, [side === 'a' ? 'team_a_name' : 'team_b_name']: e.target.value}})} />
+      </label>
+      {players.length < 11 ? <SearchDropdown
+        items={ALL_PLAYERS} getKey={p => p.id} getLabel={p => p.name}
+        getSubLabel={p => p.role + ' · ' + p.country} placeholder="Search by player, role or country"
+        renderIcon={p => <span>{p.flag_emoji}</span>}
+        onSelect={p => setTeam([...players, p], teamName || label)}
+        isDisabled={disabled} /> :
+        <p className="setup-hint">Remove a player to make a substitution.</p>}
+    </> : <SearchDropdown
+      items={FRANCHISES} getKey={f => f.id} getLabel={f => f.name}
+      getSubLabel={f => f.league + ' · ' + f.short_name}
+      placeholder="Select an IPL or WPL team"
+      renderIcon={f => <span className="setup-colour" style={{ background: f.color }} />}
+      onSelect={f => { setTeam(roster(f), franchiseName(f)); setKit(side) }}
+      isDisabled={f => roster(f).some(unavailable)}
+      disabledLabel="Player overlap" />}
+    {players.length > 0 && <>
+      <div className="setup-roster">
+        <strong>{teamName || label}</strong>
+        <button onClick={() => { setTeam([], ''); setKit(side) }}>Clear XI</button>
+      </div>
+      <div className="setup-kit">
+        <TeamShirt colour={colour} />
+        <label>{label} kit
+          <select value={(side === 'a' ? setup.kit_a : setup.kit_b) ?? ''}
+            onChange={e => setKit(side, e.target.value || undefined)}>
+            <option value="">Team colours</option>
+            {Object.keys(kits).map(key => <option key={key} value={key}
+              disabled={side === 'b' && matchKits({...setup, kit_b:key}).changed}>{key}</option>)}
+          </select>
+        </label>
+      </div>
+      {side === 'b' && strip.changed && <p className="setup-hint" role="status">
+        Wearing {colour === kits.Gold ? 'gold' : 'royal blue'} to distinguish the two sides.
+      </p>}
+      <p className="setup-hint">{bowling} bowling options · {players.filter(p => p.role === 'WK-Batter').length} keepers</p>
+      {players.length === 11 && bowling < 5 && <p className="setup-hint">Part-time bowlers will be needed to cover all overs.</p>}
+      <ol className="setup-list">
+        {players.map((p, i) => <li key={p.id}>
+          <span>{i + 1}</span>
+          <div>{p.name}<small>{p.role}{p.bowl_type && ' · ' + p.bowl_type}</small></div>
+          <button aria-label={'Remove ' + p.name} onClick={() => {
+            setTeam(players.filter(x => x.id !== p.id))
+            setCustom(true)
+          }}><X size={16} /></button>
+        </li>)}
+      </ol>
+    </>}
+  </section>
 }
 
 export default function TeamsPage() {
   const { setup, setTeamA, setTeamB } = useSetupStore()
-  const teamA = setup.team_a ?? []
-  const teamB = setup.team_b ?? []
-  const [franchiseIdA, setFranchiseIdA] = useState<string | null>(null)
-  const [franchiseIdB, setFranchiseIdB] = useState<string | null>(null)
-  const teamBRef = useRef<HTMLDivElement>(null)
-  const autoScrolledRef = useRef(false)
-
-  // Once "My Team" is complete, move the user's attention to the opponent
-  // side instead of making them scroll/click over themselves.
-  useEffect(() => {
-    if (teamA.length === 11 && teamB.length < 11 && !autoScrolledRef.current) {
-      autoScrolledRef.current = true
-      teamBRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-    }
-    if (teamA.length < 11) autoScrolledRef.current = false
-  }, [teamA.length, teamB.length])
-
-  const canNext = teamA.length === 11 && teamB.length === 11
-
-  return (
-    <div className="min-h-screen bg-[var(--dark)]">
-      <WizardHeader
-        stepIndex={3}
-        title="Build your teams"
-        subtitle="Pick an IPL/WPL squad or build a custom XI · Select exactly 11 players per side"
-      />
-      <div className="px-6 max-w-2xl mx-auto pb-32 space-y-4">
-        <TeamPicker
-          label="My Team"
-          players={teamA}
-          teamName={setup.team_a_name ?? ''}
-          otherPlayers={teamB}
-          otherFranchiseId={franchiseIdB}
-          onSetTeam={(players, name, fid) => { setTeamA(players, name); setFranchiseIdA(fid) }}
-        />
-        <div ref={teamBRef}>
-          <TeamPicker
-            label="Opponent Team"
-            players={teamB}
-            teamName={setup.team_b_name ?? ''}
-            otherPlayers={teamA}
-            otherFranchiseId={franchiseIdA}
-            onSetTeam={(players, name, fid) => { setTeamB(players, name); setFranchiseIdB(fid) }}
-          />
+  const router = useRouter()
+  const issue = squadIssue(setup)
+  const empty = !setup.team_a?.length && !setup.team_b?.length
+  function preset(a: string, b: string) {
+    const home = FRANCHISE_BY_ID[a], away = FRANCHISE_BY_ID[b]
+    setTeamA(roster(home), franchiseName(home))
+    setTeamB(roster(away), franchiseName(away))
+  }
+  function review() {
+    useSetupStore.setState({setup: fillLineups(setup)})
+    router.push('/setup/review')
+  }
+  return <>
+    <WizardHeader stepIndex={1} title="Build your teams" subtitle="Pick a squad or mix players from different teams. Each player can represent one side." />
+    <div className="setup-wrap setup-content">
+      {empty && <div className="setup-banner">
+        <strong>Load a fixture</strong>
+        <div className="setup-presets">
+          <button onClick={() => preset('MI', 'CSK')}>IPL · MI vs CSK</button>
+          <button onClick={() => preset('MIW', 'DCW')}>WPL · MI-W vs DC-W</button>
         </div>
-      </div>
-      <WizardFooter backHref="/setup" nextHref="/setup/captain" nextDisabled={!canNext} nextLabel="Choose captains →" />
+      </div>}
+      {!issue && <div className="setup-banner">
+        <div><strong>Both XIs are ready</strong>
+          <p>Fill missing captains and orders automatically, then edit any choice before the toss.</p>
+        </div>
+        <button className="qc-ghost" onClick={review}>Auto-fill & review <ArrowRight size={17} /></button>
+      </div>}
+      {issue && !empty && <p role="status" className="setup-message">{issue}</p>}
+      <div className="setup-grid"><TeamPicker side="a" /><TeamPicker side="b" /></div>
+      {!issue && <button className="qc-ghost mx-auto mt-5" onClick={review}>Auto-fill & review <ArrowRight size={17} /></button>}
     </div>
-  )
+    <WizardFooter backHref="/setup" nextHref="/setup/captain" nextDisabled={!!issue} nextLabel="Choose captains" />
+  </>
 }

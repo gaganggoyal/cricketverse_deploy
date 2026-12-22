@@ -44,11 +44,12 @@ const armProfile=[
   [.62,65,66,300,1],[.63,65,66,316,1],[.65,65,65,329,1],
   [.66,65,65,332,1],[.68,66,66,344,1],[.69,66,66,346,.8],
   [.69,59,59,349,.5],[.67,55,57,384,.46],[.7,53,57,393,.69],
-  [.74,52,56,401,.96],[.81,49,53,409,1],[.88,45,48,416,.97],
-  [.945,43,42,423,.95],[1,44,42,428,.93],[1.055,45,45,433,.96],
-  [1.13,48,48,439,1],[1.21,47,46,445,1],[1.3,44,43,450,1],
-  [1.4,40,39,455,1],[1.53,36,34,462,1],[1.64,33,30,467,.98],
-  [1.72,32,28,472,.96],[1.79,33,28,476,.91],[1.87,30,23,479,.74],
+  [.74,54,57,397,.96],[.81,52,54,402,1],[.88,47,50,408,.97],
+  [.945,44,45,413,.95],[1,45,44,417,.91],[1.055,46,46,421,.96],
+  [1.13,49,49,427,1],[1.21,49,47,433,1],[1.3,46,44,439,1],
+  [1.4,42,40,445,1],[1.49,39,36,449,1],[1.53,38,35,452,1],
+  [1.57,37,34,455,1],[1.64,35,31,463,.98],[1.71,34,29,470,.98],
+  [1.75,34,29,475,.96],[1.79,35,29,480,.95],[1.87,32,25,490,.85],
 ] as const
 
 type BonePoint=ReturnType<typeof local>
@@ -97,7 +98,7 @@ function pattern(){
       const fold=Math.sin(y*8+x*2+z*3)*Math.cos(y*3-z*5)
       const waist=arm?0:Math.exp(-((y-1.88)**2)*1.7)
       const tension=waist*Math.sin(10*y+2*x+.74*x*x-1.7*z)
-      const ripple=1+.014*fold+.032*tension
+      const ripple=1+.017*fold+.045*tension
       const down=lerp(first.y,1+second.y,lower)
       let pleat=0
       if(arm){
@@ -138,11 +139,14 @@ function pattern(){
       }
       const rise=smooth((y-1.2)/3)
       const taper=1-.2*smooth((y-5.4)/.55)
-      const width=(.104+.032*rise-.014*smooth((y-4)/1.3)+.005*waist)*taper
+      // Leave room between the flanks and the shirt. A loose hem rolls
+      // over the waistband and casts a narrow shadow onto the trousers.
+      const hem=arm?0:Math.exp(-((y-1.21)**2)*16)
+      const width=(.104+.032*rise-.014*smooth((y-4)/1.3)+.013*waist+.006*hem)*taper
       const trunk={
         bone:8,x:x*width*ripple,
         y:(y-.727)*.103,
-        z:(z-.17-.43*Math.exp(-((y-3)**2)/3.6))*.121*ripple
+        z:(z-.17-.43*Math.exp(-((y-3)**2)/3.6))*(.121+.009*waist+.006*hem)*ripple
       }
       // Upper thighs transfer load through the pelvis. Fade out the upper
       // spine's twist below the waistband rather than rotating the feet.
@@ -165,8 +169,10 @@ function pattern(){
         v=lerp(v,104+145*sleeve,smooth((side-1.65)/.59))
       }
       uvs.push((u+(back?512:0))/1024,1-v/768)
-      const shadow=arm?1:1-.12*(1-rise)*smooth((y+1)/2)
-      const light=(1+.044*fold+.12*tension+.083*pleat)*shadow*(arm||y>1.02?1:.93)
+      const underarm=Math.exp(-(((side-1.55)/.46)**2+((y-3.92)/.89)**2))
+      const collar=Math.exp(-((x/.89)**2+((y-5.57)/.92)**2))
+      const shadow=1-.27*underarm-.24*collar-(arm?0:.13*(1-rise)*smooth((y+1)/2))
+      const light=(1+.055*fold+.14*tension+.091*pleat)*shadow*(arm||y>1.02?1:.93)
       colors.push(light,light,light,1)
     }
   }
@@ -178,7 +184,7 @@ function pattern(){
       const original=lookup.get(2*i)??lookup.get(2*i+1)!
       const idx=vertices.length
       vertices.push(vertices[original])
-      uvs.push(7/1024,1-246/768)
+      uvs.push((side?1017:7)/1024,1-246/768)
       colors.push(1,1,1,1)
       seams.push({a:3*original,b:3*idx})
       const {x,z}=vertices[original].first
@@ -196,7 +202,10 @@ function pattern(){
         const a=loop[0].angle+2*Math.PI*i/count
         const u=Math.sin(a),w=Math.cos(a)
         const cloth=t<.7,outer=u*(side?1:-1)
-        const ridges=cloth?.026*Math.sin(5*a+8*t):.037*Math.sin(3*a-3*t)+.014*Math.sin(6*a+t)
+        // The extensor bulge sweeps diagonally around the forearm. Leave
+        // the wrist comparatively flat where it enters the glove.
+        const muscle=Math.exp(-((t-1.24)**2)*18)*Math.sin(3*a-4.3*t)
+        const ridges=cloth?.029*Math.sin(5*a+8*t):.054*muscle+.021*Math.sin(3*a-3*t)+.012*Math.sin(6*a+t)
         const scale=(1+ridges)*.001
         const x=rx*u*scale,z=rz*w*scale
         const lower=unit((t-.82)/.36)
@@ -204,9 +213,11 @@ function pattern(){
         const first={x,y:lower?lerp(.82,1,lower):t,z,bone}
         const second={x,y:lower<1?.18*lower:t-1,z,bone:bone+1}
         vertices.push({first,second,trunk:first,twist:0,weight:1,lower})
-        const shade=light*(1+.06*outer+.05*Math.sin(3*a-3*t))
-        colors.push(shade,shade*(cloth?1:.98),shade*(cloth?1:.97),1)
-        uvs.push((7+3*w)/1024,1-v/768)
+        const shade=light*(1+.063*outer+.045*Math.sin(3*a-3*t)+.073*muscle)
+        const elbow=cloth?0:Math.exp(-(((t-1)/.113)**2))
+        colors.push(shade,shade*(cloth?1:.98-.064*elbow),shade*(cloth?1:.97-.053*elbow),1)
+        // Keep separate islands for the compression sleeve and wrist tape.
+        uvs.push(((side?1017:7)+3*w)/1024,1-v/768)
         const k=start+i,next=start+(i+1)%count
         if(row){
           const p=previous+i,q=previous+(i+1)%count
@@ -251,12 +262,19 @@ export function uniformWeights(){
 
 export const shirtNumber=(name:string)=>Array.from(name).reduce((n,ch)=>(31*n+ch.charCodeAt(0))%99,0)+1
 
+// The same player may bowl, bat and change ends. Keep the silhouette
+// tied to the lineup, independent of the mesh currently playing the part.
+export function playerBuild(name:string,women:boolean){
+  const n=shirtNumber(name)
+  return (women?.92:1)*(.956+((n*17)%29)*.004)
+}
+
 // A raised knit collar catches the light at the back of the neck. The
 // front dips into a V and follows the spine.
 export function collar(scene:Scene,body:TransformNode,kit:string){
   const primary=Color3.FromHexString(kit)
   const dark=Color3.Lerp(primary,new Color3(.02,.07,.15),.64)
-  const trim=Color3.FromHexString(primary.r>.75&&primary.g>.54&&primary.b<.35?'#296047':'#ffbf48')
+  const trim=Color3.FromHexString(primary.r>.75&&primary.g>.54&&primary.b<.35?'#143057':'#ffbf48')
   const rings=[
     [.064,-.011,primary],[.098,0,primary],[.09,.007,primary],[.081,.014,dark],
     [.077,.024,dark],[.076,.026,trim],[.074,.031,trim],[.071,.033,dark],[.059,.028,dark]
@@ -298,13 +316,16 @@ function print(scene:Scene,kit:string,skin:string,trousers:string,size:number){
   const primary=Color3.FromHexString(kit)
   const gold=primary.r>.75&&primary.g>.54&&primary.b<.35
   const contrast=gold?'#112f54':'#f2f6fa'
-  const inset=Color3.Lerp(primary,gold?new Color3(.8,.37,0):new Color3(.04,.09,.18),.49).toHexString()
-  const trim=gold?'#215042':'#ffbf48'
+  const inset=Color3.Lerp(primary,gold?new Color3(.86,.44,.03):new Color3(.04,.09,.18),.59).toHexString()
+  const trim=gold?'#143057':'#ffbf48'
+  const shoulder=Color3.Lerp(primary,Color3.FromHexString(gold?'#072040':'#061532'),gold?.95:.81).toHexString()
+  const piping=gold?'#fff9cb':'#6bcdfd'
   const context=texture.getContext()
   // DynamicTexture can be clamped by the graphics device on small screens.
   // Keep the UV islands registered, including when mipmaps require POT sizes.
   const {width,height}=texture.getSize()
   context.scale?.(width/1024,height/768)
+  const pixelY=(y:number)=>Math.round(y*height/768)*768/height
   let prior:string|undefined
   function identify(name:string,complexion=skin){
     if(name===prior)return
@@ -317,29 +338,47 @@ function print(scene:Scene,kit:string,skin:string,trousers:string,size:number){
     rect(kit,0,0,1024,768)
     // End the hem above the hip pivot. The trouser print occupies fewer
     // texels per metre, so a seam across that break would stretch on a run.
-    rect(trousers,0,498,1024,270)
+    rect(kit===trousers?Color3.Lerp(primary,Color3.FromHexString('#102139'),.10).toHexString():trousers,0,498,1024,270)
     for(const left of [0,512]){
+      if(c.createLinearGradient){
+        const tonal=c.createLinearGradient(0,18,0,500)
+        tonal.addColorStop(0,'#00152b30')
+        tonal.addColorStop(.34,'#e0f6ff16')
+        tonal.addColorStop(.55,'#adced705')
+        tonal.addColorStop(1,gold?'#be540b61':'#06142f82')
+        c.fillStyle=tonal
+        c.fillRect(left,0,512,498)
+      }
       for(const sign of [-1,1]){
         const mid=left+256
-        const bar=(color:string,x:number,y:number,w:number,h:number)=>rect(color,mid+sign*x-(sign<0?w:0),y,w,h)
+        // Snap adjacent rows to the same pixel edge at every atlas size.
+        // Fractional scanlines otherwise show the base colour through the yoke.
+        const bar=(color:string,x:number,y:number,w:number,h:number)=>
+          rect(color,mid+sign*x-(sign<0?w:0),pixelY(y),w,pixelY(y+h)-pixelY(y))
         for(let y=0;y<498;y+=2){
           // A raglan panel extends uninterrupted over the cap into the
           // sleeve. Join the piping to the side seam below the armpit.
           const panel=62+98*smooth((y+42)/193)-19*smooth((y-165)/196)+12*smooth((y-380)/118)
           bar(inset,panel,y,256-panel,2)
           bar('#ffffff30',panel,y,3,2)
-          if(y<166){
-            const piping=7-3*smooth(y/166)
-            bar(trim,panel,y,piping,2)
-            bar('#0611253b',panel+piping,y,2,2)
+          if(y<252){
+            // A two-tone shoulder yoke with piping that sweeps over the
+            // deltoid. Taper into the underarm instead of ending abruptly.
+            const edge=panel+(235-panel)*smooth((y-115)/123)
+            bar(shoulder,edge,y,256-edge,2)
+            bar(trim,edge,y,5,2)
+            bar(piping,edge+7,y,2,2)
+            if(y<152)bar('#ffffff24',edge+14,y,4,2)
           }
-          if(y>290&&y%27<9)bar('#bcd6ec1f',0,y,Math.min(146,(y-290)*.72),2)
-          if(!left&&y>284){
-            const hem=(y-284)*.73
-            for(let x=hem%21;x<panel-6;x+=21)
-              bar('#ffffff10',x,y,2+Math.max(0,(y-394)/22),2)
+          if(!left&&y>260){
+            const diag=(y-260)*.76
+            for(let x=diag%29;x<panel-6;x+=29){
+              const width=1+6*smooth((y-260)/194)
+              bar('#f8faff22',x,y,width,2)
+              bar('#031c362b',x+width,y,3,2)
+            }
           }
-          if(y>116&&y<458&&y%6===0){
+          if(y>244&&y<458&&y%6===0){
             bar('#0715211f',panel+6,y,58,2)
             bar('#ffffff19',panel+3,y,2,2)
           }
@@ -375,13 +414,33 @@ function print(scene:Scene,kit:string,skin:string,trousers:string,size:number){
           crease(144,721,-62,6,3)
         }
         // Sleeve islands are reserved at the very edge of each panel.
-        bar(inset,240,20,16,356)
-        bar(kit,240,303,16,8)
-        bar(trim,240,329,16,9)
+        bar(shoulder,240,20,16,356)
+        bar(piping,240,281,16,6)
+        bar(kit,240,289,16,32)
+        bar(trim,240,329,16,10)
         bar(complexion,240,376,16,123)
       }
     }
-    rect('#07111a38',0,498,1024,5)
+    // A separate colour strip per forearm, on the existing fabric mesh.
+    // Wrist tape and undersleeves follow both bones through the elbow.
+    const number=name?shirtNumber(name):0
+    if(number){
+      const sleeve=number%5
+      const x=sleeve===1?0:1008
+      if(sleeve===1||sleeve===4){
+        rect(sleeve===1?'#e1e7ed':shoulder,x,376,16,122)
+        for(let y=382;y<496;y+=4)rect('#21354218',x,y,16,1)
+        rect(trim,x,459,16,4)
+        rect(shoulder,x,464,16,9)
+      }
+      const tape=number%2?0:1008
+      rect('#1f243644',tape,450,16,29)
+      rect(number%3?'#f1eee3':shoulder,tape,452,16,25)
+      rect(trim,tape,456,16,4)
+      rect(number%3?shoulder:kit,tape,468,16,5)
+      rect('#ffffff87',tape,473,16,2)
+    }
+    rect('#07111a60',0,498,1024,5)
     rect(trim,139,138,48,43)
     rect(inset,142,141,42,40)
     for(let j=0;j<8;j++){
@@ -390,11 +449,11 @@ function print(scene:Scene,kit:string,skin:string,trousers:string,size:number){
     }
     texture.drawText('QC',144,173,'bold 24px Arial','#ffffff',null,true,false)
     for(let j=0;j<3;j++)rect(contrast,332+j*14,167-j*8,10,10+j*8)
-    const type='italic bold 48px Arial'
+    const type='italic bold 49px Arial'
     c.font=type
+    texture.drawText('QUICKCRIC',258-c.measureText('QUICKCRIC').width/2,266,type,'#030e2450',null,true,false)
     texture.drawText('QUICKCRIC',256-c.measureText('QUICKCRIC').width/2,263,type,contrast,null,true,false)
     if(name){
-      const num=shirtNumber(name)
       const surname=name.split(' ').at(-1)!.slice(0,10).toUpperCase()
       const label=(s:string,y:number,size:number)=>{
         const font=`bold ${size}px Arial`
@@ -402,11 +461,36 @@ function print(scene:Scene,kit:string,skin:string,trousers:string,size:number){
         texture.drawText(s,768-c.measureText(s).width/2,y,font,contrast,null,true,false)
       }
       label(surname,165,Math.min(42,Math.floor(399/surname.length)))
-      label(String(num),363,209)
+      label(String(number),363,209)
     }
     // Knit ribs, double-stitched hems and panel seams stay registered
     // with the print as the torso and sleeves move.
     for(const left of [0,512]){
+      // Tapered pairs of light and shade model the compressed fabric at
+      // the waist and the tension lines where the sleeves pull on the chest.
+      if(c.quadraticCurveTo){
+        const fold=(x:number,y:number,dx:number,dy:number,bend:number,width:number)=>{
+          const middle=left+x+dx*.5
+          for(const lift of [-.7,0,.48]){
+            const top=y+width*lift
+            c.fillStyle=lift<0?'#ffffff24':lift===0?'#07112821':'#06112c11'
+            c.beginPath()
+            c.moveTo(left+x,top)
+            c.quadraticCurveTo(middle,top+dy*.5+bend,left+x+dx,top+dy)
+            c.quadraticCurveTo(middle,top+dy*.5+bend+width,left+x,top)
+            c.fill()
+          }
+        }
+        fold(114,159,94,60,-22,12)
+        fold(395,168,-101,72,-15,13)
+        fold(397,282,-126,58,-6,15)
+        fold(99,307,123,53,12,13)
+        fold(126,390,226,25,29,15)
+        fold(415,366,-172,57,-12,18)
+        fold(112,432,105,43,-4,11)
+        fold(397,437,-205,32,31,15)
+        fold(179,69,26,74,-18,8)
+      }
       for(let x=22;x<490;x+=5)rect('#eff6fd0b',left+x,4,1,488)
       for(let y=4;y<494;y+=5)rect('#0b13220c',left+20,y,472,1)
       for(let x=21;x<490;x+=8){
@@ -420,7 +504,7 @@ function print(scene:Scene,kit:string,skin:string,trousers:string,size:number){
   return {mat,identify}
 }
 
-export function makeUniform(scene:Scene,node:TransformNode,kit:string,skin:string,trousers:string,build:number,size=512){
+export function makeUniform(scene:Scene,node:TransformNode,kit:string,skin:string,trousers:string,defaultBuild:number,size=512){
   const {vertices,indices,colors,uvs,seams,sleeves}=cut??(cut=pattern())
   const drape=new Float32Array(sleeves.length*3)
   const data=new VertexData(),mesh=new Mesh('player uniform',scene)
@@ -434,6 +518,7 @@ export function makeUniform(scene:Scene,node:TransformNode,kit:string,skin:strin
   mesh.parent=node
   const {mat,identify}=print(scene,kit,skin,trousers,size)
   mesh.material=mat
+  let build=defaultBuild
   const frames:Frame[]=[]
   const skinPoint=(part:typeof vertices[number]['first'],w:number,k:number)=>{
     const frame=frames[part.bone]
@@ -443,7 +528,8 @@ export function makeUniform(scene:Scene,node:TransformNode,kit:string,skin:strin
     p[k+1]+=w*(a.y+axis.y*part.y+right.y*x+front.y*z)
     p[k+2]+=w*(a.z+axis.z*part.y+right.z*x+front.z*z)
   }
-  function pose(body:TransformNode,joints:Limb[]){
+  function pose(body:TransformNode,joints:Limb[],width=build){
+    build=width
     const q=Quaternion.FromEulerVector(body.rotation)
     const across=xAxis.clone().applyRotationQuaternionInPlace(q)
     const origin=body.position

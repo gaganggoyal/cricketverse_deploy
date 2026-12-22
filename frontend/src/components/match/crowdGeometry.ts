@@ -35,9 +35,14 @@ export function crowdPart(scene:Scene,name:string) {
 
   if(name==='jersey'){
     // Lower section extends through the bench as a seated supporter stands.
-    profile(4,[[-.49,.19,.15,.09],[0,.246,.18,.36],[.42,.323,.17,1.09],[.51,.129,.107,.9]],undefined,.5)
+    // The lower banks sit in the roof shadow. Keep the chest darker
+    // than the exposed face so the rows recede behind the players.
+    profile(6,[[-.49,.15,.12,.07],[.03,.166,.132,.21],[.365,.198,.134,.54],
+      [.44,.216,.118,.63],[.495,.072,.079,.34]],undefined,.5)
+    rectangle(-.112,.285,.224,.037,-.119,.28)
+    rectangle(.051,.359,.047,.044,-.119,.95)
   }else if(name==='head'){
-    profile(5,[[-.131,.065,.082,.69,-.022],[.015,.111,.13,1],[.111,.091,.1,.83]])
+    profile(5,[[-.196,.057,.055,.38],[-.113,.065,.082,.62,-.022],[.015,.111,.13,.87],[.111,.091,.1,.72]])
     for(const x of [-.039,.039]){
       const k=point(x-.019,.032,-.108,.13)
       point(x,.009,-.108,.14);point(x+.019,.03,-.108,.1)

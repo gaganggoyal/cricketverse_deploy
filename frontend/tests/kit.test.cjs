@@ -294,3 +294,73 @@ test('fictional player heads vary in shape and retain skin, eye socket and hair 
     assert.equal(file.toString('ascii',8,12),'WEBP')
   }
 })
+
+test('opening lineup and player proportions survive a change of ends before the first ball',t=>{
+  const {tv,printed}=stadium(t)
+  const cast={striker:'Ari Sethi',partner:'Joel Reed',bowler:'Luca Fox',keeper:'Sid Rai'}
+  tv.lineup(cast)
+  tv.draw()
+  const shape=rig=>rig.portrait.mesh.parent.scaling.asArray()
+  const shirt=rig=>rig.uniform.mesh.getVerticesData('position').slice()
+  const head=shape(tv.batsman),uniform=shirt(tv.batsman)
+  for(const [role,name] of Object.entries(cast)){
+    const actor=role==='striker'?tv.batsman:tv[role]
+    assert.equal(actor.portrait.mesh.material.diffuseTexture.name,'/arena/portrait-'+portraitId(name)+'.webp')
+    assert.ok(printed.includes(name.split(' ')[1].toUpperCase()))
+  }
+  tv.lineup({...cast,striker:cast.partner,partner:cast.striker})
+  tv.draw()
+  assert.deepEqual(shape(tv.partner),head)
+  assert.notDeepEqual(shape(tv.batsman),head)
+  assert.notDeepEqual(shirt(tv.batsman),uniform)
+  tv.lineup(cast)
+  tv.draw()
+  assert.deepEqual(shirt(tv.batsman),uniform)
+})
+
+test('eye direction, brow tension and beard movement are reversible and unique to each instance',t=>{
+  const engine=new NullEngine()
+  t.after(()=>engine.dispose())
+  const scene=new Scene(engine)
+  const read=mesh=>mesh.getVerticesData('position').slice()
+  for(const index of [0,4]){
+    const actor=matchPortrait(scene,index,true,'Full')
+    const other=matchPortrait(scene,index,true,'Full')
+    const beard=actor.mesh.getChildMeshes()[0],rest=read(beard),face=read(actor.mesh)
+    actor.expression(0,0,1,0)
+    const right=read(actor.mesh)
+    assert.ok(right.some((x,i)=>i%3===0&&x>face[i]+.001))
+    actor.expression(0,0,-1,0)
+    assert.ok(read(actor.mesh).some((x,i)=>i%3===0&&x<face[i]-.001))
+    actor.expression(0,0,0,1)
+    assert.ok(read(actor.mesh).some((y,i)=>i%3===1&&y<face[i]-.001))
+    assert.deepEqual(read(beard),rest)
+    actor.expression(.8,1,-.3)
+    assert.notDeepEqual(read(beard),rest)
+    assert.deepEqual(read(other.mesh.getChildMeshes()[0]),rest)
+    actor.expression(0,0)
+    assert.deepEqual(read(beard),rest)
+    assert.deepEqual(read(actor.mesh),face)
+  }
+})
+
+test('a mixed XI swaps individual actors without rebuilding the scene every time they cross',t=>{
+  const {tv}=stadium(t)
+  const cast={striker:'Ari Sethi',partner:'Lea Reed',bowler:'Nia Shah',keeper:'Sid Rai',women:new Set(['Lea Reed','Nia Shah'])}
+  const swapped={...cast,striker:cast.partner,partner:cast.striker}
+  tv.lineup(cast)
+  tv.draw()
+  const first=tv.batsman
+  assert.ok(first.portrait&&tv.keeper.portrait)
+  assert.ok(tv.partner.women&&tv.bowler.women)
+  tv.lineup(swapped)
+  tv.draw()
+  const count=tv.scene.meshes.length
+  assert.equal(first.node.isEnabled(),false)
+  assert.ok(tv.batsman.women&&tv.partner.portrait)
+  tv.lineup(cast)
+  tv.draw()
+  assert.equal(first,tv.batsman)
+  assert.equal(first.node.isEnabled(),true)
+  assert.equal(tv.scene.meshes.length,count)
+})

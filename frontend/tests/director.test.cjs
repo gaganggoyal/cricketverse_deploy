@@ -144,3 +144,31 @@ test('the ball clears the score strip at release, bounce, impact and every decis
   }
   assert.deepEqual(misses,[])
 })
+
+test('the portrait lens follows the approach and restores deep focus before release',t=>{
+  const {playerLens,playerFocus}=require('../src/components/match/playerLens')
+  const {Scene}=require('@babylonjs/core/scene')
+  const {FreeCamera}=require('@babylonjs/core/Cameras/freeCamera')
+  const engine=new NullEngine()
+  const scene=new Scene(engine)
+  const camera=new FreeCamera('preview',new V(0,1,-1),scene)
+  t.after(()=>{scene.dispose();engine.dispose()})
+  assert.equal(playerLens(scene,camera),undefined)
+  // Exercise the render graph independently of GPU shader compilation.
+  engine._webGLVersion=2
+  engine.getCaps().textureHalfFloatRender=true
+  const update=playerLens(scene,camera)
+  const lens=(e,t,angle='player')=>direct(e,t,angle,trajectory(e,t),[0,0,0],true)
+  const start=lens(dot,.1)
+  update(start,.1)
+  assert.ok(scene.postProcessesEnabled)
+  assert.ok(playerFocus(start,.1).distance>playerFocus(lens(dot,.18),.18).distance)
+  for(const time of [release,contact,decisionTime(six)]){
+    update(lens(six,time),time)
+    assert.equal(scene.postProcessesEnabled,false)
+  }
+  update(lens(six,.99),.99)
+  assert.ok(scene.postProcessesEnabled)
+  assert.equal(lens({...dot,cue:undefined,ball:1},.1,false).name,'run-up')
+  assert.equal(lens({...dot,cue:undefined,ball:1},release,false).name,'bowler')
+})

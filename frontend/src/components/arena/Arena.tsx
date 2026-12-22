@@ -4,10 +4,11 @@ import Link from 'next/link'
 import { ArrowLeft, FastForward, Maximize, Minimize, Pause, Play, RotateCcw, SkipForward, StepForward, Volume2, VolumeX } from 'lucide-react'
 import { Analysis } from './Analysis'
 import { Brand } from './Brand'
+import { Captain } from './Captain'
 import { Picture, FrameMeter, type Quality } from './Picture'
 import { Telecast, short, type Camera, type Clip } from './Telecast'
 import { reactionActor, reactionPoint } from '@/components/match/reactions'
-import { advance, bowl, current, legal, nameOf, nextBowler, options, phaseOf, remaining, requiredRate, result, setBowler, showcase, startChase, type Delivery, type Frame, type Game, type Tactics } from '@/game/engine'
+import { advance, bowl, current, legal, nameOf, nextBowler, phaseOf, remaining, requiredRate, result, showcase, startChase, type Delivery, type Frame, type Game } from '@/game/engine'
 import { launch, remember, snapshot } from '@/game/save'
 import { loadCup, record, storeCup } from '@/game/cup'
 import { Booth, leadIn } from '@/game/audio'
@@ -49,26 +50,6 @@ function Situation({game}:{game:Game}) {
   </div>
 }
 
-const choices = {
-  intent:['Anchor','Balanced','Attack'],
-  length:['Auto','Full','Short','Change-up','Yorker'],
-  field:['Catching','Balanced','Boundary'],
-}
-function Captain({game,change,locked}:{game:Game;locked:boolean;change:(g:Game)=>void}) {
-  const available=locked?[]:options(game)
-  return <div className="qc-captain">
-    <label>Bowler<select disabled={!available.length} value={nextBowler(game).id} onChange={e=>change(setBowler(game,e.target.value))}>
-      {(available.length?available:[nextBowler(game)]).map(p=><option key={p.id} value={p.id}>{p.name} · {p.bowl_type||'Medium'}</option>)}
-    </select></label>
-    <p>{available.length?'Choose the bowler before the over begins.':'The bowler is set until the end of this over.'}</p>
-    {(Object.keys(choices) as (keyof Tactics)[]).map(k=><div key={k}>
-      <h3>{{intent:'Batting intent',length:'Delivery',field:'Field'}[k]}</h3>
-      <div className="qc-options">{choices[k].map(c=><button key={c} aria-pressed={game.tactics[k]===c} onClick={()=>change({...game,tactics:{...game.tactics,[k]:c}})}>{c}</button>)}</div>
-    </div>)}
-    <p>Attack increases boundary and wicket chances. Yorkers limit sixes but risk wides. A deep field gives away more singles.</p>
-  </div>
-}
-
 // Only the camera and seek bar need to paint on every animation frame.
 // The scorecard, ball log and controls stay idle until a delivery changes.
 type ScreenRef = { seek: (progress:number)=>void }
@@ -98,12 +79,14 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   // its game on the client. Read the preset once, before creating WebGL.
   const [players]=useState(()=>!!initial.showcase&&typeof window!=='undefined'&&
     new URLSearchParams(window.location?.search).get('view')==='players')
-  const [camera,setCamera]=useState<Camera>(players?'Player':'TV')
+  const [camera,setCamera]=useState<Camera>(players?'Player':initial.setup.opening_camera??'TV')
   const [meter]=useState(()=>new FrameMeter())
   const [quality,setQuality]=useState<Quality>(players?'Full':'Auto')
   const [instant,setInstant]=useState(true)
   const [clip,setClip]=useState<Clip>()
   const [auto,setAuto]=useState(false)
+  const [pauseOvers,setPauseOvers]=useState(!!initial.setup.pause_after_over)
+  const stopAtOver=auto&&pauseOvers
   const [paused,setPaused]=useState(false)
   const [speed,setSpeed]=useState(1)
   const [tab,setTab]=useState('Live')
@@ -234,6 +217,11 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
         if(clip.next) {
           setGame(clip.next)
           if(clip.next.state!=='playing'){setAuto(false);setTab('Live')}
+          else if(stopAtOver&&clip.e.ball===6&&legal(clip.e.outcome)){
+            // Settle the score and any automatic replay before the next spell.
+            setAuto(false)
+            setTab('Tactics')
+          }
           if(showReplay.current && (clip.next.state==='playing'||clip.next.showcase) && (clip.e.is_wicket||clip.e.outcome==='6')){
             // Score once and reuse the recorded event from a second camera.
             start({e:clip.e,frame:clip.frame,duration:7200,alternate:true})
@@ -247,7 +235,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
     }
     handle=requestAnimationFrame(run)
     return ()=>cancelAnimationFrame(handle)
-  },[clip,paused])
+  },[clip,paused,stopAtOver])
 
   function cut() {
     playlist.current=[]
@@ -373,7 +361,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
         <aside className="qc-side">
           <nav aria-label="Match details">{tabs.map(item=><button key={item} aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>)}</nav>
           {tab==='Stats'?<Analysis game={game} locked={busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{game.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={card}/>)}</div>
-            :tab==='Tactics'?<Captain game={game} locked={busy} change={next=>{
+            :tab==='Tactics'?<Captain game={game} locked={busy} liveBall={!!clip?.next} pauseOvers={pauseOvers} setPauseOvers={setPauseOvers} change={next=>{
               if(clip?.next){
                 setClip({...clip,next:{...clip.next,tactics:next.tactics}})
               }
