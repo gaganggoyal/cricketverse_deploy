@@ -1,0 +1,139 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+global.self = global
+global.React = require('react')
+const { create, act } = require('react-test-renderer')
+const { getMatchHistory, getSavedMatches, saveMatch } = require('../src/lib/matchHistory')
+const { remember, snapshot, persisted } = require('../src/game/save')
+const { createGame, quickSetup, startChase, advance } = require('../src/game/engine')
+const { newCup, storeCup, loadCup, finishFixture, gameFor } = require('../src/game/cup')
+const MatchesPage = require('../src/app/matches/page').default
+const key = 'quickcric_matches'
+const cupKey = 'quickcric.cup.v1'
+const data = new Map()
+global.window = { addEventListener(){}, removeEventListener(){} }
+global.localStorage = {
+  getItem: k => data.get(k) ?? null,
+  setItem: (k,v) => data.set(k,v),
+  removeItem: k => data.delete(k),
+  get length(){ return data.size },
+  key: i => [...data.keys()][i],
+}
+const ok = json => ({ ok:true, json: async()=>json })
+const end = advance(startChase(advance(createGame(quickSetup(), 'finished', 11), 'innings')), 'innings')
+const match = snapshot(end)
+test.beforeEach(() => {
+  data.clear()
+  global.fetch = async () => ok({ user:null })
+})
+
+test('an aborted session lookup cannot erase the final scorecard on reload', async () => {
+  let resolve
+  global.fetch = () => new Promise(done => { resolve = done })
+  const saving = saveMatch(match)
+  assert.deepEqual(JSON.parse(data.get(key)), [match])
+  resolve(ok({ user:null }))
+  await saving
+  global.fetch = async () => ok({ user:null })
+  assert.deepEqual(await getSavedMatches(), [match])
+})
+
+test('an unreadable scorecard cannot break the remaining list or innings view', async () => {
+  const broken = structuredClone(match)
+  broken.id = 'bad'
+  broken.innings[0].bowling[0].economy = 'NaN'
+  data.set(key, JSON.stringify([null, {}, broken, match, match,
+    {...match, id:'../bad'}, {...match, id:'other', innings:[match.innings[0],null]}]))
+  assert.deepEqual(await getSavedMatches(), [match])
+  data.set(key, '{')
+  assert.deepEqual(await getSavedMatches(), [])
+})
+
+test('failed adoption keeps device results visible alongside account scorecards', async () => {
+  await saveMatch(match)
+  global.fetch = async (path, init) => {
+    if(path === '/api/auth/me') return ok({ user:{ id:'current' } })
+    if(init.method === 'POST') throw Error('Offline')
+    return ok([null, { id:'incomplete' },
+      { id:'cloud', played_at:'2024-01-01T00:00:00Z', innings:match.innings }])
+  }
+  const { matches, retry } = await getMatchHistory()
+  assert.equal(retry, true)
+  assert.deepEqual(matches.map(m => m.id), ['finished','cloud'])
+  assert.deepEqual(JSON.parse(data.get(key)), [match])
+})
+
+test('a completing upload preserves a second result written by another tab', async () => {
+  await saveMatch(match)
+  const second = { ...match, id:'second' }
+  global.fetch = async (path, init) => {
+    if(path === '/api/auth/me') return ok({ user:{ id:'current' } })
+    if(init.method === 'POST') {
+      data.set(key, JSON.stringify([second, match]))
+      return ok({ saved:1 })
+    }
+    return ok([])
+  }
+  const { matches } = await getMatchHistory()
+  assert.deepEqual(matches.map(m => m.id).sort(), ['finished','second'])
+  assert.deepEqual(JSON.parse(data.get(key)), [second])
+})
+
+test('history exposes keyboard links to resume, replay and snapshot-only results', async () => {
+  remember(end)
+  remember(createGame(quickSetup(), 'paused', 12))
+  await saveMatch(match)
+  await saveMatch({...match, id:'archive'})
+  let page
+  await act(async () => { page = create(React.createElement(MatchesPage)) })
+  const hrefs = page.root.findAllByType('a').map(a => a.props.href)
+  for (const path of ['/', '/setup', '/match/paused', '/match/finished', '/result/archive']) {
+    assert.ok(hrefs.includes(path), path)
+  }
+  act(() => page.unmount())
+})
+
+test('malformed cups do not hide a valid match or overwrite the stored bracket', () => {
+  const cup = newCup('Cup','T5','League',['MI','CSK','KKR','RCB'])
+  remember(createGame(quickSetup(), 'older', 13))
+  remember(gameFor(cup,cup.fixtures[0]))
+  const f = cup.fixtures[0]
+  for (const bad of [{}, {...cup, format:'bad'}, {...cup, fixtures:[]},
+    ...[null, {...f,a:'__proto__'}, {...f,b:'MIW'}, {...f,score:[null,null]}].map(f => ({...cup, fixtures:[f]}))]) {
+    const original = JSON.stringify(bad)
+    data.set(cupKey, original)
+    assert.equal(loadCup(), null)
+    assert.equal(persisted().id, 'older')
+    assert.equal(data.get(cupKey), original)
+  }
+})
+
+test('knockout draws require a replay fixture before the next round', () => {
+  const cup = newCup('Cup','T5','Knockout',['MIW','DCW','GGW','RCBW'])
+  const first = cup.fixtures[0]
+  const score = { runs:48, wickets:4, balls:30 }
+  cup.fixtures[0] = { ...first, score:[score, score], winner:null }
+  storeCup(cup)
+  assert.equal(loadCup(), null)
+  cup.fixtures.push({...first, id:'replay', a:first.b, b:first.a})
+  storeCup(cup)
+  assert.deepEqual(loadCup(), cup)
+})
+
+test('all competition types survive reloading after each result', () => {
+  for (const mode of ['League','Groups','Knockout']) {
+    const teams = ['MI','CSK','KKR','RCB','GT','DC','RR','SRH'].slice(0, mode==='League' ? 4 : 8)
+    let cup = newCup('Cup', 'T5', mode, teams)
+    for (let i=0; i<30; i++) {
+      const f = cup.fixtures.find(f=>!f.score)
+      if (!f) break
+      f.seed = 100 + i
+      cup = finishFixture(cup, gameFor(cup, f))
+      assert.equal(storeCup(cup), true)
+      assert.deepEqual(loadCup(), cup)
+      cup = loadCup()
+    }
+    assert.equal(cup.fixtures.at(-1).stage, 'Final')
+    assert.ok(cup.fixtures.at(-1).winner)
+  }
+})

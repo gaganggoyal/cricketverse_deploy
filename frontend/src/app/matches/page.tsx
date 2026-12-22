@@ -1,132 +1,107 @@
 'use client'
 import { useEffect, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { getSavedMatches, SavedMatch } from '@/lib/matchHistory'
-import { useSetupStore } from '@/lib/store'
-import { persisted } from '@/game/save'
+import Link from 'next/link'
+import { ArrowRight, Play } from 'lucide-react'
 import { AdSlot } from '@/components/ads/AdSlot'
+import { Brand } from '@/components/arena/Brand'
+import { persisted, summary } from '@/game/save'
+import { getMatchHistory, type SavedMatch } from '@/lib/matchHistory'
 
-function formatDate(iso: string) {
-  try {
-    return new Date(iso).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
-  } catch {
-    return ''
-  }
-}
+const date = new Intl.DateTimeFormat('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })
 
-function MatchCard({ m, onOpen }: { m: SavedMatch; onOpen: () => void }) {
-  const [inn1, inn2] = m.innings
-  const winnerIsA = m.winnerName === m.teamAName
-  const winnerIsB = m.winnerName === m.teamBName
+function MatchCard({ match }: { match: SavedMatch }) {
+  const { id, playedAt, format, stadium, winnerName, margin, potm, innings } = match
+  const replay = persisted(id)?.state === 'complete'
   return (
-    <div
-      onClick={onOpen}
-      className="group bg-[var(--card)] border border-[var(--border)] rounded-xl overflow-hidden hover:shadow-[0_6px_20px_rgba(0,40,80,0.12)] hover:border-[var(--border-hi)] transition-all cursor-pointer"
-    >
-      {/* Meta strip */}
-      <div className="flex items-center justify-between px-4 py-2 bg-[rgba(22,115,199,0.06)] border-b border-[var(--border)]">
-        <div className="text-[9px] tracking-widest text-[var(--muted)] font-semibold uppercase">
-          {m.format}{m.stadium ? ` · ${m.stadium}` : ''}
+    <li className="min-w-0">
+      <Link href={replay ? `/match/${id}` : `/result/${id}`} prefetch={false}
+        className="flex h-full flex-col overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)] transition-colors hover:border-[var(--lime)]">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--dark2)] px-4 py-3 text-xs text-[var(--muted)]">
+          <span className="font-bold uppercase tracking-wider text-[var(--cream)]">{format}</span>
+          <time dateTime={playedAt}>{date.format(new Date(playedAt))}</time>
+          {stadium && <span className="w-full break-words">{stadium}</span>}
         </div>
-        <div className="text-[9px] text-[var(--muted)]">{formatDate(m.playedAt)}</div>
-      </div>
-
-      {/* Scores */}
-      <div className="px-4 py-3 space-y-2">
-        {[
-          { name: inn1.teamName, score: `${inn1.score}/${inn1.wickets}`, overs: inn1.overs, won: inn1.teamName === m.winnerName },
-          { name: inn2.teamName, score: `${inn2.score}/${inn2.wickets}`, overs: inn2.overs, won: inn2.teamName === m.winnerName },
-        ].map(t => (
-          <div key={t.name} className="flex items-center justify-between">
-            <div className={`text-sm truncate pr-3 ${t.won ? 'font-bold text-[var(--cream)]' : 'text-[var(--muted)]'}`}>
-              {t.name}
+        <div className="space-y-2 p-4">
+          {innings.map(({ teamName, score, wickets, overs }, i) => (
+            <div key={i} className="flex items-baseline justify-between gap-3 text-sm">
+              <span className="min-w-0 break-words font-semibold">{teamName}</span>
+              <span className="shrink-0 text-right">
+                <strong className={teamName === winnerName ? 'text-[var(--lime)]' : ''}>{score}/{wickets}</strong>
+                <span className="ml-2 text-xs text-[var(--muted)]">({overs} ov)</span>
+              </span>
             </div>
-            <div className={`font-mono text-sm shrink-0 ${t.won ? 'font-black text-[var(--gold)]' : 'text-[var(--muted)]'}`}>
-              {t.score} <span className="text-[10px] font-normal">({t.overs})</span>
-            </div>
-          </div>
-        ))}
-      </div>
-
-      {/* Result line + POTM */}
-      <div className="px-4 pb-3">
-        <div className="text-[11px] font-semibold text-[#1e7a3c]">
-          {winnerIsA || winnerIsB ? `${m.winnerName} won by ${m.margin}` : m.winnerName}
+          ))}
+          <p className="break-words pt-2 text-sm font-semibold text-[var(--lime)]">
+            {winnerName && margin ? `${winnerName} won by ${margin}` : winnerName || 'Match tied'}
+          </p>
+          {potm && <p className="break-words text-xs leading-5 text-[var(--muted)]">
+            Player of the match · <strong className="text-[var(--cream)]">{potm.name}</strong>{potm.line && ` · ${potm.line}`}
+          </p>}
         </div>
-        {m.potm && (
-          <div className="text-[10px] text-[var(--muted)] mt-1">
-            <span className="text-[var(--gold)] font-semibold">Player of the Match:</span>{' '}
-            {m.potm.name}{m.potm.line ? ` — ${m.potm.line}` : ''}
-          </div>
-        )}
-        <div className="text-[10px] font-semibold text-[var(--gold)] mt-2 opacity-0 group-hover:opacity-100 transition-opacity">
-          View full scorecard →
+        <div className="mt-auto flex items-center justify-between border-t border-[var(--border)] px-4 py-3 text-sm font-semibold">
+          {replay ? 'Scorecard and replays' : 'View scorecard'} <ArrowRight size={17} aria-hidden />
         </div>
-      </div>
-    </div>
+      </Link>
+    </li>
   )
 }
 
 export default function MatchesPage() {
-  const router = useRouter()
-  const [matches, setMatches] = useState<SavedMatch[] | null>(null)
-  const [building, setBuilding] = useState(false)
+  const [history, setHistory] = useState<Awaited<ReturnType<typeof getMatchHistory>> | null>(null)
+  const [resume, setResume] = useState<{ id: string; score: string } | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
-  // MySQL when signed in, localStorage otherwise — load after mount.
   useEffect(() => {
-    getSavedMatches().then(setMatches).catch(() => setMatches([]))
-  }, [])
+    let active = true
+    const game = persisted()
+    setResume(game ? { id: game.id, score: summary(game) } : null)
+    getMatchHistory()
+      .then(data => { if (active) setHistory(data) })
+      .catch(() => { if (active) setHistory({ matches: [], retry: true }) })
+    return () => { active = false }
+  }, [attempt])
 
   return (
-    <div className="min-h-screen bg-[var(--dark)]">
-      <div className="flex items-center justify-between px-6 py-4 border-b border-[var(--border)] bg-[rgba(234,243,251,0.95)] sticky top-0 z-10 backdrop-blur-md">
-        <div
-          className="font-bold tracking-widest text-[var(--gold)] text-xl cursor-pointer"
-          style={{ fontFamily: 'monospace' }}
-          onClick={() => router.push('/')}
-        >
-          QUICK<span className="text-[var(--cream)]">CRIC</span>
+    <div className="qc pb-12">
+      <header className="qc-header">
+        <div className="qc-wrap flex-wrap justify-between" style={{ gap: 8 }}>
+          <Brand />
+          <Link className="qc-ghost" href="/setup">Set up match</Link>
         </div>
-        <button
-          onClick={() => { setBuilding(true); useSetupStore.getState().reset(); router.push('/setup') }}
-          disabled={building}
-          className="shrink-0 ml-3 px-3 sm:px-4 py-2 bg-[var(--gold)] text-white rounded-lg text-[10px] sm:text-xs font-bold tracking-wider hover:bg-[var(--gold-light)] transition-all disabled:opacity-60"
-        >
-          {building
-            ? <span className="inline-block w-3.5 h-3.5 border-2 border-white/40 border-t-white rounded-full animate-spin align-middle" />
-            : <><span className="hidden sm:inline">BUILD A </span>NEW MATCH →</>}
-        </button>
-      </div>
-
-      <div className="max-w-3xl mx-auto px-6 py-8">
-        <h1 className="text-2xl font-black text-[var(--cream)] mb-1">Your previous matches</h1>
-        <p className="text-xs text-[var(--muted)] mb-6">
-          {matches && matches.length > 0
-            ? `Your last ${matches.length} ${matches.length === 1 ? 'match' : 'matches'}, most recent first — saved on this device.`
-            : 'Matches you play are saved here on this device.'}
-        </p>
-
-        {matches && matches.length === 0 && (
-          <div className="text-center py-20">
-            <div className="text-4xl mb-3">🏏</div>
-            <div className="text-[var(--muted)] text-sm mb-4">No matches played yet.</div>
-            <button
-              onClick={() => { setBuilding(true); router.push('/setup') }}
-              className="px-6 py-3 bg-[var(--gold)] text-white rounded-xl text-sm font-bold tracking-wider hover:bg-[var(--gold-light)] transition-all"
-            >
-              BUILD YOUR FIRST MATCH →
-            </button>
+      </header>
+      <main className="qc-wrap" style={{ maxWidth: 880 }}>
+        <h1 className="mb-6 text-4xl sm:text-5xl">My matches</h1>
+        {resume && (
+          <Link className="qc-resume" href={`/match/${encodeURIComponent(resume.id)}`}>
+            <Play size={18} className="shrink-0" aria-hidden />
+            <span className="min-w-0 break-words"><b>Resume match</b> · {resume.score}</span>
+            <ArrowRight size={18} className="shrink-0" aria-hidden />
+          </Link>
+        )}
+        {!history && <p role="status">Loading scorecards…</p>}
+        {history?.retry && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 text-sm" role="status">
+            Some account results could not sync.
+            <button className="qc-ghost" onClick={() => { setHistory(null); setAttempt(a => a + 1) }}>Try again</button>
           </div>
         )}
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          {matches?.map(m => (
-            <MatchCard key={m.id} m={m} onOpen={() => router.push(persisted(m.id) ? `/match/${m.id}` : `/result/${m.id}`)} />
-          ))}
-        </div>
-
+        {history && history.matches.length === 0 && !history.retry && (
+          <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-5 py-10 text-center">
+            <h2 className="mb-2 text-2xl">No completed matches yet</h2>
+            <p className="text-sm text-[var(--muted)]">Finish a match to see both innings and the player of the match here.</p>
+            {!resume && <Link className="qc-action mx-auto mt-5 w-fit" href="/setup">Set up your first match</Link>}
+          </div>
+        )}
+        {history && history.matches.length > 0 && (
+          <>
+            <p className="mb-4 text-sm text-[var(--muted)]">Recent results · Newest first</p>
+            <ul className="grid gap-4 md:grid-cols-2">
+              {history.matches.map(match => <MatchCard key={match.id} match={match} />)}
+            </ul>
+          </>
+        )}
         <AdSlot className="mt-8" />
-      </div>
+      </main>
     </div>
   )
 }

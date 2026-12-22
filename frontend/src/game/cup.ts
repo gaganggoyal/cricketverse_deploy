@@ -1,5 +1,6 @@
 import { v4 as uuid } from 'uuid'
-import { advance, createGame, quickSetup, result, startChase, type Game } from './engine'
+import { FRANCHISE_BY_ID } from '@/data/teams'
+import { advance, createGame, formats, quickSetup, result, startChase, type Game } from './engine'
 import type { Format } from '@/types'
 
 type Stage = 'League'|'Group A'|'Group B'|'Quarter-final'|'Semi-final'|'Final'
@@ -69,8 +70,45 @@ export function finishFixture(cup:Cup,g:Game,save?:(end:Game)=>void) {
   save?.(end)
   return record(cup,end)
 }
+// A broken fixture can prevent both the tournament and unrelated saved
+// matches from opening. Inspect the whole bracket without rewriting it.
+function validCup(cup: Cup) {
+  if (!cup || typeof cup.name !== 'string' || typeof cup.format !== 'string'
+    || !Object.hasOwn(formats, cup.format) || !Array.isArray(cup.fixtures) || !cup.fixtures.length) return false
+  const ids = new Set<string>()
+  const stages: Stage[] = ['League', 'Group A', 'Group B', 'Quarter-final', 'Semi-final', 'Final']
+  const count = (n: number) => Number.isSafeInteger(n) && n >= 0
+  const validScore = (s: Score) => s && count(s.runs) && count(s.wickets) && s.wickets <= 10
+    && count(s.balls) && s.balls <= formats[cup.format] * 6
+  for (const f of cup.fixtures) {
+    if (!f || typeof f.id !== 'string' || !/^[A-Za-z0-9_-]+$/.test(f.id) || ids.has(f.id)
+      || !stages.includes(f.stage) || !count(f.seed) || f.seed >= 4294967296
+      || f.a === f.b || ![f.a, f.b].every(id => typeof id === 'string' && Object.hasOwn(FRANCHISE_BY_ID, id))
+      || FRANCHISE_BY_ID[f.a].league !== FRANCHISE_BY_ID[f.b].league) return false
+    ids.add(f.id)
+    if (f.score == null) {
+      if (f.winner != null) return false
+      continue
+    }
+    if (!Array.isArray(f.score) || f.score.length !== 2 || !f.score.every(validScore)) return false
+    const margin = f.score[0].runs - f.score[1].runs
+    if (f.winner !== (margin > 0 ? f.a : margin < 0 ? f.b : null)) return false
+  }
+  // Both group tables must be available before record() seeds the semis.
+  const has = (stage: Stage) => cup.fixtures.some(f => f.stage === stage)
+  if (has('Group A') !== has('Group B')) return false
+  // A tied knockout adds a replay. Only decisive and pending matches
+  // count towards the number of places in the next round.
+  const roundSize = (stage: Stage) => cup.fixtures.filter(f => f.stage === stage && (!f.score || f.winner)).length
+  return (!has('Quarter-final') || roundSize('Quarter-final') === 4)
+    && (!has('Semi-final') || roundSize('Semi-final') === 2)
+    && (!has('Final') || roundSize('Final') === 1)
+}
 export function loadCup():Cup|null {
-  try {return JSON.parse(localStorage.getItem(key)??'null')}catch{return null}
+  try {
+    const cup = JSON.parse(localStorage.getItem(key) ?? 'null')
+    return validCup(cup) ? cup : null
+  } catch { return null }
 }
 export function storeCup(c:Cup) {
   try {localStorage.setItem(key,JSON.stringify(c));return true}catch{return false}

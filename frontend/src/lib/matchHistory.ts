@@ -52,13 +52,47 @@ export interface SavedMatch {
 const KEY = 'quickcric_matches'
 const MAX = 10
 
+const count = (n: number) => Number.isSafeInteger(n) && n >= 0
+const text = (s: string) => typeof s === 'string'
+
+// Check each device and account snapshot independently so a broken
+// scorecard cannot hide the other nine or crash the full innings table.
+function validInnings(c: InningsCard) {
+  return c && text(c.teamName) && text(c.overs)
+    && count(c.score) && count(c.wickets) && c.wickets <= 10
+    && Array.isArray(c.batting) && c.batting.every(b =>
+      b && text(b.name) && [b.runs, b.balls, b.fours, b.sixes].every(count) && typeof b.out === 'boolean')
+    && Array.isArray(c.bowling) && c.bowling.every(b =>
+      b && text(b.name) && text(b.overs) && count(b.runs) && count(b.wickets) && Number.isFinite(b.economy))
+    && (c.extras == null || ([c.extras.WD, c.extras.NB, c.extras.B, c.extras.LB].every(count)
+      && Object.values(c.extras).every(count)))
+}
+
+function validMatch(m: SavedMatch) {
+  return m && text(m.id) && /^[A-Za-z0-9_-]+$/.test(m.id)
+    && text(m.playedAt) && Number.isFinite(Date.parse(m.playedAt))
+    && [m.teamAName, m.teamBName, m.format, m.stadium, m.winnerName, m.margin].every(text)
+    && (m.potm == null || (text(m.potm.name) && text(m.potm.line)))
+    && Array.isArray(m.innings) && m.innings.length === 2 && m.innings.every(validInnings)
+}
+
+function mostRecent(matches: SavedMatch[]) {
+  const sorted = matches.filter(validMatch).sort((a, b) => Date.parse(b.playedAt) - Date.parse(a.playedAt))
+  const unique = new Map<string, SavedMatch>()
+  for (const match of sorted) {
+    if (!unique.has(match.id)) unique.set(match.id, match)
+    if (unique.size === MAX) break
+  }
+  return Array.from(unique.values())
+}
+
 // ── localStorage fallback ─────────────────────────────────────────
 function localGet(): SavedMatch[] {
   if (typeof window === 'undefined') return []
   try {
     const raw = localStorage.getItem(KEY)
     const list = raw ? JSON.parse(raw) : []
-    return Array.isArray(list) ? list : []
+    return Array.isArray(list) ? mostRecent(list) : []
   } catch {
     return []
   }
@@ -111,42 +145,54 @@ async function signedIn(): Promise<boolean> {
   return (await auth.getUser()) !== null
 }
 
-// Matches saved to localStorage before sign-in (or before the migration
-// ran) get adopted into the account the first time history is read while
-// signed in, then the local copy is cleared.
-async function adoptLocalMatches() {
-  const locals = localGet()
-  if (!locals.length) return
+// Another tab or a second match can write to the same key during upload.
+// Remove only the records the API has acknowledged.
+function removeUploaded(uploaded: SavedMatch[]) {
   try {
-    await saveMatchHistory(locals.map(savedToRow))
-    localStorage.removeItem(KEY)
+    const current = localGet()
+    const pending = current.filter(m => !uploaded.some(u => u.id === m.id && u.playedAt === m.playedAt))
+    if (pending.length === current.length) return
+    if (pending.length) localStorage.setItem(KEY, JSON.stringify(pending))
+    else localStorage.removeItem(KEY)
+  } catch { /* The server upsert is safe to retry on the next read. */ }
+}
+
+export async function getMatchHistory() {
+  if (!(await signedIn())) return { matches: localGet(), retry: false }
+  const locals = localGet()
+  let adopted = false
+  if (locals.length) {
+    try {
+      const response = await saveMatchHistory(locals.map(savedToRow))
+      adopted = response.saved === locals.length
+    } catch { /* Keep unsent results visible alongside account history. */ }
+  }
+  try {
+    const rows = await fetchMatchHistory(MAX)
+    const remote = rows.filter(Boolean).map(rowToSaved)
+    if (adopted) removeUploaded(locals)
+    return {
+      matches: mostRecent([...localGet(), ...locals, ...remote]),
+      retry: locals.length > 0 && !adopted,
+    }
   } catch {
-    // Leave the local copy in place — it is retried on the next read.
+    return { matches: mostRecent([...localGet(), ...locals]), retry: true }
   }
 }
 
-// ── Public API ────────────────────────────────────────────────────
 export async function getSavedMatches(): Promise<SavedMatch[]> {
-  if (!(await signedIn())) return localGet()
-  try {
-    await adoptLocalMatches()
-    const rows = await fetchMatchHistory(MAX)
-    return rows.map(rowToSaved)
-  } catch {
-    return localGet()
-  }
+  return (await getMatchHistory()).matches
 }
 
 export async function saveMatch(match: SavedMatch): Promise<void> {
+  // Commit before the first await in case of a refresh during the session check.
+  localSave(match)
   if (await signedIn()) {
     try {
-      await saveMatchHistory(savedToRow(match))
-      return
-    } catch {
-      // Fall through to device-local storage rather than lose the match.
-    }
+      const response = await saveMatchHistory(savedToRow(match))
+      if (response.saved === 1) removeUploaded([match])
+    } catch { /* The next history read retries the upload. */ }
   }
-  localSave(match)
 }
 
 // Snapshot a live InningsState into a compact, serializable scorecard.
