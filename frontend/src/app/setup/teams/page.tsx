@@ -15,6 +15,20 @@ import type { Player, Franchise } from '@/types'
 const roster = (f: Franchise) => f.playerIds.slice(0, 11).map(id => PLAYER_BY_ID[id])
 const franchiseName = (f: Franchise) => f.name + ' (' + f.league + ')'
 
+function PlayerProfile({ player }: { player: Player }) {
+  return <details className="setup-profile">
+    <summary>{player.name}<small>{player.role}{player.bowl_type && ' · ' + player.bowl_type}</small></summary>
+    <dl aria-label="In-game player statistics">
+      <div><dt>Batting avg</dt><dd>{player.bat_avg}</dd></div>
+      <div><dt>Strike rate</dt><dd>{player.bat_sr}</dd></div>
+      {player.bowl_avg != null && <div><dt>Bowling avg</dt><dd>{player.bowl_avg}</dd></div>}
+      {player.bowl_economy != null && <div><dt>Economy</dt><dd>{player.bowl_economy}</dd></div>}
+      <div><dt>Form</dt><dd>{player.form}</dd></div>
+      <div><dt>Stamina</dt><dd>{player.stamina}</dd></div>
+    </dl>
+  </details>
+}
+
 function TeamPicker({ side }: { side: 'a' | 'b' }) {
   const { setup, setTeamA, setTeamB, setKit } = useSetupStore()
   const players = (side === 'a' ? setup.team_a : setup.team_b) ?? []
@@ -74,12 +88,13 @@ function TeamPicker({ side }: { side: 'a' | 'b' }) {
       {side === 'b' && strip.changed && <p className="setup-hint" role="status">
         Wearing {colour === kits.Gold ? 'gold' : 'royal blue'} to distinguish the two sides.
       </p>}
-      <p className="setup-hint">{bowling} bowling options · {players.filter(p => p.role === 'WK-Batter').length} keepers</p>
+      <p className="setup-hint">{bowling} bowling options · {players.filter(p => p.role === 'WK-Batter').length} specialist keepers</p>
+      <p className="setup-hint">Select a player to see their in-game stats.</p>
       {players.length === 11 && bowling < 5 && <p className="setup-hint">Part-time bowlers will be needed to cover all overs.</p>}
       <ol className="setup-list">
         {players.map((p, i) => <li key={p.id}>
           <span>{i + 1}</span>
-          <div>{p.name}<small>{p.role}{p.bowl_type && ' · ' + p.bowl_type}</small></div>
+          <PlayerProfile player={p} />
           <button aria-label={'Remove ' + p.name} onClick={() => {
             setTeam(players.filter(x => x.id !== p.id))
             setCustom(true)
@@ -116,7 +131,7 @@ export default function TeamsPage() {
       </div>}
       {!issue && <div className="setup-banner">
         <div><strong>Both XIs are ready</strong>
-          <p>Fill missing captains and orders automatically, then edit any choice before the toss.</p>
+          <p>Auto-fill captains, deputies, keepers and orders. You can edit every pick before the toss.</p>
         </div>
         <button className="qc-ghost" onClick={review}>Auto-fill & review <ArrowRight size={17} /></button>
       </div>}
@@ -124,6 +139,6 @@ export default function TeamsPage() {
       <div className="setup-grid"><TeamPicker side="a" /><TeamPicker side="b" /></div>
       {!issue && <button className="qc-ghost mx-auto mt-5" onClick={review}>Auto-fill & review <ArrowRight size={17} /></button>}
     </div>
-    <WizardFooter backHref="/setup" nextHref="/setup/captain" nextDisabled={!!issue} nextLabel="Choose captains" />
+    <WizardFooter backHref="/setup" nextHref="/setup/captain" nextDisabled={!!issue} nextLabel="Choose roles" />
   </>
 }

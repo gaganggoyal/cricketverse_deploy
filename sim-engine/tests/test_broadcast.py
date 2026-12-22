@@ -110,3 +110,17 @@ def test_multiplayer_delivers_final_ball_before_break_and_tie(monkeypatch):
         assert one.items[-1]["score_a"] == {"r":1,"w":0,"b":0}
         assert one.items[-1]["score_b"] == {"r":1,"w":0,"b":0}
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("draw, target, expected", [
+    (.30, 3, 3), (.30, 2, 2), (.30, 1, 1), (.32, 1, 1), (.23, 1, 4), (.14, 1, 6),
+])
+def test_winning_run_limits_running_but_preserves_boundaries(monkeypatch, draw, target, expected):
+    monkeypatch.setattr(random, "random", lambda: draw)
+    sim = CricketSimulator(squad(), squad(), total_overs=5)
+    chase = sim.simulate_innings("A", target=target)
+    event, = chase["ball_events"]
+    assert event.outcome.value == str(expected)
+    assert event.runs == chase["total"] == expected
+    assert chase["batting_scorecard"][0]["runs"] == expected
+    assert chase["bowling_figures"][0]["runs"] == expected

@@ -115,13 +115,20 @@ export function deliveryTrace(e:Delivery,end=contact):Point[] {
   return times.map(t=>trajectory(e,t))
 }
 
-export function field(e?: Pick<Delivery, 'field'>, powerplay = false): Point[] {
+// Powerplay is also supplied by the camera for older saved events that
+// predate per-delivery field limits.
+export function outsideLimit(e?: Pick<Delivery, 'outsideLimit'>, powerplay = false) {
+  return powerplay ? 2 : e?.outsideLimit ?? 5
+}
+
+export function field(e?: Pick<Delivery, 'field' | 'outsideLimit'>, powerplay = false): Point[] {
   const spread = e?.field === 'Catching' ? .7 : e?.field === 'Boundary' ? 1.22 : 1
   const stations = [[keeperStart,14],[-9,16],[22,10],[-19,0],[18,-8],[-12,-21],[9,-23],[32,24],[-26,-57],[38,-47]]
+  const firstDeep = stations.length - outsideLimit(e, powerplay)
   return stations.map(([x,z],i) => {
     if (i === 0) return [x,0,z]
     const d = Math.hypot(x,z)
-    const radius = Math.min(62, powerplay && i < 8 ? Math.min(26,d*spread) : d*spread)
+    const radius = Math.min(i < firstDeep ? 26 : 62, d*spread)
     return [x*radius/d,0,z*radius/d]
   })
 }

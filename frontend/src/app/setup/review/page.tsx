@@ -6,6 +6,7 @@ import { fillLineups, pitchNames, timeNames } from '@/components/setup/plan'
 import { createGame, current } from '@/game/engine'
 import { TeamShirt } from '@/components/setup/TeamShirt'
 import { matchKits } from '@/game/kits'
+import { teamRoles } from '@/game/roles'
 
 export default function ReviewPage() {
   const draft = useSetupStore(s => s.setup)
@@ -43,7 +44,7 @@ export default function ReviewPage() {
       <div className="setup-grid">
         {(['A','B'] as const).map(side => {
           const home = side === 'A'
-          const captain = home ? match.captain_a : match.captain_b
+          const { captain, viceCaptain, keeper } = teamRoles(match, side)
           const order = home ? match.batting_order_a : match.batting_order_b
           const plan = home ? match.bowling_plan_a : match.bowling_plan_b
           // Preview both attacks using the same legal spell rotation as the match.
@@ -52,14 +53,20 @@ export default function ReviewPage() {
             <div className="setup-kit">
               <TeamShirt colour={matchKits(match)[side]} />
               <div><h2>{home ? match.team_a_name : match.team_b_name}</h2>
-                <p className="setup-hint">Captain · {captain?.name}</p></div>
+                <p className="setup-hint">Captain · {captain.name}<br />
+                  Vice-captain · {viceCaptain.name}<br />
+                  Wicketkeeper · {keeper.name}</p></div>
             </div>
             <ol className="setup-list setup-xi">
               {order.map((p, n) => {
                 const allocation = plan.find(x => x.player_id === p.id)
                 return <li key={p.id}>
                   <span>{n + 1}</span>
-                  <div>{p.name}{p.id === captain?.id && <b> (C)</b>}</div>
+                  <div>{p.name}
+                    {p.id === captain.id && <b> (C)</b>}
+                    {p.id === viceCaptain.id && <b> (VC)</b>}
+                    {p.id === keeper.id && <b> (WK)</b>}
+                  </div>
                   {allocation && <small>{allocation.overs} ov</small>}
                 </li>
               })}
@@ -78,7 +85,7 @@ export default function ReviewPage() {
       </div>
       <nav className="setup-adjust" aria-label="Edit team plans">
         <span>Edit</span>
-        <Link href="/setup/captain">Captains</Link><Link href="/setup/batting-order">Batting order</Link>
+        <Link href="/setup/captain">Team roles</Link><Link href="/setup/batting-order">Batting order</Link>
         <Link href="/setup/bowling-overs">Overs</Link><Link href="/setup/bowling-order">Bowling order</Link>
       </nav>
     </div>

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { chances, current, nextBowler, options, phaseOf, remaining, setBowler, type Game, type Tactics } from '@/game/engine'
+import { chances, current, fieldFor, nextBowler, options, phaseOf, remaining, setBowler, type Game, type Tactics } from '@/game/engine'
 import { field } from '@/game/flight'
 
 type Props = {
@@ -25,11 +25,12 @@ function FieldPreview({game,children}: {game: Game;children:ReactNode}) {
   const shots = frame.events.filter(e=>e.batter===striker.name && Number(e.outcome)>0).slice(-8)
   // Match the overhead camera. Show the base stations before any sweeper
   // adjusts to a specific shot. This never needs the pending delivery.
-  const stations = field(game.tactics,phaseOf(game)==='Powerplay')
+  const preset = fieldFor(game)
+  const stations = field(preset)
   const deep = stations.filter(([x,,z])=>Math.hypot(x,z)>27).length
   return <div className="qc-plan-field">
     <div className="qc-plan-map">
-      <svg role="img" aria-label={`${game.tactics.field} field, ${deep} outside the circle`} viewBox="-70 -70 140 140">
+      <svg role="img" aria-label={`${preset.field} field, ${deep} outside the circle`} viewBox="-70 -70 140 140">
         <circle r="66" fill="#104234" stroke="#a6c7ab" strokeWidth=".8"/>
         <circle r="50" fill="#164f3b"/>
         <circle r="39" fill="#195640"/>
@@ -54,7 +55,8 @@ function FieldPreview({game,children}: {game: Game;children:ReactNode}) {
     </div>
     <div>
       <h3>{labels.field}</h3>
-      <span>{deep} outside the circle</span>
+      <span>{deep} outside the circle · Max {preset.outsideLimit}</span>
+      {frame.freeHit&&<span role="status">{preset.field} stays for the free hit. Choose the field for after it.</span>}
       {children}
     </div>
   </div>

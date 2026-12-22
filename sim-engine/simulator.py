@@ -295,7 +295,8 @@ class CricketSimulator:
                 label = f"{over}.{legal + 1}"
                 event = self._simulate_ball(
                     batter, bat[partner], bowler, self._pressure_index(runs, wickets, balls, target),
-                    over, legal + 1, label, free_hit, wickets
+                    over, legal + 1, label, free_hit, wickets,
+                    needed=target - runs if target is not None else None,
                 )
                 events.append(event)
                 value = event.outcome
@@ -356,7 +357,7 @@ class CricketSimulator:
         return result
 
     def _simulate_ball(self, batter, non_striker, bowler, pressure, over, ball_in_over,
-                       label, free_hit=False, wickets=0):
+                       label, free_hit=False, wickets=0, needed=None):
         a, b = batter.player, bowler.player
         bowl_type = b.bowl_type or "Medium"
         spin = bowl_type == "Spin"
@@ -405,6 +406,10 @@ class CricketSimulator:
             if draw < 0:
                 outcome = key
                 break
+        # Stop on the winning run before generating commentary, animation
+        # and figures. A boundary still earns its full allowance.
+        if needed in (1, 2) and outcome in (Outcome.TWO, Outcome.THREE):
+            outcome = Outcome.ONE if needed == 1 else Outcome.TWO
         runs = int(outcome.value) if outcome.value.isdigit() else int(outcome != Outcome.WICKET)
         batter.dots_in_row = batter.dots_in_row + 1 if outcome == Outcome.DOT else 0
         delivery = random.choice(DELIVERY_TYPES_SPIN if spin else
@@ -421,6 +426,8 @@ class CricketSimulator:
                           Outcome.NO_BALL: "Overstepped! One extra and a free hit.",
                           Outcome.BYE: "Past the keeper. One bye.",
                           Outcome.LEG_BYE: "Off the pad for a leg bye."}[outcome]
+            if outcome == Outcome.NO_BALL and needed == 1:
+                commentary = "Overstepped! The no-ball wins the match."
         else:
             commentary = self._get_commentary(outcome, a.name, b.name, delivery, batter.runs)
         x, z = self._get_landing(outcome)

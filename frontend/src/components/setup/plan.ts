@@ -2,11 +2,12 @@ import type { BowlerAllocation, MatchSetup, Player } from '@/types'
 import { MAX_OVERS_PER_BOWLER } from '@/types'
 import { autoAssignOvers } from '@/lib/localSim'
 import { formats } from '@/game/engine'
+import { teamRoles, type TeamRoles } from '@/game/roles'
 
 export const stages = [
   ['Match', '/setup'],
   ['Teams', '/setup/teams'],
-  ['Captains', '/setup/captain'],
+  ['Roles', '/setup/captain'],
   ['Batting', '/setup/batting-order'],
   ['Overs', '/setup/bowling-overs'],
   ['Bowling', '/setup/bowling-order'],
@@ -46,6 +47,30 @@ function validPlan(plan: BowlerAllocation[] = [], team: Player[], overs: number,
     plan.reduce((total, x) => total + x.overs, 0) === overs
 }
 
+function validRoles(roles: TeamRoles, captain?: Player | null, vice?: Player | null, keeper?: Player | null) {
+  // Drafts saved before these two roles were added still have valid defaults.
+  return captain?.id === roles.captain.id && (!vice || vice.id === roles.viceCaptain.id) &&
+    (!keeper || keeper.id === roles.keeper.id)
+}
+
+// Preserve a partial allocation (for example, after moving a bowler to keeper).
+// The automatic plan totals the full innings, so its spare slots always suffice.
+function fillOvers(plan: BowlerAllocation[] = [], bowlers: Player[], overs: number, cap: number) {
+  const kept = plan.filter(x => bowlers.some(p => x.player_id === p.id))
+  let left = overs - kept.reduce((sum, x) => sum + x.overs, 0)
+  const defaults = autoAssignOvers(bowlers, cap, overs)
+  if (left < 0 || !validPlan(kept, bowlers, overs - left, cap)) return defaults
+  const totals = new Map(kept.map(x => [x.player_id, x.overs]))
+  for (const x of defaults) {
+    if (!left) break
+    const given = totals.get(x.player_id) ?? 0
+    const add = Math.min(left, Math.max(0, x.overs - given))
+    totals.set(x.player_id, given + add)
+    left -= add
+  }
+  return Array.from(totals, ([player_id, overs]) => ({ player_id, overs }))
+}
+
 // The earliest incomplete screen is safe to visit, but later screens
 // would read a stale or partial lineup from an edited draft.
 export function availableStage(s: Draft) {
@@ -53,10 +78,13 @@ export function availableStage(s: Draft) {
       !s.pitch || !pitchNames[s.pitch] || !s.time_of_play || !timeNames[s.time_of_play]) return 0
   if (squadIssue(s)) return 1
   const a = s.team_a!, b = s.team_b!
-  if (!a.some(p => p.id === s.captain_a?.id) || !b.some(p => p.id === s.captain_b?.id)) return 2
+  const rolesA = teamRoles(s, 'A'), rolesB = teamRoles(s, 'B')
+  if (!validRoles(rolesA, s.captain_a, s.vice_captain_a, s.keeper_a) ||
+      !validRoles(rolesB, s.captain_b, s.vice_captain_b, s.keeper_b)) return 2
   if (!sameXI(s.batting_order_a, a.map(p => p.id)) || !sameXI(s.batting_order_b, b.map(p => p.id))) return 3
   const cap = MAX_OVERS_PER_BOWLER[s.format]
-  if (!validPlan(s.bowling_plan_a, a, s.total_overs, cap) || !validPlan(s.bowling_plan_b, b, s.total_overs, cap)) return 4
+  if (!validPlan(s.bowling_plan_a, a.filter(p => p !== rolesA.keeper), s.total_overs, cap) ||
+      !validPlan(s.bowling_plan_b, b.filter(p => p !== rolesB.keeper), s.total_overs, cap)) return 4
   if (!sameXI(s.bowling_order_a, s.bowling_plan_a!.map(x => x.player_id)) ||
       !sameXI(s.bowling_order_b, s.bowling_plan_b!.map(x => x.player_id))) return 5
   return 7
@@ -65,23 +93,28 @@ export function availableStage(s: Draft) {
 export function fillLineups(s: Draft): MatchSetup {
   if (availableStage(s) < 2) throw Error('Complete match conditions and teams first.')
   const overs = s.total_overs!, cap = MAX_OVERS_PER_BOWLER[s.format!]
-  function fill(team: Player[], captain?: Player | null, batting?: Player[], plan?: BowlerAllocation[], order?: Player[]) {
+  function fill(side: 'A' | 'B', team: Player[], batting?: Player[], plan?: BowlerAllocation[], order?: Player[]) {
     // Keep every valid manual choice, including order when only quotas changed.
-    const allocations = plan && validPlan(plan, team, overs, cap) ? plan : autoAssignOvers(team, cap, overs)
+    const roles = teamRoles(s, side)
+    const bowlers = team.filter(p => p.id !== roles.keeper.id)
+    const allocations = fillOvers(plan, bowlers, overs, cap)
     const ids = allocations.map(x => x.player_id)
+    const retained = (order ?? []).filter(p => ids.includes(p.id))
+    const rotation = Array.from(new Set([...retained.map(p => p.id), ...ids]))
     return {
-      captain: team.find(p => p.id === captain?.id) ?? team[0],
+      ...roles,
       batting: batting && sameXI(batting, team.map(p => p.id)) ? batting : team,
       allocations,
-      bowling: order && sameXI(order, ids) ? order : ids.map(id => team.find(p => p.id === id)!),
+      bowling: rotation.map(id => team.find(p => p.id === id)!),
     }
   }
-  const a = fill(s.team_a!, s.captain_a, s.batting_order_a, s.bowling_plan_a, s.bowling_order_a)
-  const b = fill(s.team_b!, s.captain_b, s.batting_order_b, s.bowling_plan_b, s.bowling_order_b)
+  const a = fill('A', s.team_a!, s.batting_order_a, s.bowling_plan_a, s.bowling_order_a)
+  const b = fill('B', s.team_b!, s.batting_order_b, s.bowling_plan_b, s.bowling_order_b)
   return {
     ...s, format: s.format!, total_overs: overs, stadium: s.stadium!, pitch: s.pitch!, time_of_play: s.time_of_play!,
     team_a: s.team_a!, team_b: s.team_b!, team_a_name: s.team_a_name!.trim(), team_b_name: s.team_b_name!.trim(),
-    captain_a: a.captain, captain_b: b.captain, batting_order_a: a.batting, batting_order_b: b.batting,
+    captain_a: a.captain, captain_b: b.captain, vice_captain_a: a.viceCaptain, vice_captain_b: b.viceCaptain,
+    keeper_a: a.keeper, keeper_b: b.keeper, batting_order_a: a.batting, batting_order_b: b.batting,
     bowling_plan_a: a.allocations, bowling_plan_b: b.allocations, bowling_order_a: a.bowling, bowling_order_b: b.bowling,
     toss_winner: null, toss_decision: null,
   }

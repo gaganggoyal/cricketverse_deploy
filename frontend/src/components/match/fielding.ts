@@ -1,6 +1,6 @@
 import { Vector3 as V } from '@babylonjs/core/Maths/math.vector'
 import type { Delivery } from '@/game/engine'
-import { actionTimes, contact, field, finish, keeperStart, lerp, secondsAt, trajectory, unit, type Point } from '@/game/flight'
+import { actionTimes, contact, field, finish, keeperStart, lerp, outsideLimit, secondsAt, trajectory, unit, type Point } from '@/game/flight'
 
 const ease=(x:number)=>unit(x)**2*(3-2*unit(x))
 const turn=(a:number,b:number,t:number)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*ease(t)
@@ -122,18 +122,19 @@ export function fieldingPlan(e:Delivery,power:boolean) {
 
   // In the simulation a sector can be farther from the stock field than a
   // human can run. Set the relevant sweeper in that sector BEFORE delivery,
-  // preserving the two outside stations during the powerplay.
+  // preserving the outside limit in each fielding phase.
   const stations=field(e,power).map(p=>V.FromArray(p))
+  const firstDeep=stations.length-outsideLimit(e,power)
   const window=pickup-.19-(reaching?.45:0)
   const reach=Math.max(1,(window-.42)*7.1)
   let index=-1, distance=Infinity
   for(let i=1;i<stations.length;i++){
     const start=stations[i]
-    if(reaching&&power&&i<8)continue
+    if(reaching&&i<firstDeep)continue
     const d=V.Distance(start,stop)
     // Test the actual interpolated station. An oblique sprint towards a
-    // catch can still put a third fielder outside the powerplay circle.
-    if(collect&&power&&i<8&&d>reach&&V.Lerp(stop,start,reach/d).length()>26)continue
+    // catch can still put an extra fielder outside the circle.
+    if(collect&&i<firstDeep&&d>reach&&V.Lerp(stop,start,reach/d).length()>26)continue
     if(d<distance){index=i;distance=d}
   }
   const start=stations[index]

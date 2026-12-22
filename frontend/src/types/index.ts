@@ -110,6 +110,10 @@ export interface MatchSetup {
 
   captain_a: Player | null
   captain_b: Player | null
+  vice_captain_a?: Player | null
+  vice_captain_b?: Player | null
+  keeper_a?: Player | null
+  keeper_b?: Player | null
 
   batting_order_a: Player[]
   batting_order_b: Player[]

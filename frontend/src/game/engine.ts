@@ -1,3 +1,4 @@
+import { teamRoles } from './roles'
 import { FRANCHISE_BY_ID } from '@/data/teams'
 import { PLAYER_BY_ID } from '@/data/players'
 import { FALLBACK_STADIUMS } from '@/data/stadiums'
@@ -19,6 +20,7 @@ export interface Delivery extends BallEvent {
   call: keyof typeof lines
   variant: number
   field: Tactics['field']
+  outsideLimit?: 2 | 4 | 5
   sector: string
   surface?: MatchSetup['pitch']
   spin?: boolean
@@ -105,7 +107,11 @@ function buildSchedule(m: MatchSetup, side: Side) {
   const players = team(m, side)
   const order = side === 'A' ? m.bowling_order_a : m.bowling_order_b
   let plan = side === 'A' ? m.bowling_plan_a : m.bowling_plan_b
-  if (!plan?.length) plan = fallbackBowlingPlan(players, m.total_overs)
+  const {keeper} = teamRoles(m, side)
+  if (!plan?.length) plan = fallbackBowlingPlan(players.filter(p => p.id !== keeper.id), m.total_overs)
+  if (plan.some(row => row.player_id === keeper.id && row.overs > 0)) {
+    throw Error('Remove the designated wicketkeeper from the bowling plan for ' + nameOf(m, side))
+  }
   const ids = Array.from(new Set([...(order ?? []).map(p => p.id), ...plan.map(p => p.player_id)]))
   const list = ids.flatMap(id => {
     const n = plan.find(p => p.player_id === id)?.overs ?? 0
@@ -189,7 +195,8 @@ export function options(g: Game) {
   const f = current(g), index = Math.floor(f.balls / 6)
   const players = team(g.setup, opposite(f.side))
   if (g.state !== 'playing' || f.events.at(-1)?.over === index) return []
-  return players.filter(p => g.mode === 'daily' ? p.bowl_type : schedule(f.schedule.slice(index), f.schedule[index - 1], p.id))
+  const {keeper} = teamRoles(g.setup, opposite(f.side))
+  return players.filter(p => g.mode === 'daily' ? p.bowl_type && p.id !== keeper.id : schedule(f.schedule.slice(index), f.schedule[index - 1], p.id))
 }
 export function setBowler(g: Game, id: string): Game {
   if (!options(g).some(p => p.id === id)) return g
@@ -219,6 +226,18 @@ export function phaseOf(g: Game, over = Math.floor(current(g).balls / 6)) {
   return phase < (overs === 50 ? .2 : .30) ? 'Powerplay' : phase >= (overs === 50 ? .8 : .75) ? 'Death overs' : 'Middle overs'
 }
 
+// No-balls in this engine are front-foot faults with no change of striker.
+// Retain the actual field through any intervening wides or further no-balls.
+// A new preset can still be queued for the next ordinary delivery.
+export function fieldFor(g: Game): Pick<Delivery, 'field' | 'outsideLimit'> {
+  const f = current(g)
+  const phase = phaseOf(g)
+  return {
+    field: (f.freeHit && f.events.at(-1)?.field) || g.tactics.field,
+    outsideLimit: phase === 'Powerplay' ? 2 : g.setup.format === 'ODI' && phase === 'Middle overs' ? 4 : 5,
+  }
+}
+
 export function chances(g: Game): [Outcome, number][] {
   const m = g.setup, f = current(g), t = g.tactics
   const a = batting(m, f.side)[f.striker], b = nextBowler(g)
@@ -232,7 +251,8 @@ export function chances(g: Game): [Outcome, number][] {
   const skill = clamp((a.bat_avg - 30) / 100 + (a.form - 80) / 350 + (affinity - 1) * .5, -.23, .2)
   const threat = clamp((28 - (b.bowl_avg || 40)) / 65, -.23, .22)
   const intent = t.intent === 'Attack' ? 1 : t.intent === 'Anchor' ? -1 : 0
-  const field = t.field === 'Catching' ? 1 : t.field === 'Boundary' ? -1 : 0
+  const preset = fieldFor(g).field
+  const field = preset === 'Catching' ? 1 : preset === 'Boundary' ? -1 : 0
   const attack = clamp((a.bat_sr - 130) / 115, -.48, .38) + (a.bat_style === 'aggressive' ? .05 : a.bat_style === 'defensive' ? -.04 : 0) + (chase ? .15 : 0)
   const venue = clamp(1 + ((m.stadium?.avg_first_innings_score ?? 170) - 170) / 200, .9, 1.1)
   const pace = clamp(1 + attack + skill * .5 + ((b.bowl_economy || 8) - 7.5) / 20, .5, 1.48)
@@ -249,9 +269,16 @@ export function chances(g: Game): [Outcome, number][] {
   if (len === 'Full') { p4 *= 1.22; risk *= 1.22 }
   if (len === 'Change-up') { p4 *= .9; risk *= intent === 1 ? 1.2 : .82 }
   const singles = (odi ? .358 : .393) - field * .044 - intent * .036 + (len === 'Change-up' ? .04 : 0)
+  // A running chase ends with the winning run. Fold longer runs into that
+  // outcome before sampling so forecasts, commentary and replays agree.
+  // Boundaries are credited in full.
+  const need = f.target ? f.target - f.score : Infinity
+  const twos = .064, threes = .0025
   const weights: [Outcome, number][] = [
     ['WD', len === 'Yorker' ? .072 : .032], ['NB', .008], ['B', .004], ['LB', .011],
-    ['W', f.freeHit ? .003 : risk], ['6', p6], ['4', p4], ['3', .0025], ['2', .064], ['1', singles],
+    ['W', f.freeHit ? .003 : risk], ['6', p6], ['4', p4], ['3', need < 3 ? 0 : threes],
+    ['2', need === 1 ? 0 : need === 2 ? twos + threes : twos],
+    ['1', need === 1 ? singles + twos + threes : singles],
   ]
   const mass = weights.reduce((sum, [, w]) => sum + w, 0)
   return [...weights.map(([o, w]): [Outcome, number] => [o, w * Math.min(1, .93 / mass)]), ['0', 1 - Math.min(.93, mass)]]
@@ -324,12 +351,14 @@ export function bowl(g: Game, draw?: () => number): Game {
   if (call === '6' && type === 'Short') call = 'shortSix'
   if (call === '4' && type === 'Full') call = 'fullFour'
   if (!out && call === outcome && prev.partnership < 50 && f.partnership >= 50) call = 'partnership'
-  if (call === '0' && ball === 6) {
-    const overRuns = prev.events.filter(e => e.over === over).reduce((n,e) => n+e.runs,0)
+  if (outcome === '0' && ball === 6) {
+    const overRuns = prev.events.filter(e => e.over === over && e.outcome !== 'B' && e.outcome !== 'LB').reduce((n,e) => n+e.runs,0)
     if (overRuns === 0) call = 'maiden'
     else if (overRuns >= 18) call = 'expensive'
   }
-  const variant = (prev.events.filter(e => e.call === call).length + (g.initialSeed % lines[call].length)) % lines[call].length
+  let variant = (prev.events.filter(e => e.call === call).length + (g.initialSeed % lines[call].length)) % lines[call].length
+  if (call === 'WD' && done) variant = 1 // No repeat delivery after a winning wide.
+  if (call === '1' && (done || ball === 6) && variant === 4) variant = 5 // Strike does not change.
   const sectors = ['long off','extra cover','point','third','fine leg','square leg','midwicket','long on']
   const sector = pick(type === 'Short' ? [2,5,6] : extra ? [3,4] : [0,1,1,2,3,4,5,6,7])
   const angle = (sector + .25 + random() * .5) * Math.PI / 4
@@ -340,7 +369,7 @@ export function bowl(g: Game, draw?: () => number): Game {
     outcome, over, ball, label: `${over}.${ball}`, runs, free_hit: prev.freeHit,
     surface:m.pitch, spin,
     batter: bat.name, non_striker: f.batting[prev.partner].name, bowler: b.name, is_wicket: out, ...(dismissal ? {wicket_type: dismissal} : {}),
-    score: f.score, wickets: f.wickets, speed_kmh: speed, delivery_type: type, call, variant, field: g.tactics.field,
+    score: f.score, wickets: f.wickets, speed_kmh: speed, delivery_type: type, call, variant, ...fieldFor(g),
     commentary: `${type}${info}. ${dismissal&&call!==dismissal?dismissal+'! ':''}${lines[call][variant]}`,
     sector: sectors[sector], animation_key: dismissal ?? outcome,
     landing: { x: Math.sin(angle) * distance, z: Math.cos(angle) * distance },

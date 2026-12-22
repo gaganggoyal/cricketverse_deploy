@@ -3,13 +3,26 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const {
   createGame,quickSetup,bowl,legal,chances,current,formats,nextBowler,setBowler,options,
-  startChase,advance,result,requiredRate
+  startChase,advance,result,requiredRate,fieldFor
 }=require('../src/game/engine')
 const {snapshot}=require('../src/game/save')
 const {newCup,finishFixture,gameFor}=require('../src/game/cup')
 const {contact,release,finish,trajectory,field}=require('../src/game/flight')
 const lines=require('../src/data/broadcast.json')
 function start(format='T5',seed=100) {return createGame(quickSetup('MI','CSK',format),'test',seed)}
+test('an appointed keeper stays behind the stumps in defaults, daily choices and explicit plans',()=>{
+  const m=quickSetup()
+  const keeper=m.team_b.find(p=>p.bowl_type)
+  m.keeper_b=keeper
+  for(const mode of ['match','daily']){
+    const g=createGame(m,mode,123,mode)
+    assert.ok(!current(g).schedule.includes(keeper.id))
+    assert.ok(!options(g).some(p=>p.id===keeper.id))
+    assert.equal(setBowler(g,keeper.id),g)
+  }
+  m.bowling_plan_b=[{player_id:keeper.id,overs:1}]
+  assert.throws(()=>createGame(m,'plan',123),/designated wicketkeeper/)
+})
 function roll(game,target,rest=.5) {
   let n=0
   for(const [o,w] of chances(game)){
@@ -47,6 +60,75 @@ test('free-hit run out never credits the bowler',()=>{
   assert.equal(f.bowling[0].wickets,0)
   assert.equal(f.wickets,1)
   assert.equal(f.striker,2)
+})
+test('a queued field waits through a free hit including replacement deliveries',()=>{
+  let game=roll(start(),'NB')
+  const odds=chances(game)
+  game={...game,tactics:{...game.tactics,field:'Boundary'}}
+  assert.deepEqual(chances(game),odds)
+  for(const result of ['WD','NB','WD','0']){
+    assert.equal(fieldFor(game).field,'Balanced')
+    game=roll(game,result)
+    const event=current(game).events.at(-1)
+    assert.equal(event.free_hit,true)
+    assert.equal(event.field,'Balanced')
+  }
+  assert.equal(fieldFor(game).field,'Boundary')
+  assert.equal(current(roll(game,'0')).events.at(-1).field,'Boundary')
+})
+test('running stops on the winning run, with the same outcomes in forecasts, commentary and the card',()=>{
+  for(const need of [1,2]){
+    let game=start()
+    if(need===2)game=roll(game,'1')
+    while(game.state==='playing')game=roll(game,'0')
+    game=startChase(game)
+    const odds=new Map(chances(game))
+    assert.equal(odds.get('3'),0)
+    if(need===1)assert.equal(odds.get('2'),0)
+    assert.ok(Math.abs([...odds.values()].reduce((a,b)=>a+b,0)-1)<1e-12)
+    // Sample the leading edge of the running outcomes where the old triple was.
+    const draw=['WD','NB','B','LB','W','6','4'].reduce((n,o)=>n+odds.get(o),.0001)
+    const win=bowl(game,()=>draw), f=current(win)
+    assert.equal(result(win).side,'B')
+    assert.equal(f.score,need)
+    assert.equal(f.events[0].outcome,String(need))
+    assert.equal(f.events[0].call,String(need))
+    assert.equal(f.batting[0].runs,need)
+    assert.equal(f.bowling[0].runs,need)
+    assert.equal(snapshot(win).innings[1].score,need)
+    for(const boundary of ['4','6'])assert.equal(current(roll(game,boundary)).score,Number(boundary))
+    if(need===1)assert.doesNotMatch(current(roll(game,'WD')).events[0].commentary,/again/)
+  }
+})
+test('a maiden excludes byes and leg byes but charges wides and no balls',()=>{
+  for(const extra of ['B','LB','WD','NB']){
+    let game=roll(start(),extra)
+    game={...game,tactics:{...game.tactics,length:'Yorker'}}
+    while(current(game).balls<6)game=roll(game,'0')
+    const frame=current(game)
+    assert.equal(frame.score,1)
+    assert.equal(frame.events.at(-1).call,legal(extra)?'maiden':'yorker')
+  }
+})
+test('all-out endings stop on ten wickets and count the full quota for tournament run rates',()=>{
+  for(const format of Object.keys(formats)){
+    const cup=newCup('Final',format,'League',['MI','CSK','RCB','RR'])
+    const fixture=cup.fixtures[0]
+    let game=roll(gameFor(cup,fixture),'1')
+    for(let innings=0;innings<2;innings++){
+      if(innings)game=startChase(game)
+      for(let i=0;i<10;i++)game=roll(game,'W')
+      const frame=current(game)
+      assert.equal(frame.batting.length,11)
+      assert.equal(frame.batting.filter(p=>p.out).length,10)
+      assert.equal(frame.wickets,10)
+      assert.equal(frame.balls,innings?10:11)
+      assert.equal(bowl(game),game)
+    }
+    assert.equal(result(game).margin,'1 run')
+    const score=finishFixture(cup,game).fixtures[0].score
+    assert.deepEqual(score.map(f=>f.balls),[formats[format]*6,formats[format]*6])
+  }
 })
 test('a winning boundary earns the bat raise in an unscripted chase, including on a replay',()=>{
   const {reaction}=require('../src/components/match/reactions')

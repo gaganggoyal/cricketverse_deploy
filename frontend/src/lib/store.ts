@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist, createJSONStorage } from 'zustand/middleware'
+import type { TeamRoles } from '@/game/roles'
 import { MatchSetup, InningsState, MatchResult, BallEvent, BatterLive, BowlerLive, Player, Stadium, Outcome, BowlerAllocation } from '@/types'
 
 // ─────────────────────────────────────────────
@@ -16,8 +17,7 @@ interface SetupStore {
   setTeamA: (players: Player[], name?: string) => void
   setTeamB: (players: Player[], name?: string) => void
   setKit: (side: 'a' | 'b', name?: string) => void
-  setCaptainA: (p: Player) => void
-  setCaptainB: (p: Player) => void
+  setRoles: (side: 'A' | 'B', roles: TeamRoles) => void
   setBattingOrderA: (players: Player[]) => void
   setBattingOrderB: (players: Player[]) => void
   setBowlingPlanA: (plan: BowlerAllocation[]) => void
@@ -48,17 +48,24 @@ export const useSetupStore = create<SetupStore>()(persist((set) => ({
   setTimeOfPlay: (time_of_play) =>
     set((s) => ({ setup: { ...s.setup, time_of_play: time_of_play as any } })),
   setTeamA: (team_a, team_a_name) =>
-    set((s) => ({ setup: { ...s.setup, team_a, captain_a:null, batting_order_a:[], bowling_plan_a:[], bowling_order_a:[], ...(team_a_name !== undefined ? { team_a_name } : {}) } })),
+    set((s) => ({ setup: { ...s.setup, team_a, captain_a:null, vice_captain_a:null, keeper_a:null,
+      batting_order_a:[], bowling_plan_a:[], bowling_order_a:[], ...(team_a_name !== undefined ? { team_a_name } : {}) } })),
   setTeamB: (team_b, team_b_name) =>
-    set((s) => ({ setup: { ...s.setup, team_b, captain_b:null, batting_order_b:[], bowling_plan_b:[], bowling_order_b:[], ...(team_b_name !== undefined ? { team_b_name } : {}) } })),
+    set((s) => ({ setup: { ...s.setup, team_b, captain_b:null, vice_captain_b:null, keeper_b:null,
+      batting_order_b:[], bowling_plan_b:[], bowling_order_b:[], ...(team_b_name !== undefined ? { team_b_name } : {}) } })),
   setKit: (side, name) =>
     set((s) => ({ setup: { ...s.setup, [side==='a'?'kit_a':'kit_b']:name } })),
-  setCaptainA: (captain_a) => set((s) => ({ setup: { ...s.setup, captain_a } })),
-  setCaptainB: (captain_b) => set((s) => ({ setup: { ...s.setup, captain_b } })),
+  setRoles: (side, { captain, viceCaptain, keeper }) => set(({ setup }) => ({
+    setup: side === 'A'
+      ? { ...setup, captain_a: captain, vice_captain_a: viceCaptain, keeper_a: keeper }
+      : { ...setup, captain_b: captain, vice_captain_b: viceCaptain, keeper_b: keeper },
+  })),
   setBattingOrderA: (batting_order_a) => set((s) => ({ setup: { ...s.setup, batting_order_a } })),
   setBattingOrderB: (batting_order_b) => set((s) => ({ setup: { ...s.setup, batting_order_b } })),
-  setBowlingPlanA: (bowling_plan_a) => set((s) => ({ setup: { ...s.setup, bowling_plan_a, bowling_order_a:[] } })),
-  setBowlingPlanB: (bowling_plan_b) => set((s) => ({ setup: { ...s.setup, bowling_plan_b, bowling_order_b:[] } })),
+  // Validation compares the order with the allocated players. Retaining the
+  // original order lets fillLineups preserve the relative order of returning bowlers.
+  setBowlingPlanA: (bowling_plan_a) => set((s) => ({ setup: { ...s.setup, bowling_plan_a } })),
+  setBowlingPlanB: (bowling_plan_b) => set((s) => ({ setup: { ...s.setup, bowling_plan_b } })),
   setBowlingOrderA: (bowling_order_a) => set((s) => ({ setup: { ...s.setup, bowling_order_a } })),
   setBowlingOrderB: (bowling_order_b) => set((s) => ({ setup: { ...s.setup, bowling_order_b } })),
   setToss: (toss_winner, toss_decision) => set((s) => ({ setup: { ...s.setup, toss_winner, toss_decision } })),

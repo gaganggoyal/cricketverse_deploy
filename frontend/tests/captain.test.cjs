@@ -4,7 +4,8 @@ const assert=require('node:assert/strict')
 global.React=require('react')
 const {create,act}=require('react-test-renderer')
 const {Arena}=require('../src/components/arena/Arena')
-const {createGame,quickSetup,current,bowl,chances,nextBowler,phaseOf}=require('../src/game/engine')
+const {createGame,quickSetup,current,bowl,chances,nextBowler,phaseOf,fieldFor}=require('../src/game/engine')
+const {fieldingPlan}=require('../src/components/match/fielding')
 const {field}=require('../src/game/flight')
 const {persisted}=require('../src/game/save')
 const memory=new Map()
@@ -89,6 +90,34 @@ test('the striker overlay shows only scoring shots and the estimates follow the 
   }
   assert.equal(read().seed,game.seed)
   assert.deepEqual(current(read()).events,current(game).events)
+  assert.equal(read().tactics.field,'Catching')
+  assert.equal(find({'aria-label':'Balanced field, 2 outside the circle'}).type,'svg')
+  assert.match(find({className:'qc-plan-field'}).findByProps({role:'status'}).children.join(''),/Balanced stays for the free hit/)
+})
+
+test('ODI and short-format fields respect the phase limit, including adjusted sweeper positions',()=>{
+  const outside=points=>points.filter(([x,,z])=>Math.hypot(x,z)>27).length
+  for(const [format,over,limit] of [['T5',0,2],['T10',3,5],['T20',5,2],['T20',6,5],
+    ['ODI',9,2],['ODI',10,4],['ODI',39,4],['ODI',40,5]]){
+    let game=createGame(quickSetup('MI','CSK',format),'limits',182)
+    for(let i=0;i<over*6;i++)game=bowl(game,()=>.99)
+    for(const preset of ['Boundary','Catching','Balanced']){
+      const state={...game,tactics:{...game.tactics,field:preset}}
+      const plan=fieldFor(state)
+      assert.equal(plan.outsideLimit,limit)
+      if(preset==='Boundary')assert.equal(outside(field(plan)),limit)
+      const e=current(bowl(state)).events.at(-1)
+      assert.deepEqual(field(e),field(plan))
+      for(let i=0;i<16;i++){
+        const angle=i*Math.PI/8
+        const caught={...e,outcome:'W',wicket_type:'Caught',is_wicket:true,runs:0,landing:{x:56*Math.sin(angle),z:56*Math.cos(angle)}}
+        const play=fieldingPlan(caught,phaseOf(game)==='Powerplay')(0)
+        const before=field(caught)
+        before[play.index]=play.position.asArray()
+        assert.ok(outside(before)<=limit,format+' over '+(over+1)+' '+preset)
+      }
+    }
+  }
 })
 
 test('an over pause survives a sixth-ball six and automatic replay, then unlocks the next bowler',t=>{

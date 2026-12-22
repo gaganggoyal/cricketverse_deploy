@@ -110,15 +110,16 @@
 .qc-wizard select { cursor: pointer; text-overflow: ellipsis }
 .qc-wizard input::placeholder { color: #a5b4c8 }
 .qc-wizard .setup-label { display: block; color: var(--muted); margin-bottom: 10px; font-size: 13px }
-.qc-wizard .setup-label input { margin-top: 5px }
-.qc-wizard .setup-formats, .qc-wizard .setup-weather, .qc-wizard .setup-switch, .qc-wizard .setup-captains {
+.qc-wizard .setup-label :is(input,select) { margin-top: 5px }
+.qc-wizard .setup-formats, .qc-wizard .setup-weather, .qc-wizard .setup-switch {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 9px;
 }
 .qc-wizard .setup-weather { grid-template-columns: repeat(3, minmax(0, 1fr)) }
 .qc-wizard .setup-switch { grid-template-columns: 1fr 1fr; margin-bottom: 16px }
-.qc-wizard .setup-captains { grid-template-columns: minmax(0, 1fr); gap: 6px }
+.qc-wizard .setup-roles .setup-kit { margin-bottom: 16px }
+.qc-wizard .setup-roles select { font-size: 16px }
 .qc-wizard [aria-pressed], .qc-wizard :is(.setup-list, .setup-presets) button, .qc-wizard .setup-presets a {
   border-radius: 9px;
   padding: 12px 4px;
@@ -155,7 +156,7 @@
 .qc-wizard .setup-ground p { display: flex; gap: 7px; align-items: center; font-size: 13px }
 .qc-wizard .setup-ground svg { color: var(--lime) }
 .qc-wizard .setup-ground strong { font: italic 800 30px/1 var(--display); text-transform: uppercase }
-.qc-wizard .setup-banner, .qc-wizard .setup-roster, .qc-wizard .setup-list li, .qc-wizard .setup-captains button {
+.qc-wizard .setup-banner, .qc-wizard .setup-roster, .qc-wizard .setup-list li {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -216,8 +217,7 @@
 .qc-wizard .setup-watch input { width: 20px; min-height: 20px; flex: none; accent-color: var(--lime) }
 .qc-wizard .setup-list { margin-top: 12px }
 .qc-wizard .setup-list li { padding-block: 9px; border-top: 1px solid var(--border) }
-.qc-wizard .setup-captains button { padding: 9px 12px; text-align: left }
-.qc-wizard .setup-captains button > div, .qc-wizard .setup-list li > div { flex: 1; overflow-wrap: anywhere; font-weight: 600 }
+.qc-wizard .setup-list li > div { flex: 1; overflow-wrap: anywhere; font-weight: 600 }
 .qc-wizard .setup-list span { width: 21px; color: var(--lime); text-align: center; font-weight: 700 }
 .qc-wizard .setup-list button {
   padding: 0;
@@ -232,6 +232,21 @@
 .qc-wizard .setup-xi li { padding-block: 7px }
 .qc-wizard .setup-xi b { color: var(--lime) }
 .qc-wizard summary { padding-top: 12px; cursor: pointer; font-weight: 610; color: var(--lime) }
+.qc-wizard .setup-profile { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.qc-wizard .setup-profile summary { padding-top: 0; min-height: 44px; color: var(--cream) }
+.qc-wizard .setup-profile summary::marker { color: var(--lime) }
+.qc-wizard .setup-profile dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
+  margin-top: 7px;
+  gap: 9px;
+  border-radius: 8px;
+  background: #0a1422;
+  padding: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.qc-wizard .setup-profile dt { color: var(--muted); font-size: 12px }
+.qc-wizard .setup-profile dd { font-weight: 700 }
 .qc-wizard .setup-adjust { margin-top: 22px; justify-content: center; gap: 14px 22px; color: var(--muted) }
 .qc-wizard .setup-adjust a { color: var(--lime); padding-block: 8px }
 .qc-wizard .setup-adjust a:hover, .qc-wizard .setup-roster button:hover { text-decoration: underline }
@@ -308,6 +323,8 @@
   .qc-wizard .setup-weather { grid-template-columns: 1fr 1fr }
   .qc-wizard .setup-ground { min-height: 130px }
   .qc-wizard .setup-list li { gap: 7px }
+  .qc-wizard .setup-list button { width: 44px; height: 44px }
+  .qc-wizard .setup-list select { min-height: 44px }
 }
 @media (max-width: 375px) {
   .qc-wizard .setup-heading nav button[aria-current] b { display: none }

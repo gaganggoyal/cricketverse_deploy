@@ -5,6 +5,7 @@ import { useSetupStore } from '@/lib/store'
 import { WizardHeader, WizardFooter } from '@/components/setup/WizardShell'
 import { availableStage } from '@/components/setup/plan'
 import { autoAssignOvers } from '@/lib/localSim'
+import { teamRoles } from '@/game/roles'
 import { MAX_OVERS_PER_BOWLER } from '@/types'
 
 export default function BowlingOversPage() {
@@ -14,9 +15,20 @@ export default function BowlingOversPage() {
 
   useEffect(() => {
     // Fill once on entry. Emptying a plan manually must leave it editable.
-    const draft = useSetupStore.getState().setup
-    if (!draft.bowling_plan_a?.length) setBowlingPlanA(autoAssignOvers(draft.team_a!, cap, total))
-    if (!draft.bowling_plan_b?.length) setBowlingPlanB(autoAssignOvers(draft.team_b!, cap, total))
+    const { setup: draft, setRoles } = useSetupStore.getState()
+    for (const side of ['A', 'B'] as const) {
+      const home = side === 'A'
+      const roles = teamRoles(draft, side)
+      if (!(home ? draft.keeper_a : draft.keeper_b)) setRoles(side, roles)
+      const { keeper } = roles
+      const team = (home ? draft.team_a : draft.team_b)!
+      const plan = home ? draft.bowling_plan_a : draft.bowling_plan_b
+      const assign = home ? setBowlingPlanA : setBowlingPlanB
+      if (!plan?.length) assign(autoAssignOvers(team.filter(p => p !== keeper), cap, total))
+      // Editing roles can move a bowler behind the stumps. Keep the other
+      // allocations so the user only needs to reassign that player's overs.
+      else if (plan.some(x => x.player_id === keeper.id)) assign(plan.filter(x => x.player_id !== keeper.id))
+    }
   }, [cap, total, setBowlingPlanA, setBowlingPlanB])
 
   return <>
@@ -27,6 +39,7 @@ export default function BowlingOversPage() {
         const home = side === 'a'
         const plan = (home ? setup.bowling_plan_a : setup.bowling_plan_b) ?? []
         const team = home ? setup.team_a! : setup.team_b!
+        const keeper = teamRoles(setup, home ? 'A' : 'B').keeper
         const assign = home ? setBowlingPlanA : setBowlingPlanB
         const remaining = total - plan.reduce((sum, p) => sum + p.overs, 0)
         function adjust(id: string, delta: number) {
@@ -41,10 +54,14 @@ export default function BowlingOversPage() {
           <h2>{home ? setup.team_a_name : setup.team_b_name}</h2>
           <div className="setup-roster">
             <strong role="status">{remaining ? remaining + ' remaining' : 'All overs assigned'}</strong>
-            <button onClick={() => assign(autoAssignOvers(team, cap, total))}>Auto-assign</button>
+            <button onClick={() => assign(autoAssignOvers(team.filter(p => p !== keeper), cap, total))}>Auto-assign</button>
           </div>
           <ol className="setup-list">
             {team.map(p => {
+              if (p === keeper) return <li key={p.id}>
+                <div>{p.name}<small>Wicketkeeper</small></div>
+                <span>WK</span>
+              </li>
               const overs = plan.find(x => x.player_id === p.id)?.overs ?? 0
               return <li key={p.id}>
                 <div>{p.name}<small>{p.role}{p.bowl_type && ' · ' + p.bowl_type}</small></div>
