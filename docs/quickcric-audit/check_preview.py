@@ -77,8 +77,11 @@ def check():
     for file in (FRONTEND / "public/arena").iterdir():
         if file.is_file() and not file.name.startswith("."):
             assets.paths.add("/arena/" + file.name)
-    assets.paths.update({"/sw.js", "/commentary/open-0.mp3", "/commentary/4-0.mp3",
-                         "/commentary/Stumped-0.mp3", "/commentary/show-bowled-0.mp3"})
+    assets.paths.add("/sw.js")
+    calls = {"/commentary/" + quote(file.name) for file in (FRONTEND / "public/commentary").glob("*.mp3")}
+    assert {"/commentary/open-0.mp3", "/commentary/4-0.mp3", "/commentary/Stumped-0.mp3",
+            "/commentary/show-bowled-0.mp3"} <= calls
+    assets.paths.update(calls)
     for path in sorted(assets.paths):
         _, headers = get(path, media=path.endswith(".mp3"))
         assert headers.get_content_type() != "text/html", path
