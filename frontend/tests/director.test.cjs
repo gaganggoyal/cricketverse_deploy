@@ -96,6 +96,19 @@ test('Player follows the delivery arm, keeps the ball in frame through the cut a
   }
 })
 
+test('Player cuts to the right participant only after the decision and leaves run-outs at the crease',()=>{
+  for(const e of events){
+    const plan=fieldingPlan(e,false)
+    const lens=t=>direct(e,t,'player',plan?.(t).ball??trajectory(e,t),[e.landing.x,0,-e.landing.z],true,plan?.(t))
+    const decision=lens(decisionTime(e))
+    assert.ok(!['acknowledgement','celebration'].includes(decision.name))
+    if(e===drive||e===six)assert.equal(lens(.96).name,'acknowledgement')
+    if([caught,bowled,stumped].includes(e))assert.equal(lens(.96).name,'celebration')
+    if(e===runout)assert.equal(lens(.96).name,'crease')
+    assert.deepEqual(lens(decisionTime(e)),decision)
+  }
+})
+
 test('the ball clears the score strip at release, bounce, impact and every decisive play in 16:9',t=>{
   global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
   global.ResizeObserver=class {observe(){} disconnect(){}}

@@ -48,6 +48,24 @@ test('free-hit run out never credits the bowler',()=>{
   assert.equal(f.wickets,1)
   assert.equal(f.striker,2)
 })
+test('a winning boundary earns the bat raise in an unscripted chase, including on a replay',()=>{
+  const {reaction}=require('../src/components/match/reactions')
+  const {showcase}=require('../src/game/engine')
+  for(const run of ['4','6']){
+    let game={...showcase(),showcase:undefined}
+    game=roll(game,run)
+    const ordinary=current(game).events[0]
+    assert.equal(reaction(ordinary,.96).lift,0)
+    assert.equal(reaction({...ordinary,call:'fifty'},.96).lift,1)
+    assert.equal(reaction({...ordinary,call:'hundred'},.96).lift,1)
+    while(game.state==='playing')game=roll(game,run)
+    const last=JSON.parse(JSON.stringify(current(game).events.at(-1)))
+    assert.equal(last.cue,undefined)
+    assert.equal(last.winningBoundary,true)
+    assert.equal(reaction(last,finish),undefined)
+    assert.equal(reaction(last,.96).lift,1)
+  }
+})
 test('final ball tie, successful wide and partial chase end exactly once',()=>{
   let g=start()
   for(let i=0;i<30;i++)g=roll(g,'0')

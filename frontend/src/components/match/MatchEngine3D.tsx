@@ -16,6 +16,7 @@ import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTextur
 import { contact, decisionTime, deliveryPhysics, field, finish, keeperBall, keeperStation, lerp, release, secondsAt, stumping, trajectory, unit, type Point } from '@/game/flight'
 import { runningPose, sculpt, shortHair, skinTone } from './athlete'
 import { bowlingPose } from './bowling'
+import { reaction } from './reactions'
 import { blinkAt, matchPortrait, playerNeck, portraitId, portraitSkin } from './portrait'
 import { collar, makeUniform, shirtNumber, type Limb } from './uniform'
 import { makeHelmet, makePad, makeBlade, makeGrip } from './equipment'
@@ -391,7 +392,11 @@ export class CricketEngine {
     }
     const pose=(t:number,e?:Delivery,running=0,metres=0,play?:FieldingPlay,groundBat=0)=>{
       const bowler=kind==='bowler', striker=kind==='striker'
-      closeHand?.(1-unit((t-release+.006)/.013))
+      const response=bowler||striker?reaction(e,t):undefined
+      const boundary=striker&&response?.actor==='batter'?response:undefined
+      const wicket=bowler&&response?.actor==='bowler'?response:undefined
+      const open=boundary?.open??0
+      closeHand?.(1-unit((t-release+.006)/.013),wicket?.turn)
       const miss=striker&&e?.wicket_type==='Stumped'
       if(e&&named)identify(bowler?e.bowler:striker?e.batter:e.non_striker)
       const hit=!!e && !['WD','NB','B','LB'].includes(e.outcome) && !['LBW','Bowled','Stumped'].includes(e.wicket_type??'')
@@ -422,20 +427,22 @@ export class CricketEngine {
       const dip=lunge?.brace ? .14-.085*running+.025*lunge.reach+.151*lunge.sink-.08*gather*(1-lunge.reach) :
         keeper?.384+.063*crouching-take*.12-(receive?.hands??0)*.12:isBat?(striker?.082:.046)-.042*running:ump?0:bowler?.025:
         .14-.085*running+.35*crouch-.085*gather*(1-crouch)+.06*followThrough
-      const waist=lerp(.975-dip + Math.abs(stride)*.049 - load*(yorker?.139:.085)+breath,(gait(0,0).y+gait(1,0).y)/2,blend)
+      const waist=lerp(.975-dip + Math.abs(stride)*.049 - load*(yorker?.139:.085)+breath+.041*open,(gait(0,0).y+gait(1,0).y)/2,blend)
       const celebrate=e?.is_wicket?unit((t-decisionTime(e)-.03)*17):0
+      const appeal=bowler&&e?.wicket_type==='Caught'?unit((t-finish-.006)/.032):celebrate
       // Stagger blinks between players and keep their eyes on the ball
       // through release, contact, the catch and the return.
-      const blink=blinkAt(t,profile)
-      portrait?.blink(blink)
+      const blink=boundary||wicket?unit(1-Math.abs(t-(boundary?.927:.947))/.004):blinkAt(t,profile)
+      const smile=wicket?wicket.turn:boundary?.lift??0
+      portrait?.expression(blink,smile)
       for(const eye of eyes)eye.scaling.y=1-.94*blink
-      const action=bowler?bowlingPose(e,t,gait,legBlend,celebrate):undefined
+      const action=bowler?bowlingPose(e,t,gait,legBlend,appeal):undefined
       const lean=keeper?.598+.15*crouching-.15*take+(close?.take??0)*.28:ump?.035:action?action.lean:
         isBat?lerp(striker?.255+.087*tap:.121,.18,carry)+load*(yorker?.36:.164)+.42*groundBat:
         .166+crouch*1.035+followThrough*.34-(fielding?.windup??0)*.29+.32*groundBat
       body.position.set(striker?.055*load:0,waist,keeper?-.073:striker?.12*load:0)
       const turn=striker ? .98-.94*unit((t-.402)*6.8)*(1-recover) : .56
-      body.rotation.set(lean, action?action.yaw:isBat?turn*(1-carry):-.22*stride,
+      body.rotation.set(lean-.215*open, action?action.yaw:isBat?turn*(1-carry)-.69*open:-.22*stride,
         action?action.roll:striker?.016+.09*load:0)
       // Counter-rotate at the neck so the eyes track the delivery even
       // as the front shoulder opens and the chest folds over the bat.
@@ -458,6 +465,14 @@ export class CricketEngine {
       if(striker&&e){
         head.rotation.y-=unit((t-contact)*8)*Math.atan2(e.landing.x,Math.max(12,8.15+e.landing.z))*(1-running)
         head.rotation.x+=.41*celebrate-(e.outcome==='6'?.4*unit((t-contact)*8):0)
+        if(boundary){
+          head.rotation.y=lerp(head.rotation.y,-.38+.47*boundary.lift,open)
+          head.rotation.x=lerp(head.rotation.x,-.03+.16*boundary.nod-.13*boundary.lift,open)
+        }
+      }
+      if(wicket){
+        head.rotation.y+=.65*wicket.turn
+        head.rotation.x+=.15*(wicket.pull-wicket.settle)
       }
       const swing=hit||miss?unit((t-contact+.055)/.11):0
       const loft=e?.outcome==='6'||e?.wicket_type==='Caught'
@@ -489,6 +504,15 @@ export class CricketEngine {
         const strike=v(.22,y+reach*Math.cos(impact),.79-reach*Math.sin(impact))
         const phase=unit(1-Math.abs(t-contact)/.052)
         hands.copyFrom(V.Lerp(hands,strike,phase*phase*(3-2*phase)))
+      }
+      if(boundary){
+        const {lift,settle}=boundary
+        const raise=lift*(1-.12*settle)
+        hands.copyFrom(V.Lerp(hands,v(.335+.19*raise,.88+.46*raise,.29+.09*lift),open))
+        // Rotate around the grip along a forward arc. Blending opposite
+        // direction vectors would snap the blade through the wrists.
+        const angle=-.12+2.97*lift-.16*lift*settle
+        dir.copyFrom(V.Lerp(dir,v(.17+.09*lift,-Math.cos(angle),Math.sin(angle)),open).normalize())
       }
       if(carry){
         // Carry the bat in one hand, lowering its toe to the strip when
@@ -553,7 +577,14 @@ export class CricketEngine {
         if (isBat) {
           grip=hands.add(dir.scale(i*.056))
           if(i>0&&groundBat)shoulder.z+=.096*groundBat
-          bend=elbowAt(shoulder,grip,v(.84*i,i<0?.76-.73*follow-.44*load:-.43,i<0?.2+.74*follow+.36*load:-.84))
+          const pole=v(.84*i,i<0?.76-.73*follow-.44*load:-.43,i<0?.2+.74*follow+.36*load:-.84)
+          if(boundary&&i<0){
+            const {pump,lift}=boundary
+            grip=V.Lerp(grip,v(-.265-.09*pump,.88+.23*lift+.38*pump,.24+.15*pump),open)
+            pole.copyFrom(V.Lerp(pole,v(-.7,-.85,-.48),open))
+            handAxis=V.Lerp(dir,v(.96,-.21,.14),open).normalize()
+          }
+          bend=elbowAt(shoulder,grip,pole)
           if(i<0&&carry){
             grip=V.Lerp(grip,V.Lerp(shoulder.add(v(-.095,-.5,.08)),gait(j,6),running),carry)
             const pole=V.Lerp(v(-.12,-.26,-.115),gait(j,5).subtract(shoulder),running)

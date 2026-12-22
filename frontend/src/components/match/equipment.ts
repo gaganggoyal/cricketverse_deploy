@@ -301,6 +301,19 @@ export function makeBlade(scene:Scene):Mesh {
     const w=2*u-1
     return [new V(.045*w,y+.035*(1-abs(w)),-.0246),c]
   },false,true)
+  // The reverse is visible on a raised bat. Wrap the crest over the
+  // spine, following both the changing thickness and the milled edges.
+  const back=half.slice(0,4)
+  const arc=[...back.slice(1).reverse().map(([w,z])=>[-w,z]),...back]
+  bat.grid(arc.length-1,bands.length-1,(u,v)=>{
+    const [base,color]=bands[Math.round(v*(bands.length-1))]
+    const [w,z]=arc[Math.round(u*(arc.length-1))]
+    const y=base+.041*(1-Math.abs(w))
+    const i=rows.findIndex(row=>row[0]>=y)
+    const a=rows[i-1],b=rows[i]
+    const ridge=a[3]+(b[3]-a[3])*(y-a[0])/(b[0]-a[0])
+    return [new V(.054*w,y,ridge*z+.0008),color]
+  })
   bat.cap(new V(0,.29,0),profile.map(([w,z])=>new V(.048*w,.29,z*(z<0?.017:.016))),rubber)
   return bat.mesh(scene,'willow blade',.145)
 }

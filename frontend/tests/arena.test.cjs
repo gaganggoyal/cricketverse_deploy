@@ -172,6 +172,52 @@ test('Stats tracks a specific ball and a paused replay seeks to release, bounce 
 })
 
 
+test('the Player reaction shortcut seeks through the result without scoring or announcing twice',()=>{
+  const game=bowl(bowl(showcase()))
+  const {click,view,unmount}=mount(game)
+  click('Player')
+  click('Replay last ball')
+  click('Pause')
+  const calls=sound.length
+  const score=()=>view.root.findByProps({className:'qc-total'}).findByType('strong').children.join('')
+  click('Reaction')
+  assert.equal(view.root.findByProps({'aria-label':'Seek replay'}).props.value,.96)
+  assert.equal(score(),'4/0')
+  click('At batter')
+  assert.equal(score(),'0/0')
+  click('Reaction')
+  assert.equal(sound.length,calls)
+  click('Resume')
+  act(()=>tick(performance.now()+7400))
+  assert.equal(score(),'4/0')
+  assert.equal(current(game).events.length,2)
+  unmount()
+})
+
+test('only the Player close-up moves the result below the face and offers a reaction marker',()=>{
+  for(const ending of ['win','catch','saved']){
+    let game=showcase(ending)
+    for(let i=0;i<6;i++)game=bowl(game)
+    const {click,view,unmount}=mount(game)
+    try{
+      const close=ending!=='saved'
+      const compact=()=>view.root.findAllByProps({className:'qc-banner qc-portrait-result'}).length===1
+      const button=()=>view.root.findAllByType('button').some(b=>b.children[0]==='Reaction')
+      click('Player')
+      assert.equal(compact(),close)
+      click('TV')
+      assert.equal(compact(),false)
+      click('Replay last ball')
+      click('Pause')
+      assert.equal(button(),false)
+      click('Player')
+      assert.equal(button(),close)
+      click('Skip')
+      assert.equal(compact(),close)
+    }finally{unmount()}
+  }
+})
+
 test('TV plays each final-over ending to completion and the extra angle never duplicates a call',()=>{
   const realTimer=global.setTimeout
   let between

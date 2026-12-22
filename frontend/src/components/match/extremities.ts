@@ -188,6 +188,7 @@ export function glove(scene:Scene,side:number,style:'bat'|'keeper'|'bare',skin:s
 export function bowlingGrip(hand:Mesh) {
   const open=hand.getVerticesData('position')!
   const closed=new Float32Array(open)
+  const fist=new Float32Array(open)
   const points=new Float32Array(open.length)
   const normals=new Float32Array(open.length)
   const indices=hand.getIndices()!
@@ -201,14 +202,21 @@ export function bowlingGrip(hand:Mesh) {
     if(radius<.039){
       for(let j=0;j<3;j++)closed[k+j]*=.039/radius
     }
+    // With no ball in the palm the fingertips can curl back to the
+    // knuckles and the thumb can fold in across the index finger.
+    const thumb=Math.max(0,Math.min(1,(-x-.038)/.012))*palm
+    fist[k]=x+.033*thumb
+    fist[k+1]=y+.103*curl*curl+.025*thumb
+    fist[k+2]=z-.018*curl-.019*thumb
   }
   hand.setVerticesData('position',points,true)
   hand.setVerticesData('normal',normals,true)
-  let last=-1
-  return (strength:number)=>{
-    if(strength===last)return
+  let last=-1,clench=0
+  return (strength:number,empty=0)=>{
+    if(strength===last&&empty===clench)return
     last=strength
-    for(let k=0;k<points.length;k++)points[k]=open[k]+(closed[k]-open[k])*strength
+    clench=empty
+    for(let k=0;k<points.length;k++)points[k]=open[k]+(closed[k]-open[k])*strength+(fist[k]-open[k])*empty
     VertexData.ComputeNormals(points,indices,normals)
     hand.updateVerticesData('position',points,true)
     hand.updateVerticesData('normal',normals)

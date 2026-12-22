@@ -6,6 +6,7 @@ import { Analysis } from './Analysis'
 import { Brand } from './Brand'
 import { Picture, FrameMeter, type Quality } from './Picture'
 import { Telecast, short, type Camera, type Clip } from './Telecast'
+import { reactionActor, reactionPoint } from '@/components/match/reactions'
 import { advance, bowl, current, legal, nameOf, nextBowler, options, phaseOf, remaining, requiredRate, result, setBowler, showcase, startChase, type Delivery, type Frame, type Game, type Tactics } from '@/game/engine'
 import { launch, remember, snapshot } from '@/game/save'
 import { loadCup, record, storeCup } from '@/game/cup'
@@ -83,6 +84,8 @@ const Screen = forwardRef<ScreenRef,{game:Game;clip?:Clip;camera:Camera;paused:b
         <button aria-label="Back one frame" title="Back 1/60 second" onClick={()=>props.scrub(frameStep(props.clip!.e,progress,-1))}>−1f</button>
         {[['Release',release],['Bounce',deliveryPhysics(props.clip.e).landAt],['At batter',contact],reviewPoint(props.clip.e)].map(([label,at])=>
           <button key={label} onClick={()=>props.scrub(Number(at))}>{label}</button>)}
+        {props.camera==='Player'&&reactionActor(props.clip.e)&&
+          <button onClick={()=>props.scrub(reactionPoint)}>Reaction</button>}
         <button aria-label="Forward one frame" title="Forward 1/60 second" onClick={()=>props.scrub(frameStep(props.clip!.e,progress,1))}>+1f</button>
       </div>
     </div>:<div className="qc-progress"><div style={{width:(progress*100)+'%'}}/></div>}

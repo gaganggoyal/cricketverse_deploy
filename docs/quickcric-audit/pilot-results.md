@@ -1,10 +1,16 @@
 # QuickCric final-over pilot
 
-The local build includes a scripted six-ball broadcast, three possible finishes and a handoff to the live simulator. The fictional players use real-time 3D animation and remain visibly computer-generated in close-ups. The match uses captured running motion and real stadium sound alongside animated cricket actions and synthetic commentary. No production deployment, paid capture session or external recording session has taken place.
+The [live showcase](https://quickcric.online/match/showcase?view=players) includes a scripted six-ball broadcast, three possible finishes and a handoff to the live simulator. The fictional players use real-time 3D animation and remain visibly computer-generated in close-ups. The match uses captured running motion and real stadium sound alongside animated cricket actions and synthetic commentary. No paid capture or external recording session has taken place.
 
 [Watch the first delivery](players.mp4) to compare the batter at guard, the bowler's approach, the release and the defensive stroke. This offline render uses the Player camera, the game's Full quality meshes, colour textures and poses, and the opening audio mix. It approximates lighting, shadows and texture filtering. It omits the interface, normal mapping and animated spectator instances. It cannot establish browser frame rate or final WebGL appearance.
 
 The [player studies](../../assets/cricket/players.jpg) show separate Blender renders of [the two exported players](../../assets/cricket/README.md). They use Full quality face maps, including normal maps, and studio lighting.
+
+## Player reactions in the next build
+
+[Preview the wicket and winning six](reactions.mp4). This offline render pairs the new Player camera shots with two synthetic calls and stadium audio. It uses the same rendering approximations as the first delivery. The two shots are edited together for review.
+
+In **Player**, pause a replay of the fourth or sixth delivery in Take 1 and choose **Reaction**. Jump back to **Wicket** or **Rope** to check the timing against the decision. The bowler turns and clenches a fist after the wicket. The batter raises the bat for a winning boundary or a boundary that brings up fifty or a hundred. An ordinary boundary gets a nod. Run-outs stay with the crease camera.
 
 ## Watch and play
 
@@ -55,14 +61,16 @@ The app ships with the prepared player data. To rebuild the run cycle, install N
 
 ## Verification
 
-* 77 frontend tests passed. They cover three complete TV takes with automatic replays and call order, ten unscripted chases, pause and handoff before and after scoring, the delivery stride for pace and spin, bat contact, keeper takes, the boundary catch, returns, crowd movements, replay seeking, frame measurements, audio levels and local recordings. Microphone, storage, audio and browser APIs were simulated. Scene tests used Babylon's NullEngine.
+* 77 frontend tests passed for the release. The next build passed 82, including new checks for the reaction camera, bat grip, face position, replay controls and unscripted winning boundaries. The suite covers three complete TV takes with automatic replays and call order, ten unscripted chases, pause and handoff before and after scoring, the delivery stride for pace and spin, bat contact, keeper takes, the boundary catch, returns, crowd movements, replay seeking, frame measurements, audio levels and local recordings. Microphone, storage, audio and browser APIs were simulated. Scene tests used Babylon's NullEngine.
 * Player tests check the change of ends, kit deformation and rewind, skin weights, wrist taper, pad rotation, bat fit, close-up helmet clearance and blink reversal, face maps, hair, seam grip, foot placement, shoulder-to-wrist reach, arm clearance around the head and moving shadows. Additional checks keep the bowling arm segments at their assigned lengths, test the sleeve through an overhead lift and check the uniform stays visible after rewinding. The two GLBs passed Khronos validation and Blender reimport checks across 572 frames.
 * Camera tests project the ball into a 16∶9 viewport for the pilot deliveries plus a stumping and a run-out. At release, bounce, contact and the tested decisions, it cleared the reserved score-strip area in all five 3D views. Player also passed at 101 points from release to contact on each sampled delivery, including a wide. This checks positions only. Lighting, occlusion and smoothness require a display.
 * 29 Python tests passed. TypeScript, the production build and whitespace checks passed. The existing multipart deprecation and Browserslist warnings remain. The local preview uses the standalone server with public assets and static chunks copied into its build directory.
 * The local Player preview and all 18 portrait textures returned HTTP 200. A 4,096-byte range of the audio mix returned HTTP 206. The 8.3-second offline clip decoded successfully with 249 video frames at 1280 × 720 and an AAC audio track.
+* The reaction preview decoded successfully with 134 frames at 1024 × 576, 24 fps and AAC audio. The rendered poses include a change of camera after each decision. The clip's frame rate is independent of browser performance.
 * The benchmark ran 3,960 first innings. The IPL sample averaged 190.0 runs with 322 of 3,240 all out. The WPL sample averaged 164.7 with 71 of 720 all out. See the [calibration notes](delivery.md) for limitations.
 * Home, setup, match, history, tournament, multiplayer, studio, the fallback player and venue APIs and sampled assets returned HTTP 200 locally. A 5,000-byte audio request returned HTTP 206. All 472 MP3 files decoded successfully. The three mixes peaked at −1.4 dBFS in ffmpeg. The cue sheet matched every bundled filename. The mastering test round-tripped one synthetic call through a temporary WAV.
-* Browser discovery returned no available browser. Real WebGL appearance, frame rate, audio balance, player feedback, phone layouts, microphone permissions and physical devices still need review. MySQL-backed accounts and rankings were outside the working local environment. Production services were unchanged.
+* The 22 December deployment of `2c054e29` passed live HTTP checks for seven pages, the match JavaScript, player, stadium and leaderboard endpoints, simulator health, open rooms and all 18 portrait maps. A 4,096-byte range of the commentary mix returned HTTP 206. The public credits file matched the local copy.
+* Browser discovery returned no available browser. Real WebGL appearance, frame rate, audio balance, player feedback, phone layouts, microphone permissions and physical devices still need review. The HTTP checks did not exercise sign-in or create any matches.
 
 ## Next production review
 

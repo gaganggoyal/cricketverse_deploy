@@ -1,6 +1,7 @@
 import type { Delivery } from '@/game/engine'
 import { contact, finish, keeperBall, lerp, release, unit, type Point } from '@/game/flight'
 import type { FieldingPlay } from './fielding'
+import { reaction } from './reactions'
 
 export type CameraPosition = boolean | 'aerial' | 'stumps' | 'player'
 
@@ -19,6 +20,19 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   const azimuth=Math.atan2(tx,tz)
   const sx=Math.sin(azimuth),sz=Math.cos(azimuth)
   const overRope=e?.outcome==='6' && Math.hypot(x,z)>71
+  // Stay on the catch or the landing through the decision. Only then
+  // come back to the individual, leaving headroom for the raised blade.
+  if(angle==='player'&&t>.9){
+    const r=reaction(e,t)
+    const close=smooth((t-.9)/.1)
+    if(r?.actor==='batter'){
+      return shot('acknowledgement',[-4.4,3.51,-3.4],
+        [-.14-.11*r.lift,1.42+.14*r.lift,8.76],lerp(.108,r.salute?.102:.076,close))
+    }
+    if(r?.actor==='bowler'){
+      return shot('celebration',[9.95,3.84,3.1],[-.89,1.46,-4.75],lerp(.117,.075,close))
+    }
+  }
   // Once the ball has left the playing area, the normal tracker would be
   // pointed behind the seats. Hold on the section underneath the shot.
   if(overRope && (!live||(!crowd&&t<=.89)))return shot('landing',[36*sx,12,36*sz],[71*sx,3,71*sz],.36)

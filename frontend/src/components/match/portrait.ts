@@ -58,6 +58,7 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
   const mesh=new Mesh('head',scene),data=new VertexData()
   const positions=Float32Array.from(source.positions,n=>n/4000)
   const colors:number[]=[],lids:{offset:number,delta:number,rest:number}[]=[]
+  const smile:{offset:number,x:number,y:number,dx:number,dy:number}[]=[]
   for(let i=0;i<positions.length;i+=3){
     const x=positions[i],y=positions[i+1],z=positions[i+2]
     if(helmet&&y>.046){
@@ -75,6 +76,16 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
     if(z>.096&&dx<.025&&Math.abs(dy)<.018){
       const w=unit((.025-dx)/.011)*unit((.018-Math.abs(dy))/.011)
       lids.push({offset:i+1,delta:-dy*.94*w,rest:y})
+    }
+    // Pull each lip corner out and up a few millimetres, tapering into
+    // the cheek. Leave the jaw, eyelid vertices and helmet untouched.
+    if(z>.077&&y<-.005&&y>-.091){
+      const side=Math.abs(x)
+      const corner=Math.exp(-(((side-.026)/.016)**2+((y+.052)/.019)**2))
+      const cheek=Math.exp(-(((side-.044)/.021)**2+((y+.026)/.017)**2))
+      const weight=unit((z-.077)/.024)*unit((-.005-y)/.015)*unit(side/.015)
+      if(weight*(corner+cheek)>.002)smile.push({offset:i,x,y,
+        dx:Math.sign(x)*.004*corner*weight,dy:(.0065*corner+.003*cheek)*weight})
     }
     const brim=(helmet?.28:.04)*unit((y+.013)/.055)*unit((z-.058)/.058)
     const jaw=.24*unit((-y-.063)/.049)*unit((.122-z)/.06)
@@ -108,11 +119,19 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
   mat.specularColor=new Color3(.035,.029,.024)
   mesh.material=mat
   if(quality!=='Compact')playerHair(mesh,index,helmet,full)
-  let previous=0
-  return {mesh,lids,blink(amount:number){
-    if(amount===previous)return
+  let previous=0,grin=0
+  function expression(amount:number,joy:number){
+    if(amount===previous&&joy===grin)return
     previous=amount
     for(const {offset,rest,delta} of lids)positions[offset]=rest+delta*amount
+    if(grin!==joy){
+      grin=joy
+      for(const {offset,x,y,dx,dy} of smile){
+        positions[offset]=x+dx*joy
+        positions[offset+1]=y+dy*joy
+      }
+    }
     mesh.updateVerticesData('position',positions)
-  }}
+  }
+  return {mesh,lids,expression,blink:(amount:number)=>expression(amount,0)}
 }

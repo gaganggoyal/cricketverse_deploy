@@ -2,6 +2,7 @@ import { Vector3 as V } from '@babylonjs/core/Maths/math.vector'
 import type { Delivery } from '@/game/engine'
 import { actionTimes, lerp, secondsAt, unit } from '@/game/flight'
 import type { runningPose } from './athlete'
+import { reaction } from './reactions'
 
 const smooth=(n:number)=>unit(n)**2*(3-2*unit(n))
 const upper=.34, forearm=.36 // metres to the centre of the grip
@@ -65,11 +66,14 @@ export function bowlingPose(e:Delivery|undefined,t:number,gait:ReturnType<typeof
   const a=frames[i],b=frames[i+1],dt=b[0]-a[0],u=unit((seconds-a[0])/dt)
   const angle=(k:number)=>lerp(a[k],b[k],smooth(u))+dt*u*(1-u)*((1-u)*slopes[i][k]-u*slopes[i+1][k])
   const rise=smooth(celebrate)
+  const response=reaction(e,t)
+  const wicket=response?.actor==='bowler'?response:undefined
+  const turn=wicket?.turn??0,pull=wicket?.pull??0,settle=wicket?.settle??0
   const jog=running*(1-rise)
   const across=gait(1,4).subtract(gait(0,4))
-  const lean=lerp(.06+.06*jog,angle(1),action)
-  const yaw=lerp(-Math.atan2(across.z,across.x)*jog,angle(2),action)
-  const roll=lerp(Math.atan2(across.y,across.x)*jog,angle(3),action)
+  const lean=lerp(.06+.06*jog,angle(1),action)+.095*(pull-settle)
+  const yaw=lerp(-Math.atan2(across.z,across.x)*jog,angle(2),action)+.53*turn
+  const roll=lerp(Math.atan2(across.y,across.x)*jog,angle(3),action)-.1*(pull-settle)
 
   function arm(j:number,shoulder:V){
     const side=j*2-1,k=j?4:8
@@ -78,8 +82,10 @@ export function bowlingPose(e:Delivery|undefined,t:number,gait:ReturnType<typeof
       const base=V.Lerp(rest,run,jog).normalize()
       return V.Lerp(base,direction(angle(key),angle(key+1),side),action).normalize()
     }
-    const elbow=segment(5,k,direction(.04+rise*2.19,.22+rise*.41,side))
-    const hand=segment(6,k+2,direction(.30+rise*2.48,.06+rise*.36,side))
+    const lower=j?pull:turn
+    const elbow=segment(5,k,direction(.04+rise*2.19-lower*(j?2.6:2.17),.22+rise*.41-.35*lower,side))
+    const hand=segment(6,k+2,direction(.30+rise*2.48-(j?.26*pull+.73*settle:2.04*turn),
+      .06+rise*.36-(j?.66*pull:.36*turn),side))
     if(j&&Math.abs(seconds)<.11){
       // Elevate the shoulder along the line of reach. Correct only the
       // arc's aim so the hand passes through the fixed release point
@@ -98,8 +104,8 @@ export function bowlingPose(e:Delivery|undefined,t:number,gait:ReturnType<typeof
     // down the pitch. Start palm-in, then roll the fingers behind the
     // seam on the way up and smoothly unwind across the chest.
     const across=V.Cross(hand,V.Left()).normalize()
-    const turn=j?1.34*smooth((seconds+.22)/.2)*smooth((.22-seconds)/.2):0
-    const axis=across.scale(Math.cos(turn)).add(V.Cross(hand,across).scale(Math.sin(turn)))
+    const wristRoll=j?1.34*smooth((seconds+.22)/.2)*smooth((.22-seconds)/.2):0
+    const axis=across.scale(Math.cos(wristRoll)).add(V.Cross(hand,across).scale(Math.sin(wristRoll)))
     return {bend,grip:bend.add(hand.scale(forearm)),axis}
   }
   return {lean,yaw,roll,arm}

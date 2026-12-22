@@ -23,6 +23,7 @@ export interface Delivery extends BallEvent {
   surface?: MatchSetup['pitch']
   spin?: boolean
   cue?: Cue
+  winningBoundary?: boolean
 }
 export interface Frame extends InningsCard {
   side: Side
@@ -350,6 +351,7 @@ export function bowl(g: Game, draw?: () => number): Game {
   // bye deflects into the short leg side. Neither is a catch in the gloves.
   if(outcome==='B')Object.assign(event,{sector:'fine leg',landing:{x:-5.7,z:-25}})
   if(outcome==='LB')Object.assign(event,{sector:'square leg',landing:{x:-13,z:-5}})
+  if(f.target&&f.score>=f.target&&(outcome==='4'||outcome==='6'))event.winningBoundary=true
   if(shot)Object.assign(event,{cue:shot.cue,commentary:script(shot.cue).text,sector:shot.sector,landing:{x:shot.x,z:shot.z}})
   f.events = [...prev.events, event]
   const next = replaceFrame({ ...g, seed }, f)

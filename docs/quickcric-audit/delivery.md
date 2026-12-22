@@ -1,6 +1,6 @@
 # QuickCric broadcast build
 
-This local build follows the [original audit](README.md). It has not been deployed to quickcric.online.
+The [live showcase](https://quickcric.online/match/showcase?view=players) follows the [original audit](README.md). QuickCric deployed the frontend, simulator and multiplayer services from commit `2c054e29` on 22 December 2026.
 
 Start with the [playable final over](pilot-results.md) for the latest cameras, tracking, animated crowd and local commentary studio.
 

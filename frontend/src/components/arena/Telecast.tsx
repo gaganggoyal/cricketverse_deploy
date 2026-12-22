@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CricketEngine } from '@/components/match/MatchEngine3D'
 import { fieldingPlan } from '@/components/match/fielding'
+import { reactionActor } from '@/components/match/reactions'
 import { FRANCHISES } from '@/data/teams'
 import { current, legal, nameOf, nextBowler, opposite, overs, phaseOf, result, type Delivery, type Frame, type Game } from '@/game/engine'
 import { contact, deliveryTrace, field, finish, keeperStation, lerp, release, trajectory, unit } from '@/game/flight'
@@ -94,7 +95,8 @@ function Pitch({m,frame,clip,t,camera,power,paused,meter,quality}:Playback & {m:
     if(paused||!clip||!ready)meter.pause()
     if(ready&&!failed&&scene.current&&canvas.current){
       const angle=camera==='Aerial'?'aerial':camera==='Stumps'?'stumps':camera==='Player'?'player':camera==='Side'
-      const hold=!clip&&camera==='TV'?frame.events.at(-1):undefined
+      const last=frame.events.at(-1)
+      const hold=!clip&&(camera==='TV'||camera==='Player'&&reactionActor(last))?last:undefined
       try {
         scene.current.draw(clip?.e??hold,hold?1:t,angle,power)
         if(clip&&!paused)meter.draw(clip,performance.now(),canvas.current.width,canvas.current.height)
@@ -137,6 +139,7 @@ export function Telecast({game,clip,t,camera,paused,meter,quality}:Playback & {g
   const bowler = e?.bowler ?? (active?nextBowler(game).name:live.events.at(-1)?.bowler)
   const creased=f.batting[f.striker]
   const stripe=colour(f.teamName,'#066dda')
+  const portrait=!clip&&!active&&camera==='Player'&&reactionActor(f.events.at(-1))
   return <div className="qc-tv">
     <Pitch m={m} frame={f} clip={clip} t={t} paused={paused} meter={meter} quality={quality}
       camera={clip?.alternate&&camera==='TV'?(e?.wicket_type==='Bowled'?'Stumps':'Side'):camera} power={phaseOf(game,e?.over)==='Powerplay'}/>
@@ -145,7 +148,7 @@ export function Telecast({game,clip,t,camera,paused,meter,quality}:Playback & {g
     {camera==='TV' && !replay && e && t<.4 && <Introduction game={game} frame={f} e={e}/>}
     {clip&&t>contact&&<span className="qc-speed">{e?.delivery_type} · {e?.speed_kmh} km/h</span>}
     {delivered && <span className={'qc-splash '+(e.is_wicket?'wkt':'')}>{moment(e)}</span>}
-    {!clip&&!active&&<div className="qc-banner"><span className="qc-kicker">{game.state==='complete'?'Full time':'Innings break'}</span>
+    {!clip&&!active&&<div className={portrait?'qc-banner qc-portrait-result':'qc-banner'}><span className="qc-kicker">{game.state==='complete'?'Full time':'Innings break'}</span>
       <strong>{result(game)?.text??`${nameOf(m,opposite(f.side))} need ${f.score+1} to win`}</strong>
       <span>{game.innings.map(inn=>`${short(inn.teamName)} ${inn.score}/${inn.wickets} (${inn.overs})`).join('   ·   ')}</span>
     </div>}

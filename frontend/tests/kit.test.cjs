@@ -2,7 +2,8 @@ const test=require('node:test')
 const assert=require('node:assert/strict')
 const {NullEngine}=require('@babylonjs/core/Engines/nullEngine')
 const {Scene}=require('@babylonjs/core/scene')
-const {Vector3:V}=require('@babylonjs/core/Maths/math.vector')
+const {Vector3:V,Matrix}=require('@babylonjs/core/Maths/math.vector')
+const {Viewport}=require('@babylonjs/core/Maths/math.viewport')
 const {sculpt,shortHair}=require('../src/components/match/athlete')
 const {matchPortrait,portraitId,playerNeck,blinkAt}=require('../src/components/match/portrait')
 const {CricketEngine}=require('../src/components/match/MatchEngine3D')
@@ -80,6 +81,54 @@ test('the fitted kit bends through contact, rewinds and keeps player identity on
   tv.draw(dot,.04)
   assert.equal(face(tv.batsman),nameA)
   assert.deepEqual(kit.getVerticesData('position'),guard)
+})
+
+test('reaction shots keep faces and the raised bat clear of the score strip and rewind the rig',t=>{
+  const {tv}=stadium(t)
+  const balls=current(advance(showcase('win'),'innings')).events
+  const six=balls.at(-1)
+  assert.equal(six.winningBoundary,true)
+  const caught=current(advance(showcase('catch'),'innings')).events.at(-1)
+  const viewport=new Viewport(0,0,1,1)
+  const inShot=(p,label)=>{
+    const {x,y,z}=V.Project(p,Matrix.Identity(),tv.scene.getTransformMatrix(),viewport)
+    assert.ok(x>.06&&x<.94&&y>.04&&y<.8&&z>0&&z<1,label+' '+[x,y,z])
+  }
+  for(const e of [six,balls[1],balls[3],caught]){
+    const actor=e.is_wicket?tv.bowler:tv.batsman
+    tv.draw(e,.88,'player')
+    const face=actor.portrait.mesh
+    const state=()=>[...face.getVerticesData('position'),...actor.joints.flatMap(j=>j.grip.asArray())]
+    const rest=state()
+    for(let i=181;i<=200;i++){
+      tv.draw(e,i/200,'player')
+      const centre=face.getAbsolutePosition()
+      for(const y of [.19,-.125])inShot(centre.add(new V(0,y,0)),e.cue+' face '+i)
+      for(const {shoulder,bend,grip} of actor.joints){
+        assert.ok(Math.abs(V.Distance(shoulder,bend)-(e.is_wicket?.34:.35))<1e-5)
+        assert.ok(Math.abs(V.Distance(bend,grip)-(e.is_wicket?.36:.35))<1e-5)
+      }
+      if(!e.is_wicket){
+        const {blade,joints}=actor
+        const held=V.TransformCoordinates(new V(0,-.434,0),blade.getWorldMatrix())
+        assert.ok(V.Distance(held,actor.handsOnBall[1].getAbsolutePosition())<1e-5)
+        if(i>=192){
+          const toe=V.TransformCoordinates(new V(0,.29,0),blade.getWorldMatrix())
+          if(e===six){
+            assert.ok(toe.y>centre.y+.3)
+            inShot(toe,'raised bat '+i)
+          }else assert.ok(toe.y<.3)
+          assert.ok(V.Distance(joints[0].grip,joints[1].grip)>.45)
+        }
+      }
+    }
+    const end=state()
+    if(e!==balls[1])assert.notDeepEqual(end.slice(0,-6),rest.slice(0,-6))
+    tv.draw(e,.88,'player')
+    assert.deepEqual(state(),rest)
+    tv.draw(e,1,'player')
+    assert.deepEqual(state(),end)
+  }
 })
 
 test('all six close-up heads fit the helmet and rewind a blink without shifting the rest of the face',t=>{
