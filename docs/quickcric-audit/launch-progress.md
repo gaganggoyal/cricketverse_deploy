@@ -1,10 +1,10 @@
 # QuickCric launch progress
 
-**23 December 2026 IST · Live `78f2087c` · Local app `5cc204fd` · ₹0 spent**
+**23 December 2026 IST · Live `78f2087c` · Local app `467ea6af` · Chase comparison `4f87dd9b` · ₹0 spent**
 
 [QuickCric](https://quickcric.online/) is live. The user authorized the push and deployment of sixteen commits from `2c054e29` through `78f2087c` on `migrate-supabase-to-mysql`. See the [production rollout](#production-rollout) and [remaining checks](#remaining-work).
 
-**Local release candidate.** The [production build on loopback](http://127.0.0.1:3617/match/showcase?view=players) passed the local checks below. It includes setup and playback recovery, stricter save checks, adaptive resolution, clearer phone scores, revised fielding and a stadium scoreboard. The [fielding and opening previews](#review-the-build) are in `ffa5bf60`. Browser discovery returned an empty list, so the device and production playthroughs remain open. The local changes have no hosted CI result. Obtain fresh confirmation before pushing or deploying. There are no new database or infrastructure changes.
+**Local release candidate.** The [new standalone build](http://127.0.0.1:3618/match/showcase) passed the checks below. The [earlier preview](http://127.0.0.1:3617/match/showcase) remains separate for the ongoing visual review. New changes cover substitutions, toss recovery, stale tabs, tournament saving, crowd performance and partnership replays. Browser discovery returned an empty list. Device and production playthroughs remain open. No hosted CI result exists for these changes. Obtain fresh confirmation before pushing or deploying. There are no database or infrastructure changes.
 
 Branch `migrate-supabase-to-mysql` started at `fe7aff5c`. Commit `354cf4dc` preserves the uncommitted game code, rigs and previews found on that revision. Work resumed from `7e91272d`. The master prompt remains outside Git. During an isolated build, a temporary symlink caused npm to clear the ignored frontend dependencies. Reinstalling from the unchanged lockfile restored them and `npm ls --depth=0` passed.
 
@@ -36,7 +36,9 @@ On 23 December, the following checks succeeded against `78f2087c`, resolving the
 
 ## Review the build
 
-Open [QuickCric](http://127.0.0.1:3617/), [the player showcase](http://127.0.0.1:3617/match/showcase?view=players) or [custom setup](http://127.0.0.1:3617/setup). Use TV for the opening flight and Player for the close-ups. Select Field for the overhead view. The production frontend has the public QuickCric service URLs baked in. Use the loopback Caddy probe for isolated service checks.
+Open [QuickCric](http://127.0.0.1:3618/), [the player showcase](http://127.0.0.1:3618/match/showcase?view=players) or [custom setup](http://127.0.0.1:3618/setup). Use TV for the opening flight and Player for the close-ups. Select Field for the overhead view. The production frontend has the public QuickCric service URLs baked in. Use the loopback Caddy probe for isolated service checks.
+
+Play the showcase over, open **Stats → Partnerships**, select the first wicket and replay it. Switch batters and confirm the wagon wheel and ball tracker follow the selection. To test save protection, open the same regular match in two tabs on **one port**, advance the first and play a delivery in the second. The second should stop and offer **Load saved match**. Separate ports have separate browser storage.
 
 | Offline preview | Duration | What to inspect |
 |---|---:|---|
@@ -94,19 +96,26 @@ Focus the broadcast to use **K** for play or pause, **N** for the next ball, **M
 - `7851f701` follows the heel, toe and bat in the shadow shader and corrects the throwing arm path. `57e128ca` adds a fitted face and cap for the active fielder and steps into the return. The painted inner ring replaces a raised rope. Two grandstand screens share one texture and use the same team, score and legal ball count as the TV overlay.
 - `6be01b74` adds chase equations, boundary directions and result margins to Hindi and Punjabi device calls. Live play, skips and turning commentary back on use the same result. Seeded English recordings are retained.
 - `5cc204fd` resizes the score strip using picture width, reserves room for longer results and lets replay controls share a row on short landscape screens.
+- `e177f69b` reduces repeated calculations and jersey matrix writes during crowd movement. See the headless timings below.
+- `f7ee20e2` keeps other players’ roles, batting positions and bowling assignments when editing the XI. A replacement joins the end of the batting order. Recovery removes unusable bowling assignments from a damaged draft. Refreshing during the flip or after the call restores the toss. Changing the XI or playing conditions or launching the match clears it.
+- `3e88720c` stops stale playback before it can publish a conflicting scorecard. **Retry save** retries the replay and tournament writes. The tournament checks for a newer bracket, resumed match or newly opened fixture before publishing a simulation. Existing v1 saves still work. Browser storage cannot atomically compare and update multiple records. Avoid simultaneous play of the same fixture.
+- `467ea6af` adds contributions, extras, end scores and replay selection by partnership. A native over selector complements the chart on narrow screens. The wagon wheel, tracking and replay share the selection.
 
 ## Local verification
 
-The following results cover the new local app through `5cc204fd` on 23 December. The previous production and hosted results apply to `78f2087c`.
+The latest local application checks cover `467ea6af` on 23 December. The earlier movement, rendering and asset measurements below remain applicable to the unchanged player and camera code. Production and hosted results apply to `78f2087c`.
 
 | Check | Result |
 |---|---|
-| Frontend on Node 20.20.2 | 201 tests passed, up from 176 in the previous candidate and 162 on the live revision. TypeScript passed with incremental compilation disabled. |
+| Frontend on Node 20.20.2 | 231 tests passed, up from 201 at `5cc204fd` and 162 on the live revision. TypeScript passed with incremental compilation disabled. |
 | Python engine | 36 tests passed, up from 35. One Starlette multipart deprecation warning. |
 | Production build | Next.js 14.2.3 compiled and generated 29 static pages with the VPS public URLs. Browserslist warned about stale compatibility data. Container builds were last verified for the live revision. |
-| [Local HTTP probe](check_preview.py) | 18 pages, guest dashboard redirect, 584 resources and 4 guest APIs passed. Bundled data returned 11 requested players and 6 stadiums. All 464 commentary calls supported byte ranges. FFmpeg separately decoded all 472 arena and commentary MP3s. |
+| [Local HTTP probe](check_preview.py) | 18 pages, guest dashboard redirect, 585 resources and 4 guest APIs passed. Bundled data returned 11 requested players and 6 stadiums. All 472 arena and commentary MP3s supported byte ranges and decoded in FFmpeg. |
 | [MySQL probe](../../frontend/tests/check-account.cjs) | MySQL 8.0.32 on a temporary private socket and a copy of the standalone build passed signup, guest adoption, both innings, lost acknowledgement, retry, sign-out, re-login, archived lookup after ten newer matches, account isolation, transaction rollback and explicit admin grant checks. |
-| [Caddy probe](check_services.py) and [two clients](check_room.py) | Local Caddy routed the manifest, health, open rooms and both WebSocket paths. All 48 simulation deliveries matched both scorecards. Two clients agreed on 58 deliveries and the result, then 60 and the rematch result. Counts vary by run. These local checks used a private room on loopback. |
+| [Caddy probe](check_services.py) and [two clients](check_room.py) | Local Caddy routed the manifest, health, open rooms and both WebSocket paths. All 62 simulation deliveries matched both scorecards. Two clients agreed on 59 deliveries and the result, then 56 and the rematch result. Counts vary by run. These local checks used a private room on loopback. |
+| Score consistency | Reconciled partnerships in 32 WPL innings across T5, T10, T20 and ODI. Wides, no-balls, wickets at over ends, first-ball dismissals and batter filters were checked separately. The team count uses legal balls. The batter filter follows balls faced. Replay includes every selected delivery. |
+| Storage and setup | Tested a toss interrupted mid-flip, condition changes, substitutions and damaged allocations. Tests simulated a newer innings in a second tab, a conflicting finish, a fixture starting during round simulation, loss of cup access and failed saves followed by retry. A retry published exactly one scorecard in the tested case. |
+| Crowd CPU cost | With Babylon NullEngine on Node 20.20.2, the median CPU time per crowd update fell from 0.282 to 0.215 ms in Compact and 0.844 to 0.553 ms in Full. The test alternated seven timed passes after warm-up. Both versions produced the same poses and enabled states across 3,109 frames per mode, with 771 Compact and 1,001 Full updates. Device frame rates still need measurement. |
 | Playback and recovery | T5, T10, T20 and ODI, all-out cases, toss and setup, score reconciliation, replay seeking, announced-score reloads, damaged records, storage failure, and mocked account upload races passed. |
 | Graphics recovery and stadium scores | React tests exercised a failed draw, a failing dispose, retry, restored context and switching to Field mid-load. Scoreboard totals followed seeks and wides, recovered on the replacement renderer and avoided a texture upload on repeated frames. Real WebGL recovery remains open. |
 | Phone picture | At 320 × 180 the projected ball diameter reached at least 2.4 px to rounding across 318,150 samples from five seeded T20 first innings and five camera modes. This measures projected size only. Font measurements covered picture widths from 210 to 640 px. Actual clipping, contrast and tap targets still need device checks. |
@@ -148,11 +157,27 @@ To reproduce, download the [IPL](https://cricsheet.org/downloads/ipl_json.zip) a
 69e46f069f83f4e54a8a04915f3346a7f1d2aa7b4acc7fbcd076e754d4e98c60  wpl_json.zip
 ```
 
+### Replaying historical targets
+
+Run `python3 docs/quickcric-audit/compare_chases.py /path/to/archives` with the same ZIPs as above. In `4f87dd9b`, both engines replayed 442 targets with the historical franchises batting in the original order. Each played 15,912 chases. Two runs produced identical summaries. Four [diagnostic tests](test_chases.py) passed, covering league mapping, seed stability, the winning run, ties, incomplete chases and weighting.
+
+Each target gets the same 36 combinations of six pitches and six time or weather settings. The venue scoring multiplier is one. Both engines apply a 1.06 evening and night dew factor. In the original full-match comparison above, the frontend omitted the stadium and therefore the dew bonus, while Python included evening and night dew. Each engine uses its own bowling decisions and random stream.
+
+| Sample | Actual chase wins | Frontend | Python | Frontend balls earlier | Python balls earlier |
+|---|---:|---:|---:|---:|---:|
+| IPL 2022 | 37/74 (50.00%) | 72.64% | 69.59% | 14 | 14 |
+| IPL 2023–26 | 148/281 (52.67%) | 56.55% | 51.96% | 4 | 5.5 |
+| WPL 2023–26 | 52/87 (59.77%) | 53.77% | 53.51% | 3.75 | 5.5 |
+
+Win rates include all regulation chases in the denominator. For each historical win, take the median number of balls left among its successful replays and subtract the historical number left. The final two columns give the median of these differences so each included match counts once. The Python engine had no successful replay for two of the 148 recent IPL wins. All other historical wins had a successful replay in each engine.
+
+Both engines still finish successful chases early. They also win too few WPL chases in this sample. Actual XIs, surfaces and weather can differ from the balanced simulations with current rosters. The 36 replays per target share one historical observation. These findings do not isolate the cause of the gap. Simulation weights are unchanged.
+
 ## Remaining work
 
 **P0 production verification**
 
-1. Browser discovery returned no connected browser. Run a desktop and phone match on the release build. Check tap targets, portrait and landscape, keyboard access, full screen, reduced motion, both innings, highlights, skip and refresh. Check the console, WebGL context recovery and joins between poses. Inspect hands, foot contact, the neck and helmet clearance in motion.
+1. Browser discovery returned no connected browser. Incorporate the review of port 3617, then check the newer changes on 3618. Run a desktop and phone match. Check the toss, partnership and over selectors, cross-tab recovery, portrait and landscape, keyboard access, full screen, reduced motion, both innings, highlights, skip and refresh. Check the console, WebGL recovery and pose transitions. Inspect hands, foot contact, the neck and helmet clearance in motion.
 2. Use the in-game frame meter during continuous deliveries on Auto, Compact and Full. Check the 60 fps desktop and 30 fps mobile goals, heat and GPU memory over a long game. Headless counts cannot establish those results. Verify speech timing and volume with and without device voices.
 3. Verify guest and signed-in play in a production browser and reopen the saved result after signing back in. Use an approved test account. Repeat the public probes after any future deployment.
 4. If owner access is needed, confirm the intended account and obtain separate approval for any grant.
@@ -160,7 +185,7 @@ To reproduce, download the [IPL](https://cricsheet.org/downloads/ipl_json.zip) a
 **P1 follow-up**
 
 - Compare moving player detail under browser lighting. Tune remaining facial variation, shoulder motion, turnarounds and contact shadows using the device results.
-- Compare IPL chase timing with matched squads and conditions. Check WPL win rates when an independent season is available.
+- Compare chase pacing with actual historical XIs and venue or weather information where available. Check WPL win rates when an independent season is available.
 - Continue refining field placement, alternative bowling actions, shot variation, ground lighting and commentary. Review Hindi and Punjabi pronunciation with native speakers. The current English reference voices are synthetic.
 
 **P2 backlog**
@@ -169,11 +194,12 @@ Career and long-term player records, expanded tournament management, Super Overs
 
 ## Reproduce the local checks
 
-Run from the project root with the frontend and Python dependencies installed.
+Run from a separate copy of the project with the frontend and Python dependencies installed. The commands use the default probe port 3617. The 23 December candidate used 3618 for the server and both local probe scripts in its temporary copy to keep the earlier review running.
 
 ```sh
 (cd sim-engine && pytest -q)
 python3 docs/quickcric-audit/benchmark.py
+python3 docs/quickcric-audit/test_chases.py
 (cd assets/cricket && shasum -a 256 -c SHA256SUMS)
 cd frontend
 npm test
