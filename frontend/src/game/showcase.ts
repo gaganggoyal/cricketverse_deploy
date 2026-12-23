@@ -19,7 +19,8 @@ const over:Shot[]=[
 ]
 const endings:Record<Ending,Shot>={
   win:{outcome:'6',cue:'win',type:'Full',speed:143,sector:'long on',x:-35,z:73},
-  catch:{outcome:'W',cue:'catch',type:'Full',speed:143,sector:'long on',x:-27,z:59,wicket:'Caught'},
+  // Leave a visible strip of grass behind the planted outside shoe.
+  catch:{outcome:'W',cue:'catch',type:'Full',speed:143,sector:'long on',x:-26.5,z:58,wicket:'Caught'},
   saved:{outcome:'2',cue:'saved',type:'Full',speed:143,sector:'long on',x:-24,z:53},
 }
 export const take=(game:Game,ball:number)=>game.showcase?(over[ball]??endings[game.showcase]):undefined

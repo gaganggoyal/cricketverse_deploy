@@ -155,7 +155,7 @@ test('a throwing fielder steps one foot at a time and braces both boots through 
   }
 })
 
-test('a boundary catch stays inside the rope, is taken with both hands and is held up',t=>{
+test('the showcase catch clears the rope by a metre, is taken with both hands and is held up',t=>{
   const game=stadium()
   t.after(()=>game.dispose())
   const pickup=fieldingPlan(caught,false)(0).pickup
@@ -169,7 +169,11 @@ test('a boundary catch stays inside the rope, is taken with both hands and is he
     game.draw(caught,at(caught,pickup+i/30))
     for(const [j,foot] of shoes.entries()){
       const centre=world(foot)
-      assert.ok(Math.hypot(centre.x,centre.z)+.16<65.88)
+      const points=foot.getVerticesData('position')
+      for(let k=0;k<points.length;k+=3){
+        const {x,z}=V.TransformCoordinates(V.FromArray(points,k),foot.getWorldMatrix())
+        assert.ok(Math.hypot(x,z)<65.88-1,'boot near the rope at frame '+i)
+      }
       if(i>=-1&&i<10)near(centre,planted[j])
     }
     for(const {hip,knee,ankle,shoulder,bend,grip} of game.runner.joints){
