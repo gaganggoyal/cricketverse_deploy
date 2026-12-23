@@ -5,7 +5,7 @@ import { Vector3 as V } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import portraits from '@/data/portraits.json'
 import { unit } from '@/game/flight'
-import { cheekLift } from './faceMotion'
+import { cheekLift, throatWeight } from './faceMotion'
 import type { Quality } from '../arena/Picture'
 
 // Each tapered strip represents a small lock. Grow it from a point on the
@@ -31,6 +31,12 @@ function groom(index:number, helmet:boolean, full:boolean) {
     const color = Color3.FromHexString(beard?'#231e1c':tint)
     for(const face of region){
       const [a,b,c] = source.indices.slice(3*face,3*face+3)
+      // The beard moves with the jaw. End the trim before the skin blends
+      // into the spine so rigid hairs cannot detach on a deep head tilt.
+      if(beard&&[a,b,c].some(i=>{
+        const {x,y,z}=xyz(i)
+        return throatWeight(x,y,z)>0
+      }))continue
       const p=xyz(a), ab=xyz(b).subtract(p), ac=xyz(c).subtract(p)
       const na=normal(a), nb=normal(b).subtract(na), nc=normal(c).subtract(na)
       const area=V.Cross(ab,ac).length()*.5

@@ -318,6 +318,48 @@ test('opening lineup and player proportions survive a change of ends before the 
   assert.deepEqual(shirt(tv.batsman),uniform)
 })
 
+test('the cut edge of each throat stays inside the collar as the keeper crouches and the striker tracks a six',t=>{
+  const {tv}=stadium(t)
+  const six=current(advance(showcase('win'),'innings')).events.at(-1)
+  const profiles=require('../src/data/portraits.json')
+  // Weld the UV seams before looking for open edges on the source head.
+  function throat(source){
+    const {positions,indices}=source
+    const keys=Array.from({length:positions.length/3},(_,i)=>positions.slice(i*3,i*3+3).join())
+    const edges=new Set()
+    for(let i=0;i<indices.length;i+=3)for(let j=0;j<3;j++){
+      const edge=[keys[indices[i+j]],keys[indices[i+(j+1)%3]]].sort().join('/')
+      if(!edges.delete(edge))edges.add(edge)
+    }
+    const rim=new Set([...edges].flatMap(s=>s.split('/')))
+    const offsets=keys.flatMap((key,i)=>rim.has(key)&&positions[i*3+1]<-100?[3*i]:[])
+    assert.ok(offsets.length>=40)
+    return offsets
+  }
+  const names=[]
+  for(let i=0;i<100;i++)names[portraitId('Player '+i)]='Player '+i
+  assert.equal(new Set(names).size,6)
+  for(const [index,name] of names.entries())for(const woman of [true,false]){
+    const offsets=throat(woman?base:profiles[index])
+    tv.lineup({striker:name,partner:six.non_striker,bowler:six.bowler,keeper:name,women:new Set(woman?[name]:[])})
+    const event={...six,batter:name}
+    for(const time of [.3,.72,.98,.3]){
+      tv.draw(event,time,'player')
+      for(const actor of [tv.keeper,tv.batsman]){
+        const face=actor.portrait.mesh
+        const neck=actor.node.getChildMeshes().find(m=>m.name==='neck')
+        const toNeck=face.getWorldMatrix().multiply(neck.getWorldMatrix().clone().invert())
+        const p=face.getVerticesData('position')
+        for(const offset of offsets){
+          const {x,y,z}=V.TransformCoordinates(V.FromArray(p,offset),toNeck)
+          assert.ok(y>.52&&y<.57&&Math.hypot(x/.055,(z-.006)/.063)<1,
+            [index,woman,actor.kind,time,x,y,z].join(' '))
+        }
+      }
+    }
+  }
+})
+
 test('eye direction, brow tension and beard movement are reversible and unique to each instance',t=>{
   const engine=new NullEngine()
   t.after(()=>engine.dispose())

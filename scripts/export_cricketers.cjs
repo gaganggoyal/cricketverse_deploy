@@ -12,6 +12,7 @@ const {Matrix, Vector3: V, Quaternion: Q} = app('@babylonjs/core/Maths/math.vect
 const {CricketEngine} = app('./src/components/match/MatchEngine3D')
 const {uniformWeights} = app('./src/components/match/uniform')
 const {blinkAt, portraitId} = app('./src/components/match/portrait')
+const {throatWeight} = app('./src/components/match/faceMotion')
 const {advance, current, showcase} = app('./src/game/engine')
 const {release, contact, secondsAt, playback, actionTimes, unit} = app('./src/game/flight')
 const destination = path.resolve(process.argv[2] || '../assets/cricket/rig')
@@ -220,7 +221,10 @@ async function exportPlayer(tv,role,clips) {
         tangents.push(...t.asArray(),tangent[4*i+3])
       }
       for (let k=0;k<3;k++) colors.push(linear(diffuse[k]*(c?.[4*i+k] ?? 1)))
-      const w = rigid === undefined ? weights[i] : {joints:[rigid],weights:[1]}
+      // The live head uses the same spine (8) and gaze (10) blend.
+      const spine = part === player.portrait.mesh ? throatWeight(p[3*i],p[3*i+1],p[3*i+2]) : 0
+      const w = rigid === undefined ? weights[i] : spine ?
+        {joints:[8,rigid],weights:[spine,1-spine]} : {joints:[rigid],weights:[1]}
       for (let k=0;k<4;k++) {
         const fraction = w.weights[k] || 0
         const joint = w.joints[k]

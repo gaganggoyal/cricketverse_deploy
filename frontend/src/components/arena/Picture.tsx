@@ -31,19 +31,21 @@ export class FrameMeter {
     this.previous=undefined
   }
   draw(clip:object,now:number,width:number,height:number){
+    let elapsed=0
     if(this.width!==width||this.height!==height){
       this.reset()
       this.width=width
       this.height=height
     }
     if(this.segment===clip&&this.previous!==undefined&&now>this.previous){
-      const elapsed=now-this.previous
+      elapsed=now-this.previous
       this.intervals++
       this.duration+=elapsed
       if(elapsed>50)this.slow++
     }
     this.segment=clip
     this.previous=now
+    return elapsed
   }
   read(){
     return {
@@ -87,7 +89,7 @@ export function Picture({meter,quality,change,locked,mix,muted}:{
         {(['Auto','Compact','Full'] as const).map(option=>
           <button key={option} disabled={locked} aria-pressed={option===quality} onClick={()=>change(option)}>{option}</button>)}
       </div>
-      <p>{locked?'Pause playback to change picture quality. ':''}Full adds finer skin and hair detail and softens the background in close-ups on supported devices. Compact reduces resolution and the number of animated fans.</p>
+      <p>{locked?'Pause playback to change picture quality. ':''}Auto adjusts resolution during play. Full adds finer skin and hair detail and softens the background in close-ups on supported devices. Compact reduces resolution and the number of animated fans.</p>
       {stats.source==='3D'?<>
         <div className="qc-metrics">
           <span>Picture<b>{stats.width?stats.width+' × '+stats.height:'Ready'}</b></span>

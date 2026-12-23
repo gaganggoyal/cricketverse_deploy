@@ -49,6 +49,16 @@ test('the swing takes the same time before a single and a three, then checks on 
   assert.equal(pose(six,.26).follow,1)
 })
 
+test('the stride and shoulders follow the shot line smoothly through a straight drive',()=>{
+  const strike=x=>battingPose({...drive,landing:{x,z:65}},contact,8,0)
+  const cover=strike(59),straight=strike(-.22),on=strike(-59)
+  assert.ok(cover.advance<straight.advance&&straight.advance<on.advance)
+  assert.ok(cover.turn<straight.turn&&straight.turn<on.turn)
+  near(straight.wrist,0)
+  assert.ok(Math.abs(strike(.01).wrist-strike(-.01).wrist)<.001)
+  assert.ok(Math.abs(strike(.01).turn-strike(-.01).turn)<.001)
+})
+
 test('rendered strokes meet the ball and keep the helmet, ankles and hands clear on replay',t=>{
   global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
   global.ResizeObserver=class {observe(){} disconnect(){}}
@@ -59,19 +69,30 @@ test('rendered strokes meet the ball and keep the helmet, ankles and hands clear
   const tv=new CricketEngine({},'#004BA0','#FFCB05',true,engine)
   t.after(()=>tv.dispose())
   const actor=tv.batsman
-  for(const e of [yorker,drive,short,{...six,delivery_type:'Short'},{...six,delivery_type:'Yorker',landing:drive.landing}]){
+  const cut={...short,landing:{x:25,z:-8}}
+  const straight={...drive,landing:{x:-.22,z:70}}
+  const onDrive={...drive,landing:{x:-59,z:33}}
+  for(const e of [yorker,drive,straight,onDrive,short,cut,{...six,delivery_type:'Short'},{...six,delivery_type:'Yorker',landing:drive.landing}]){
     tv.draw(e,contact)
     const blade=actor.blade
     const ball=V.TransformCoordinates(tv.ball.position,blade.getWorldMatrix().clone().invert())
     assert.ok(Math.abs(ball.x)<.058&&Math.abs(ball.z)<.031&&Math.abs(ball.y)<.291,e.delivery_type)
+    const face=V.TransformNormal(new V(0,0,-1),blade.getWorldMatrix())
+    if(e===straight)near(face.x,0)
+    if(e===drive||e===onDrive)assert.ok(face.x*Math.sign(e.landing.x)>.4)
+    if(e===short||e===cut)assert.ok(face.x*Math.sign(e.landing.x)>.95)
     const impact=actor.joints.map(j=>j.grip.asArray())
-    for(const s of [-.16,-.06,.02,.09,.18,.26,.3]){
+    const feet=actor.feet.map(shoe=>shoe.getAbsolutePosition().clone())
+    for(const s of [-.16,-.06,-.025,-.008,0,.02,.09,.18,.26,.3]){
       tv.draw(e,at(e,s))
       const inverse=blade.getWorldMatrix().clone().invert()
       const head=V.TransformCoordinates(actor.portrait.mesh.getAbsolutePosition(),inverse)
       const gap=V.Distance(head,new V(0,Math.max(-.61,Math.min(.29,head.y)),0))
       assert.ok(gap>.20,e.delivery_type+' head gap '+gap)
-      assert.ok(V.TransformCoordinates(new V(0,.29,0),blade.getWorldMatrix()).y>.019)
+      for(const x of [-.048,.048])for(const z of [-.017,.016]){
+        assert.ok(V.TransformCoordinates(new V(x,.29,z),blade.getWorldMatrix()).y>=.02)
+      }
+      if(Math.abs(s)<=.06)actor.feet.forEach((shoe,j)=>near(V.Distance(feet[j],shoe.getAbsolutePosition()),0))
       for(const {shoulder,bend,grip} of actor.joints){
         near(V.Distance(shoulder,bend),.35)
         near(V.Distance(bend,grip),.35)

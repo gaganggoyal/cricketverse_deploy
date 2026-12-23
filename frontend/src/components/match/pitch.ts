@@ -4,6 +4,7 @@ import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import type { Scene } from '@babylonjs/core/scene'
+import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
 import type { PitchType } from '@/types'
 
 const {abs,floor,min,max}=Math
@@ -175,7 +176,30 @@ function wicket(scene:Scene) {
   }
 }
 
-export function playingSurface(scene:Scene) {
+// Sample the stadium lighting once on the mowing grid. The wicket and
+// inner ring keep the same exposure at either end of the ground.
+function outfieldLight(scene:Scene,night:boolean){
+  const ray=(scene.getLightByName('key') as DirectionalLight|null)?.direction
+  const height=20/max(.1,-(ray?.y??-1))
+  const dx=height*(ray?.x??-.5),dz=height*(ray?.z??.55)
+  const fade=(v:number)=>{
+    const f=max(0,min(1,v))
+    return f*f*(3-2*f)
+  }
+  return (x:number,z:number)=>{
+    const rim=fade((Math.hypot(x,z)-34)/36)
+    if(night){
+      // Eight banks of lamps line up with the towers. Cooler fill remains
+      // between the pools of direct light near the boundary.
+      return rim*(.085-.06*Math.cos(8*Math.atan2(x,z)))
+    }
+    // Project the upper tier back along the same key as player shadows.
+    const shade=fade((Math.hypot(x-dx,z-dz)-74)/8)
+    return .06*rim+.22*shade
+  }
+}
+
+export function playingSurface(scene:Scene,night=false) {
   // Mowing direction changes over several metres, whereas the turf tile
   // resolves down to two centimetres. Keep these scales independent.
   const boundaries=(cuts:number[])=>[-85,...cuts.flatMap(n=>[n-.09,n+.09]),85]
@@ -184,13 +208,16 @@ export function playingSurface(scene:Scene) {
   const zs=boundaries([...cuts,-11.5,11.5].sort((a,b)=>a-b)).reverse()
   const grass=CreateGround('outfield',{width:170,height:170,subdivisionsX:xs.length-1,subdivisionsY:zs.length-1},scene)
   const positions:number[]=[],colors:number[]=[],uv:number[]=[]
+  const shadeAt=outfieldLight(scene,night)
   for(const z of zs)for(const x of xs){
     positions.push(x,0,z)
     uv.push(x/170+.5,z/170+.5)
     const square=abs(x)<8.5&&abs(z)<11.5
     const brightness=1+.044*Math.sign(Math.cos(z*Math.PI/6.8))+.027*Math.sign(Math.cos(x*Math.PI/6.8))
     const edge=square?(abs(x)<5.1?.88:.52):0
-    colors.push(brightness+.64*edge,brightness+.06*edge,brightness+.21*edge,1)
+    const shade=shadeAt(x,z)
+    colors.push(brightness*(1-shade)+.64*edge,brightness*(1-.82*shade)+.06*edge,
+      brightness*(1-.48*shade)+.21*edge,1)
   }
   grass.setVerticesData('position',positions)
   grass.setVerticesData('uv',uv)

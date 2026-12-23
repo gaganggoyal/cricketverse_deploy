@@ -19,6 +19,19 @@ function direction(angle:number,out:number,side:number){
 const releasePoint=new V(.25,2.18,.30)
 const deliveryDirection=direction(deliveryAngle,elevation,1)
 
+// Keep the same gather to disguise the variation. Roll over a leg break,
+// slide underneath the ball for a slider and show an angled seam on an
+// outswinger. Only the hand rotates about the forearm at release.
+function releaseRoll(e:Delivery|undefined,seconds:number){
+  const seam=1.34*smooth((seconds+.22)/.2)*smooth((.22-seconds)/.2)
+  if(!e||seconds<=-.17||seconds>=.20)return seam
+  const type=e.delivery_type
+  const angle=e.spin?(type==='Leg break'?.67:type==='Slider'?-.47:0):
+    type==='Outswing'?-.31:type==='Change-up'?.51:0
+  const load=type==='Outswing'?smooth((seconds+.17)/.135):smooth((seconds+.05)/.082)
+  return seam+angle*load*smooth((.20-seconds)/.12)
+}
+
 // Blend into the front-foot brace by distance, so the shorter approach
 // keeps the same planting point. Delay the no-ball plant for the extra
 // reach. As the heel rises after release, pivot about the front spikes.
@@ -134,11 +147,7 @@ export function bowlingPose(e:Delivery|undefined,t:number,gait:ReturnType<typeof
     // down the pitch. Start palm-in, then roll the fingers behind the
     // seam on the way up and smoothly unwind across the chest.
     const across=V.Cross(hand,V.Left()).normalize()
-    // Rotate the fingers over the ball for a leg break while the arm
-    // passes vertical. An arm ball keeps its seam presentation.
-    const flick=e?.spin&&e.delivery_type==='Leg break'?
-      .67*smooth((seconds+.05)/.082)*smooth((.20-seconds)/.12):0
-    const wristRoll=j?1.34*smooth((seconds+.22)/.2)*smooth((.22-seconds)/.2)+flick:0
+    const wristRoll=j?releaseRoll(e,seconds):0
     const axis=across.scale(Math.cos(wristRoll)).add(V.Cross(hand,across).scale(Math.sin(wristRoll)))
     return {bend,grip:bend.add(hand.scale(forearm)),axis}
   }

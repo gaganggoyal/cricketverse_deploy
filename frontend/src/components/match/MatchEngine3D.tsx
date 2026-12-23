@@ -1,5 +1,6 @@
 import { direct, type CameraPosition } from './director'
 import { playerLens } from './playerLens'
+import { RenderDensity } from './renderDensity'
 import type { Quality } from '../arena/Picture'
 import { Engine } from '@babylonjs/core/Engines/engine'
 import { Scene } from '@babylonjs/core/scene'
@@ -65,12 +66,13 @@ export class CricketEngine {
   private supporters?:ReturnType<typeof stands>
   private power = false
   private stopped = false
+  private density:RenderDensity
 
   constructor(canvas: HTMLCanvasElement, bat: string, bowl: string, private night: boolean, renderer?: Engine, private women=false, private quality:Quality='Auto', cast?: Cast, private onFailure?:()=>void) {
     this.engine = renderer ?? new Engine(canvas, quality!=='Compact', { stencil:false, preserveDrawingBuffer:false })
     try {
-      const limit=quality==='Compact'?1:quality==='Full'?2:1.6
-      this.engine.setHardwareScalingLevel(1 / Math.min(limit,window.devicePixelRatio || 1))
+      this.density=new RenderDensity(quality)
+      this.resizeBuffer()
       const s = this.scene = new Scene(this.engine)
       s.clearColor = night ? new Color4(.025,.055,.115,1) : new Color4(.52,.73,.91,1)
       const cam = this.camera = new FreeCamera('director', v(0,11,-60), s)
@@ -149,12 +151,21 @@ export class CricketEngine {
       throw error
     }
   }
+  private resizeBuffer(){
+    const canvas=this.engine.getRenderingCanvas()
+    const ratio=this.density.ratio(window.devicePixelRatio||1,canvas?.clientWidth||0,canvas?.clientHeight||0)
+    if(this.engine.getHardwareScalingLevel()!==1/ratio)this.engine.setHardwareScalingLevel(1/ratio)
+    else this.engine.resize()
+  }
+  frameInterval(ms:number){
+    if(!this.stopped&&this.density.sample(ms))this.resizeBuffer()
+  }
   // Resize, texture and scene callbacks can arrive while playback is paused
   // or after leaving the screen, outside the broadcast's animation loop.
   private redraw(resize=false) {
     if(this.stopped)return
     try {
-      if(resize)this.engine.resize()
+      if(resize)this.resizeBuffer()
       this.draw(this.last,this.progress,this.angle,this.power)
     } catch(error) {
       this.dispose()
@@ -186,7 +197,7 @@ export class CricketEngine {
   }
   private ground(night:boolean) {
     const s = this.scene
-    this.setPitch=playingSurface(s)
+    this.setPitch=playingSurface(s,night)
     for (const side of [-1,1]) {
       for(const z of [8.84,10.06]) this.box(white,3.2,.01,.052,0,.026,z*side)
       for(const x of [-1.32,1.32]) this.box(white,.055,.01,2.5,x,.026,10.08*side)
@@ -479,7 +490,6 @@ export class CricketEngine {
       const track=e?unit((t-contact)/.044)*unit((.69-t)/.15)*Math.tanh(e.landing.x*.18):0
       const look=wicket?wicket.turn-wicket.settle:boundary?.actor==='batter'?-.4*boundary.nod:
         (bowler?1:-1)*track
-      portrait?.expression(blink,smile,look,focus)
       for(const eye of eyes)eye.scaling.y=1-.94*blink
       const action=bowler?bowlingPose(e,t,gait,legBlend,appeal):undefined
       const lean=keeper?.598+.15*crouching-.15*take+(close?.take??0)*.28:ump?.035:action?action.lean:
@@ -519,6 +529,7 @@ export class CricketEngine {
         head.rotation.y+=.65*wicket.turn
         head.rotation.x+=.15*(wicket.pull-wicket.settle)
       }
+      portrait?.expression(blink,smile,look,focus,head)
       const follow=stance?.follow??0
       const waggle=kind==='partner'?(1-carry)*Math.sin(t*31+.33*profile):0
       const lift=-.1-.093*waggle
@@ -668,7 +679,10 @@ export class CricketEngine {
       if(handle&&blade){
         handle.position.copyFrom(hands.add(dir.scale(.025)))
         blade.position.copyFrom(hands.add(dir.scale(.49)))
-        const across=v(1,0,0).subtract(dir.scale(dir.x)).normalize()
+        let across=v(1,0,0).subtract(dir.scale(dir.x)).normalize()
+        // Turn the striking face about the handle without moving either glove.
+        const wrist=stance?.wrist??0
+        if(wrist)across=across.scale(Math.cos(wrist)).add(V.Cross(across,dir).scale(Math.sin(wrist)))
         const swingAxis=Quaternion.RotationQuaternionFromAxis(across,dir,V.Cross(across,dir))
         blade.rotationQuaternion=swingAxis
         handle.rotationQuaternion=swingAxis

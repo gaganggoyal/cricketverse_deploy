@@ -1,6 +1,16 @@
 import portraits from '@/data/portraits.json'
 import { unit } from '@/game/flight'
 
+// The open rim of every fitted head is at least 105 mm below the gaze
+// pivot, within 46 mm of its axis. Anchor it to the spine and blend out
+// across the throat, keeping the jaw, chin and ears rigid with the head.
+export function throatWeight(x:number,y:number,z:number){
+  if(y>=-.054)return 0
+  const w=unit((-.054-y)/.051)*unit((.075-Math.hypot(x,z))/.029)
+  // Snap roundoff at both ends before the GLB packs the skin into floats.
+  return w<.0001?0:w>.9999?1:w*w*(3-2*w)
+}
+
 // Left and right iris centres in the six texture atlases, in head-space
 // millimetres. The last pair samples a neutral highlight in each 1k atlas.
 const eyes=[

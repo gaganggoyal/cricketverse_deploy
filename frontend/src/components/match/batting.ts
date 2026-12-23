@@ -38,7 +38,12 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
   const loft=e?.outcome==='6'||e?.wicket_type==='Caught'
   const back=e?.delivery_type==='Short'&&height>.84
   const low=height<.325
-  const side=(e?.landing.x??0)>0?-1:1
+  // Measure the shot from the impact point in the striker's coordinates.
+  // A straight drive follows the line of the ball. The wider the target,
+  // the further the shoulders and wrists come through towards that side.
+  const bearing=e&&!leave&&!beaten&&!defend?
+    Math.atan2(-e.landing.x-.22,Math.max(0,e.landing.z+8.15)):0
+  const side=Math.sin(bearing)
   // A short ball sits up on a lively pitch, but can stay very low on a
   // damp one. Choose the foot and head height from the simulated bounce.
   const recover=ease((t-.55)/.19)
@@ -51,26 +56,31 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
   const rear=back?step:0
   const trigger=ease((t-.19)/.093)*(1-ease((t-.29)/.075))
   const dip=load*(back?.035:low?.139:.085)+.016*trigger
-  const hipX=.055*load+.022*trigger
+  const hipX=(.055+.031*side)*load+.022*trigger
   const hipZ=(back?-.075:low?.148:.12)*load-.029*trigger
   // The replay clock changes rate at contact. Use physical seconds on
   // both sides, so running three doesn't slow the swing to a crawl.
   const seconds=!e||!physics?-1:(t-contact)*(t<contact?
     physics.time/(contact-release):actionTimes(e).outfield/(finish-contact))
   const open=ease((seconds+.16)/.34)*(1-recover)*(leave?.14:1)
-  const turn=lerp(guard,back?(side>0?.2:-.13):defend?.43:.04,open)
+  const turn=lerp(guard,defend?.43:.04+side*.22,open)
   const look=.035+load*(back?.077:low?.50:.377)+.167*mark
   const extension=beaten?.46:defend?.16:loft?1:.77
   const swing=leave?0:unit(1+seconds/(back?.196:.151))
   const through=leave?0:unit(seconds/(defend?.114:loft?.253:.208))
   const follow=through*(2-through)*extension*set
+  // The bat face bisects the incoming and outgoing lines on a drive.
+  // Roll it further on a horizontal-bat cut or pull, then unwind.
+  const cross=ease((height-.52)/.57)
+  const wrist=(.5*bearing+.68*side*cross)*ease((seconds+.15)/.15)
+    *(1-ease((seconds-.019)/.23))*set
   // A batter reaching down for a yorker rises with the shot. Keep the
   // helmet behind the path of the handle as the wrists turn over.
   const lean=.255+.087*mark+load*(back?-.105:low?.36-.22*follow:.164)
 
   function bat(waist:number){
-    const gripHeight=waist+.024+load*(back?.27:low?-.007:.108)
-    const reach=Math.min(.74,Math.max(.49,gripHeight-height+.018))
+    const gripHeight=waist+.024+load*(back?.27+.17*cross*Math.abs(side):low?-.007:.108)
+    const reach=Math.min(.74,Math.max(.49,gripHeight-height+(low?.031:.018)))
     const impact=Math.acos(Math.max(-1,Math.min(1,(gripHeight-height)/reach)))
     // Check the bat on a defensive stroke. Roll the wrists across the
     // body for a pull or cut, and finish above the shoulder on a loft.
@@ -80,19 +90,22 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
     const waggle=(1-carry)*(1-load)*Math.sin(t*31+.33*(shirt%11))
     const lift=lerp(lerp(stroke,-.34,recover)-.093*waggle,-.074,mark)
     const outside=1-swing
-    const dir=new V(side*follow*(back?1.55:.58)+.26*outside,-Math.cos(lift),Math.sin(lift)).normalize()
+    const dir=new V(side*follow*(back?1.55:.58)+.26*outside*(1-mark),-Math.cos(lift),Math.sin(lift)).normalize()
     const hands=new V(.27+side*follow*(back?.095:.132)+.047*outside,
-      gripHeight+(back?.21:.42)*follow+.028*waggle,
-      .18+.024*waggle+load*.238+(back?.117:.298)*follow)
+      gripHeight+(back?.14:.42)*follow+.028*waggle,
+      .18+.024*waggle+load*.238+(back?.045:.298)*follow)
     if(!leave&&!beaten){
       // Solve the grip backwards from the ball in striker coordinates,
       // keeping both gloves and the blade on the same rigid handle.
       const strike=new V(.22,height+reach*Math.cos(impact),.79-reach*Math.sin(impact))
       hands.copyFrom(V.Lerp(hands,strike,ease(1-Math.abs(seconds)/.139)))
     }
-    const floor=.024-dir.y*.78
+    // The corners of the 96 mm toe descend below its centre when the
+    // face opens. Clear the raised strip even through a rolled yorker.
+    const floor=.02+Math.max(.004,.052*Math.hypot(dir.x,dir.z))-dir.y*.78
     hands.y=Math.max(floor,lerp(hands.y,floor,mark))
     return {hands,dir}
   }
-  return {width,load,front,rear,advance:low?.31:.216,dip,lean,hipX,hipZ,turn,look,follow,bat}
+  const advance=low?.31:.216+.034*side
+  return {width,load,front,rear,advance,dip,lean,hipX,hipZ,turn,look,follow,wrist,bat}
 }

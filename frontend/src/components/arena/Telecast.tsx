@@ -163,11 +163,11 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
           const completed=shown?shown.over*6+shown.ball-1:frame.balls
           tv.setPitch(m.pitch,prior+completed)
           const progress=Math.min(1,(now-start)/4000)
+          if(clip&&!paused)tv.frameInterval(meter.draw(clip,now,canvas.current.width,canvas.current.height))
           if(opening&&progress<1){
             tv.draw(undefined,progress,'opening',power)
             handle=requestAnimationFrame(draw)
           } else tv.draw(shown,hold?1:t,angle,power)
-          if(clip&&!paused)meter.draw(clip,now,canvas.current.width,canvas.current.height)
         } catch {
           meter.setup('Fallback')
           tv.dispose()

@@ -4,6 +4,40 @@ const {NullEngine}=require('@babylonjs/core/Engines/nullEngine')
 const {Scene}=require('@babylonjs/core/scene')
 const {playingSurface}=require('../src/components/match/pitch')
 
+test('daylight follows the key and eight floodlight banks fall off between towers on the same turf',t=>{
+  const {DirectionalLight}=require('@babylonjs/core/Lights/directionalLight')
+  const {Vector3}=require('@babylonjs/core/Maths/math.vector')
+  const engine=new NullEngine()
+  t.after(()=>engine.dispose())
+  engine.createCanvas=()=>({getContext:()=>({fillRect(){}})})
+  const surface=(night,side)=>{
+    const scene=new Scene(engine)
+    new DirectionalLight('key',new Vector3(-.5*side,-1,.55*side),scene)
+    playingSurface(scene,night)
+    assert.equal(scene.meshes.length,2)
+    return scene.getMeshByName('outfield')
+  }
+  const day=surface(false,1),reverse=surface(false,-1),night=surface(true,1)
+  const positions=day.getVerticesData('position'),colors=day.getVerticesData('color')
+  const opposite=reverse.getVerticesData('color'),lamps=night.getVerticesData('color')
+  assert.deepEqual(night.getVerticesData('position'),positions)
+  let shaded=0,pools=0,gaps=0
+  for(let i=0;i<day.getTotalVertices();i++){
+    const x=positions[3*i],z=positions[3*i+2],r=Math.hypot(x,z),k=i*4
+    if(r<30)assert.equal(colors[k],lamps[k])
+    if(r<64||r>69)continue
+    if(x>20&&z< -20){
+      assert.ok(colors[k]<opposite[k]-.08)
+      shaded++
+    }
+    // The brightness of each mowing stripe cancels in the blue/red ratio.
+    const angle=Math.atan2(x,z),cool=lamps[k+2]/lamps[k]
+    if(Math.cos(8*angle)>.85){assert.ok(cool<1.025);pools++}
+    if(Math.cos(8*angle)<-.85){assert.ok(cool>1.065);gaps++}
+  }
+  assert.ok(shaded&&pools&&gaps)
+})
+
 test('the wicket stays aligned with the creases and wear is reproducible at both ends',t=>{
   const engine=new NullEngine()
   const oldImageData=global.ImageData

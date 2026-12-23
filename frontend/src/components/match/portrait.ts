@@ -1,5 +1,7 @@
 import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData'
 import { Mesh } from '@babylonjs/core/Meshes/mesh'
+import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
+import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
@@ -8,7 +10,7 @@ import portraits from '@/data/portraits.json'
 import { unit } from '@/game/flight'
 import { playerHair } from './playerHair'
 import { fittedPortrait } from './fittedPortrait'
-import { cheekLift, eyeMotion, reflections } from './faceMotion'
+import { cheekLift, eyeMotion, reflections, throatWeight } from './faceMotion'
 import type { Quality } from '../arena/Picture'
 
 // A player keeps the same head when bowling, batting or changing ends.
@@ -143,6 +145,7 @@ function animate(mesh:Mesh,positions:Float32Array,faceLength:number,index:number
   const lids:{offset:number,delta:number,rest:number}[]=[]
   const smile:{offset:number,x:number,y:number,z:number,dx:number,dy:number,dz:number}[]=[]
   const eyes:{offset:number,x:number,y:number,motion:NonNullable<ReturnType<typeof eyeMotion>>}[]=[]
+  const throat:{offset:number,rest:Vector3,weight:number}[]=[]
   for(let i=0;i<positions.length;i+=3){
     const x=positions[i],y=positions[i+1],z=positions[i+2]
     const motion=eyeMotion(index,x,y,z,spacing)
@@ -151,16 +154,31 @@ function animate(mesh:Mesh,positions:Float32Array,faceLength:number,index:number
       if(motion.blink)lids.push({offset:i+1,delta:motion.blink,rest:y})
     }
     if(i>=faceLength)continue
+    const weight=throatWeight(x,y,z)
+    if(weight)throat.push({offset:i,rest:new Vector3(x,y,z),weight})
     const lift=cheekLift(x,y,z,index)
     if(lift)smile.push({offset:i,x,y,z,...lift})
   }
   let previous=0,grin=0,gaze=0,tension=0
-  function expression(amount:number,joy:number,look=0,focus=0){
+  const rotation=Vector3.Zero(),scale=Vector3.One(),target=Vector3.Zero(),inverse=Quaternion.Identity()
+  function expression(amount:number,joy:number,look=0,focus=0,head?:TransformNode){
     amount=unit(amount)
     joy=unit(joy)
     look=Math.max(-1,Math.min(1,look))
     focus=unit(focus)
-    if(amount===previous&&joy===grin&&look===gaze&&focus===tension)return
+    const turn=head?.rotation??Vector3.ZeroReadOnly,size=head?.scaling??Vector3.OneReadOnly
+    if(!rotation.equals(turn)||!scale.equals(size)){
+      // Express the spine's bind points in the rotating head's coordinates.
+      // Work from rest every frame so seeks and changes of ends are exact.
+      rotation.copyFrom(turn)
+      scale.copyFrom(size)
+      Quaternion.FromEulerVectorToRef(rotation,inverse).conjugateInPlace()
+      for(const {offset,rest,weight} of throat){
+        rest.multiplyToRef(scale,target).applyRotationQuaternionInPlace(inverse).divideInPlace(scale)
+        Vector3.LerpToRef(rest,target,weight,target)
+        target.toArray(positions,offset)
+      }
+    }else if(amount===previous&&joy===grin&&look===gaze&&focus===tension)return
     previous=amount
     if(gaze!==look)track?.(look)
     gaze=look

@@ -75,7 +75,7 @@ test('the leading arm pulls down and the bowling hand carries the ball through r
   }
 })
 
-test('individual gathers converge at release and the leg break rolls the wrist independently',()=>{
+test('individual gathers converge at release while pace and spin variations turn the wrist independently',()=>{
   const gait=runningPose(10.6)
   const pose=(e,s)=>{
     const {approach,total}=actionTimes(e)
@@ -85,10 +85,17 @@ test('individual gathers converge at release and the leg break rolls the wrist i
   const gathers=bowlers.map(e=>pose(e,-.2).yaw)
   assert.ok(Math.max(...gathers)-Math.min(...gathers)>.3)
   for(const e of bowlers)near(pose(e,0).yaw,pose(pace,0).yaw)
-  const hand=delivery_type=>pose({...spin,delivery_type},.025).arm(1,V.Zero())
-  const leg=hand('Leg break'), straight=hand('Arm ball')
-  near(V.Distance(leg.grip,straight.grip),0)
-  assert.ok(V.Dot(leg.axis,straight.axis)<.9)
+  for(const [event,base,left,right] of [[spin,'Arm ball','Slider','Leg break'],[pace,'Seam up','Outswing','Change-up']]){
+    const hand=(delivery_type,s)=>pose({...event,delivery_type},s).arm(1,new V(.17,1.49,.06))
+    const straight=hand(base,.025),a=hand(left,.025),b=hand(right,.025)
+    near(V.Distance(a.grip,straight.grip),0)
+    near(V.Distance(b.grip,straight.grip),0)
+    assert.ok(V.Dot(a.axis,straight.axis)<.96)
+    assert.ok(V.Dot(b.axis,straight.axis)<.9)
+    assert.ok(V.Dot(a.axis,b.axis)<.72)
+    // A spinner takes 26% longer to complete the arm action.
+    for(const s of [-.23,.26])near(V.Distance(hand(left,s).axis,hand(right,s).axis),0)
+  }
 })
 
 test('both runners brake, plant and turn on doubles and triples, including on rewind',t=>{
