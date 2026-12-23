@@ -180,3 +180,28 @@ test('a failed scene setup leaves no registered engine or observer before retry'
   assert.equal(engine.scenes.length,0)
   assert.equal(engine.isDisposed,true)
 })
+
+test('a failed resize still hands off to the field when both scene and engine teardown throw',()=>{
+  global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
+  let resize,disconnects=0,failures=0
+  global.ResizeObserver=class {
+    constructor(fn){resize=fn}
+    observe(){}
+    disconnect(){disconnects++}
+  }
+  const engine=new NullEngine({renderWidth:640,renderHeight:360,textureSize:2048})
+  engine.createCanvas=(width,height)=>({width,height,getContext:()=>({
+    clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}
+  })})
+  const tv=new CricketEngine({},'#004BA0','#FFCB05',true,engine,false,'Compact',undefined,()=>{failures++})
+  const disposeScene=tv.scene.dispose.bind(tv.scene),disposeEngine=engine.dispose.bind(engine)
+  tv.scene.dispose=()=>{disposeScene();throw Error('scene cleanup failed')}
+  engine.dispose=()=>{disposeEngine();throw Error('engine cleanup failed')}
+  engine.resize=()=>{throw Error('resize failed')}
+  resize()
+  resize()
+  tv.dispose()
+  assert.equal(failures,1)
+  assert.equal(disconnects,1)
+  assert.equal(engine.isDisposed,true)
+})

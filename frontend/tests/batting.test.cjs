@@ -1,6 +1,6 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
-const {Vector3:V}=require('@babylonjs/core/Maths/math.vector')
+const {Vector3:V,Quaternion}=require('@babylonjs/core/Maths/math.vector')
 const {NullEngine}=require('@babylonjs/core/Engines/nullEngine')
 const {CricketEngine}=require('../src/components/match/MatchEngine3D')
 const {battingPose}=require('../src/components/match/batting')
@@ -59,7 +59,7 @@ test('the stride and shoulders follow the shot line smoothly through a straight 
   assert.ok(Math.abs(strike(.01).turn-strike(-.01).turn)<.001)
 })
 
-test('rendered strokes meet the ball and keep the helmet, ankles and hands clear on replay',t=>{
+function broadcast(t){
   global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
   global.ResizeObserver=class {observe(){} disconnect(){}}
   const engine=new NullEngine({renderWidth:960,renderHeight:540,textureSize:2048})
@@ -68,6 +68,11 @@ test('rendered strokes meet the ball and keep the helmet, ankles and hands clear
   })})
   const tv=new CricketEngine({},'#004BA0','#FFCB05',true,engine)
   t.after(()=>tv.dispose())
+  return tv
+}
+
+test('rendered strokes meet the ball and keep the helmet, ankles and hands clear on replay',t=>{
+  const tv=broadcast(t)
   const actor=tv.batsman
   const cut={...short,landing:{x:25,z:-8}}
   const straight={...drive,landing:{x:-.22,z:70}}
@@ -108,4 +113,37 @@ test('rendered strokes meet the ball and keep the helmet, ankles and hands clear
   const ankles=actor.joints.map(j=>j.ankle.clone())
   tv.draw(single,start+.000001)
   actor.joints.forEach((j,i)=>assert.ok(V.Distance(ankles[i],j.ankle)<.001))
+})
+
+test('both runners release the top glove and carry the bat without flipping either wrist',t=>{
+  const tv=broadcast(t)
+  const cut={...single,outcome:'2',runs:2,delivery_type:'Short',landing:{x:31,z:-8}}
+  for(const e of [single,cut,{...single,outcome:'3',runs:3}]){
+    const start=.095*actionTimes(e).outfield
+    const actors=[tv.batsman,tv.partner]
+    const rotations=()=>actors.flatMap(actor=>[actor.blade,...actor.handsOnBall].map(mesh=>mesh.rotationQuaternion.clone()))
+    let previous,midpoint
+    for(let frame=-1;frame<=60;frame++){
+      tv.draw(e,at(e,start+frame/120))
+      const current=rotations()
+      if(frame===12)midpoint=current
+      if(previous)current.forEach((rotation,i)=>{
+        // q and -q describe the same orientation. A 22 degree limit per
+        // sample leaves room for the fast forearm swing of a sprint.
+        assert.ok(Math.abs(Quaternion.Dot(rotation,previous[i]))>Math.cos(11*Math.PI/180),
+          e.outcome+' runs, frame '+frame+', joint '+i)
+      })
+      for(const actor of actors){
+        const shaft=new V(0,1,0).applyRotationQuaternionInPlace(actor.blade.rotationQuaternion)
+        const grip=new V(1,0,0).applyRotationQuaternionInPlace(actor.handsOnBall[1].rotationQuaternion)
+        near(V.Dot(grip,shaft),1)
+        for(const x of [-.048,.048])for(const z of [-.017,.016]){
+          assert.ok(V.TransformCoordinates(new V(x,.29,z),actor.blade.getWorldMatrix()).y>.02)
+        }
+      }
+      previous=current
+    }
+    tv.draw(e,at(e,start+12/120))
+    rotations().forEach((q,i)=>near(Math.abs(Quaternion.Dot(q,midpoint[i])),1))
+  }
 })

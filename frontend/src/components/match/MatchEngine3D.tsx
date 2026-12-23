@@ -38,6 +38,26 @@ const pi = Math.PI
 const up = new V(0,1,0)
 const white = '#f5f7fa', navy = '#142035'
 const v = (x: number, y: number, z: number) => new V(x,y,z)
+const smooth=(t:number)=>unit(t)**2*(3-2*unit(t))
+
+function gripRotation(x:V,wrist:V,carry:number){
+  // Release the top glove before the bat rolls past the forearm. Rotate
+  // the knuckles out through a quarter turn, then follow the running
+  // wrist directly. The pose must also work on a backward replay seek.
+  const releaseAt=.32
+  let free:Quaternion|undefined
+  if(carry>0){
+    free=Quaternion.FromUnitVectorsToRef(up,wrist,new Quaternion())
+    if(carry<1){
+      const twist=pi*.5*smooth((1-carry)/(1-releaseAt))
+      free.multiplyInPlace(Quaternion.RotationAxis(up,twist))
+    }
+    if(carry>=releaseAt)return free
+  }
+  const z=V.Cross(x,wrist).normalize()
+  const held=Quaternion.RotationQuaternionFromAxis(x,V.Cross(z,x),z)
+  return free?Quaternion.Slerp(held,free,smooth(carry/releaseAt)):held
+}
 
 export class CricketEngine {
   readonly spectators:number
@@ -149,7 +169,7 @@ export class CricketEngine {
       if (!this.stopped) {
         this.stopped = true
         this.observer?.disconnect()
-        this.engine.dispose()
+        try { this.engine.dispose() } catch { /* Preserve the setup error. */ }
       }
       throw error
     }
@@ -175,7 +195,9 @@ export class CricketEngine {
       if(resize)this.resizeBuffer()
       this.draw(this.last,this.progress,this.angle,this.power)
     } catch(error) {
-      this.dispose()
+      // The same context loss can break teardown. The tracker must still
+      // take over when an observer fires outside the playback loop.
+      try { this.dispose() } catch { /* Keep the original draw failure. */ }
       if(!this.onFailure)throw error
       this.onFailure()
     }
@@ -358,7 +380,7 @@ export class CricketEngine {
       if(bowling)closeHand=bowlingGrip(hand)
       handsOnBall.push(hand)
       feet.push(foot)
-      return (hip:V,knee:V,ankle:V,shoulder:V,bend:V,grip:V,axis:V,held:boolean,step:number,swing:number,load:number,plant:number,roll:number,footTurn:number)=>{
+      return (hip:V,knee:V,ankle:V,shoulder:V,bend:V,grip:V,axis:V,carry:number,step:number,swing:number,load:number,plant:number,roll:number,footTurn:number)=>{
         // Pitch the trailing boot through toe-off. The catch and front
         // bowling foot stay pinned to their measured contact positions.
         const yaw=(isBat?i<0?.51-.41*load:1.02:keeper?i*.26:kind==='fielder'?i*.09+footTurn:0)*(1-step)
@@ -388,10 +410,11 @@ export class CricketEngine {
         pad?.(knee,ankle,yaw*.86)
         hand.position.copyFrom(grip)
         const wrist=bend.subtract(grip).normalize()
-        if(held){
-          const x=axis.scale(i)
-          const z=V.Cross(x,wrist).normalize()
-          hand.rotationQuaternion=Quaternion.RotationQuaternionFromAxis(x,V.Cross(z,x),z)
+        if(kind==='bowler'||isBat){
+          // On a cut the lower forearm can point straight down the
+          // handle. Bias its roll reference outwards as the axes align.
+          if(isBat&&i>0)wrist.x+=smooth((-V.Dot(axis,wrist)-.6)/.3)
+          hand.rotationQuaternion=gripRotation(axis.scale(i),wrist,i<0?carry:0)
         }else if(keeper){
           const x=V.Cross(wrist,v(0,0,-1)).normalize()
           hand.rotationQuaternion=Quaternion.RotationQuaternionFromAxis(x,wrist,V.Cross(x,wrist))
@@ -560,8 +583,12 @@ export class CricketEngine {
       if(carry){
         // Carry the bat in one hand, lowering its toe to the strip when
         // running through the popping crease. The blade tip is 78 cm away.
-        const angle=lerp(-.95,.59,groundBat)
-        dir.copyFrom(V.Lerp(dir,v(0,-Math.cos(angle),Math.sin(angle)),carry).normalize())
+        // Sweep the handle forward and out past the pad. Blending two
+        // nearly opposite directions flips the carrying glove mid-stride.
+        const angle=lerp(Math.atan2(dir.z,-dir.y),lerp(-.95,.59,groundBat),smooth(carry))
+        const side=(dir.x+.75*carry)*(1-carry)
+        const span=Math.sqrt(1-side*side)
+        dir.set(side,-Math.cos(angle)*span,Math.sin(angle)*span)
         hands.copyFrom(V.Lerp(hands,v(.275,lerp(waist-.05,.04+.78*Math.cos(angle),groundBat),
           lerp(-.12,.39,groundBat)),carry))
       }
@@ -686,7 +713,7 @@ export class CricketEngine {
         const swing=Math.atan2(ankle.y-toe.y-.065,Math.max(.026,toe.z-ankle.z))
         move(pelvis,V.Lerp(knee,gait(j,1),step),V.Lerp(foot,ankle,step),
           V.Lerp(shoulder,gait(j,4),pump),V.Lerp(bend,gait(j,5),pump),V.Lerp(grip,gait(j,6),pump),
-          handAxis,bowler||isBat&&(i>0||carry<.5),step,swing,miss?0:stance?.front??0,
+          handAxis,carry,step,swing,miss?0:stance?.front??0,
           isBat?1-running:bowler?1:transfer?gather:0,brace&&delivery?delivery.roll:0,footTurn)
       }
       uniform.pose(body,joints,build)
@@ -839,7 +866,7 @@ export class CricketEngine {
     if(this.stopped)return
     this.stopped=true
     this.observer?.disconnect()
-    this.scene.dispose()
-    this.engine.dispose()
+    try { this.scene.dispose() }
+    finally { this.engine.dispose() }
   }
 }
