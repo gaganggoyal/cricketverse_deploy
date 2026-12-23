@@ -26,22 +26,21 @@ def quick_setup():
     ], cwd=frontend))
 
 
-async def check(proxy_port=None):
-    address = f"127.0.0.1:{proxy_port}/mp" if proxy_port else "127.0.0.1:8001"
+async def check(origin="http://127.0.0.1:8001"):
     pair = quick_setup()
-    settings = dict(user_id="qa-a", display_name="Captain A", format="T5", total_overs=5)
-    req = Request(f"http://{address}/room/create", json.dumps(settings).encode(),
+    settings = dict(user_id="qa-a", display_name="QC Test A", format="T5", total_overs=5)
+    req = Request(origin + "/room/create", json.dumps(settings).encode(),
                   {"Content-Type": "application/json"})
-    with client.open(req, timeout=5) as response:
+    with client.open(req, timeout=15) as response:
         room = json.load(response)
     assert room["ws_url"] == f"/room/{room['room_id']}/ws"
-    url = f"ws://{address}" + room["ws_url"]
+    url = origin.replace("http", "ws", 1) + room["ws_url"]
     async with websockets.connect(url) as host, websockets.connect(url) as guest:
         await send(host, type="hello", host=True, team=pair["team_a"],
                    settings=room["settings"], **settings)
         assert (await read(host))["type"] == "room_created"
         await send(guest, type="hello", host=False, team=pair["team_b"],
-                   user_id="qa-b", display_name="Captain B")
+                   user_id="qa-b", display_name="QC Test B")
 
         async def both():
             a, b = await asyncio.gather(read(host), read(guest))
@@ -71,7 +70,7 @@ async def check(proxy_port=None):
                 assert score["b"] == sum(e["outcome"] not in ("WD", "NB") for e in stream)
             result = events[-1]
             a, b = result["score_a"]["r"], result["score_b"]["r"]
-            assert result["winner"] == ("Match tied" if a == b else "Captain A" if a > b else "Captain B")
+            assert result["winner"] == ("Match tied" if a == b else "QC Test A" if a > b else "QC Test B")
             print("Match", n+1, "both clients agreed on", len(events)-2, "deliveries and the result")
             if not n:
                 await send(host, type="rematch")

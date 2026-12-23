@@ -1,14 +1,18 @@
-"""Read-only smoke test for the local QuickCric standalone production build."""
+"""Read-only smoke test for the local standalone build or the live site."""
+import argparse
 import json
 import time
 from html.parser import HTMLParser
+from http.client import HTTPSConnection
+from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
 ORIGIN = "http://127.0.0.1:3617"
+LIVE = "https://quickcric.online"
 PAGES = [
     "/", "/setup", "/setup/teams", "/setup/captain", "/setup/batting-order",
     "/setup/bowling-overs", "/setup/bowling-order", "/setup/toss", "/setup/review",
@@ -36,25 +40,44 @@ class Assets(HTMLParser):
 client = build_opener(ProxyHandler({}), NoRedirect())
 
 
-def get(path, media=False):
-    headers = {"Range": "bytes=0-31"} if media else {}
-    with client.open(Request(ORIGIN + path, headers=headers), timeout=10) as response:
-        assert response.status == (206 if media else 200), (path, response.status)
-        body = response.read()
-        assert body, path
-        if media:
-            assert response.headers.get("Content-Range", "").startswith("bytes 0-31/"), path
-            assert len(body) == 32 and response.headers.get_content_type().startswith("audio/"), path
-        return body, response.headers
+def check(live=False):
+    # Reuse a single TLS connection for the hundreds of sequential asset checks.
+    connection = HTTPSConnection(urlsplit(LIVE).hostname, timeout=15) if live else None
+
+    def get(path):
+        media = path.endswith(".mp3")
+        headers = {"Range": "bytes=0-31"} if media else {}
+        if connection:
+            connection.request("GET", path, headers=headers)
+            response = connection.getresponse()
+        else:
+            response = client.open(Request(ORIGIN + path, headers=headers), timeout=10)
+        with response:
+            body = response.read()
+            if response.status >= 300:
+                raise HTTPError(path, response.status, response.reason, response.headers, BytesIO(body))
+            assert response.status == (206 if media else 200), (path, response.status)
+            assert body, path
+            if media:
+                size = (FRONTEND / "public" / unquote(path.lstrip("/"))).stat().st_size
+                assert response.headers.get("Content-Range") == f"bytes 0-31/{size}", path
+                assert len(body) == 32 and response.headers.get_content_type().startswith("audio/"), path
+            return body, response.headers
+
+    try:
+        check_routes(get, live)
+    finally:
+        if connection:
+            connection.close()
 
 
-def check():
+def check_routes(get, live):
     for attempt in range(40):
         try:
             get("/manifest.json")
             break
         except URLError:
-            if attempt == 39:
+            if live or attempt == 39:
                 raise
             time.sleep(0.25)
     assets = Assets()
@@ -64,11 +87,12 @@ def check():
         assert b'__next_error__' not in html, path
         assets.feed(html.decode())
     assert any(path.endswith(".js") for path in assets.paths)
-    # Include lazy chunks such as the WebGL engine even though this probe runs no JS.
-    static = FRONTEND / ".next/static"
-    for file in static.rglob("*"):
-        if file.is_file() and file.suffix in {".js", ".css", ".woff2"}:
-            assets.paths.add("/_next/static/" + quote(file.relative_to(static).as_posix()))
+    # Lazy chunk hashes in the working tree may differ from the deployed build.
+    if not live:
+        static = FRONTEND / ".next/static"
+        for file in static.rglob("*"):
+            if file.is_file() and file.suffix in {".js", ".css", ".woff2"}:
+                assets.paths.add("/_next/static/" + quote(file.relative_to(static).as_posix()))
     manifest = json.loads(get("/manifest.json")[0])
     assert manifest["orientation"] == "any" and manifest["theme_color"] == "#090e19"
     for icon in manifest["icons"]:
@@ -82,8 +106,9 @@ def check():
     assert {"/commentary/open-0.mp3", "/commentary/4-0.mp3", "/commentary/Stumped-0.mp3",
             "/commentary/show-bowled-0.mp3"} <= calls
     assets.paths.update(calls)
+    print(f"Checking {len(assets.paths)} resources, including {sum(p.endswith('.mp3') for p in assets.paths)} audio ranges")
     for path in sorted(assets.paths):
-        _, headers = get(path, media=path.endswith(".mp3"))
+        _, headers = get(path)
         assert headers.get_content_type() != "text/html", path
     try:
         get("/dashboard")
@@ -95,6 +120,13 @@ def check():
     else:
         raise AssertionError("Missing guest dashboard redirect")
     assert json.loads(get("/api/auth/me")[0])["user"] is None
+    try:
+        get("/api/match-history")
+    except HTTPError as error:
+        with error:
+            assert error.code == 401
+    else:
+        raise AssertionError("Guest history request should require sign-in")
     for path in ["/api/players?limit=11", "/api/stadiums"]:
         data, headers = get(path)
         rows = json.loads(data)
@@ -102,8 +134,10 @@ def check():
         if path.startswith("/api/players"):
             assert len(rows) == 11
         print(path, len(rows), headers.get("X-QuickCric-Source", "database"))
-    print(f"Passed {len(PAGES)} pages, dashboard redirect, {len(assets.paths)} resources and 3 guest API checks")
+    print(f"Passed {len(PAGES)} pages, dashboard redirect, {len(assets.paths)} resources and 4 guest API checks")
 
 
 if __name__ == "__main__":
-    check()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--live", action="store_true", help="check quickcric.online against this release's audio files")
+    check(parser.parse_args().live)

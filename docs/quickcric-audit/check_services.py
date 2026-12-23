@@ -1,4 +1,4 @@
-"""Probe the production Caddy routes on loopback. Requires a frontend on 3617."""
+"""Probe Caddy routes. Defaults to loopback with a frontend on 3617."""
 import argparse
 import asyncio
 import json
@@ -18,7 +18,7 @@ from urllib.request import Request
 import websockets
 
 import check_room
-from check_preview import client
+from check_preview import LIVE, client
 
 ROOT = Path(__file__).resolve().parents[2]
 CADDYFILE = ROOT / "deployment/vps/Caddyfile"
@@ -76,24 +76,26 @@ def local_stack():
         yield port
 
 
-async def check(port):
-    address = f"127.0.0.1:{port}"
+async def check(port=None, *, live=False):
+    origin = LIVE if live else f"http://127.0.0.1:{port}"
+    socket_origin = origin.replace("http", "ws", 1)
 
     def api(path, body=None):
-        req = Request(f"http://{address}{path}", json.dumps(body).encode() if body else None,
+        req = Request(origin + path, json.dumps(body).encode() if body else None,
                       {"Content-Type": "application/json"})
-        with client.open(req, timeout=5) as response:
+        with client.open(req, timeout=15 if live else 5) as response:
             assert response.headers["X-Content-Type-Options"] == "nosniff", path
             return json.load(response)
 
     for attempt in range(60):
         try:
             assert api("/sim/health")["status"] == "ok"
-            assert api("/mp/rooms/open") == []
+            rooms = api("/mp/rooms/open")
+            assert isinstance(rooms, list) and (live or not rooms)
             assert api("/manifest.json")["short_name"] == "QuickCric"
             break
         except URLError:
-            if attempt == 59:
+            if live or attempt == 59:
                 raise
             await asyncio.sleep(0.25)
     print("Caddy routed the frontend, simulation health and open-room requests")
@@ -104,7 +106,7 @@ async def check(port):
                                        toss_winner="B", toss_decision="bat",
                                        team_a_players=pair["team_a"], team_b_players=pair["team_b"]))
     assert start["batting_first"] == "B" and start["ws_url"] == f"/match/{match_id}/live"
-    async with websockets.connect(f"ws://{address}/sim" + start["ws_url"]) as ws:
+    async with websockets.connect(socket_origin + "/sim" + start["ws_url"]) as ws:
         await check_room.send(ws, action="auto", speed_ms=10)
         innings = [[]]
         for _ in range(150):
@@ -131,7 +133,7 @@ async def check(port):
         assert data["winner"] == ("tie" if a == b else "A" if a > b else "B")
         print("Simulation streamed", sum(map(len, innings)), "deliveries matching both scorecards")
 
-    await check_room.check(proxy_port=port)
+    await check_room.check(origin + "/mp")
 
 
 if __name__ == "__main__":
@@ -139,9 +141,13 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--container-config", action="store_true", help="print Caddy config for isolated CI")
     mode.add_argument("--containers", action="store_true", help="probe the isolated CI stack on port 18080")
+    mode.add_argument("--live", action="store_true",
+                      help="run a temporary simulation and a two-client room with rematch on quickcric.online")
     options = parser.parse_args()
     if options.container_config:
         print(proxy_config(8080), end="")
+    elif options.live:
+        asyncio.run(check(live=True))
     elif options.containers:
         asyncio.run(check(18080))
     else:
