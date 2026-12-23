@@ -13,7 +13,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { MeshBuilder as M } from '@babylonjs/core/Meshes/meshBuilder'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import { broadcastTexture } from './broadcastTexture'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { contact, decisionTime, field, finish, keeperBall, keeperStation, lerp, release, secondsAt, stumping, trajectory, unit, type Point } from '@/game/flight'
 import { runningPose, sculpt, shortHair, skinTone } from './athlete'
@@ -61,6 +61,7 @@ function gripRotation(x:V,wrist:V,carry:number){
 
 export class CricketEngine {
   readonly spectators:number
+  readonly ready:Promise<void>
   private engine: Engine
   private scene: Scene
   private camera: FreeCamera
@@ -122,11 +123,17 @@ export class CricketEngine {
       const compact=quality==='Compact'||(quality==='Auto'&&this.engine.getRenderWidth()<=950)
       if(this.engine.getCaps().instancedArrays)this.supporters=stands(s,bat,bowl,compact)
       this.spectators=this.supporters?(compact?1296:3312):0
-      this.batsman = this.person('striker',bat,0)
-      this.bowler = this.person('bowler',bowl,1)
-      this.partner = this.person('partner',bat,2)
+      // Start with the active cast so opening readiness doesn't wait on
+      // head maps for temporary stand-ins or the unused side of a mixed XI.
+      const starter=(kind:keyof Omit<Cast,'women'>,kit:string,index:number)=>{
+        const name=cast?.[kind]
+        return this.person(kind,kit,index,false,name?cast?.women?.has(name):undefined,name)
+      }
+      this.batsman = starter('striker',bat,0)
+      this.bowler = starter('bowler',bowl,1)
+      this.partner = starter('partner',bat,2)
       this.runner = this.person('fielder',bowl,3)
-      this.keeper=this.person('keeper',bowl,4)
+      this.keeper=starter('keeper',bowl,4)
       this.players.push(this.keeper.node)
       for (let i = 1; i < 10; i++) {
         const rig = this.person('fielder',bowl,i,true)
@@ -161,8 +168,10 @@ export class CricketEngine {
       this.observer = new ResizeObserver(()=>this.redraw(true))
       // Babylon's legacy requestPointerLock type differs from lib.dom's Element.
       this.observer.observe(canvas as unknown as Element)
-      s.executeWhenReady(()=>this.redraw())
       this.redraw()
+      // Scene readiness covers pending image requests and shader compilation.
+      // Paint again before the first delivery can start on the match clock.
+      this.ready=s.whenReadyAsync().then(()=>this.redraw())
     } catch (error) {
       // Construction can fail before React receives a reference to dispose.
       // Engine disposal also releases a partially constructed scene.
@@ -249,17 +258,17 @@ export class CricketEngine {
       wall.position.y=y
       return wall
     }
-    const crowd = new Texture('/arena/stadium.webp',s,false,true,Texture.TRILINEAR_SAMPLINGMODE,()=>this.redraw())
-    // The closest spectators in the panorama are much larger than the
-    // seated characters. Use its back rows for each bank above the rope.
-    crowd.uScale=21
-    crowd.vScale=.35
-    crowd.vOffset=.64
-    crowd.level=night?.66:.79
     const terrace = this.mat('#e9edfa',true)
-    terrace.emissiveTexture=crowd
-    // StandardMaterial adds emissiveColor to the sampled texture.
-    terrace.emissiveColor=Color3.Black()
+    terrace.emissiveColor=Color3.FromHexString(night?'#192637':'#526680')
+    broadcastTexture(terrace,'/arena/stadium.webp',crowd=>{
+      // Use the panorama's back rows to match the seated characters' scale.
+      crowd.uScale=21
+      crowd.vScale=.35
+      crowd.vOffset=.64
+      crowd.level=night?.66:.79
+      terrace.emissiveTexture=crowd
+      terrace.emissiveColor=Color3.Black()
+    })
     for(let tier=0;tier<4;tier++){
       const bank=ring(74+tier*1.425,4.75,2.675+tier*4.75)
       bank.rotation.y=tier*.408
@@ -294,7 +303,7 @@ export class CricketEngine {
   }
 
 
-  private person(kind:Rig, kit:string, index:number, passive=false, group=this.women) {
+  private person(kind:Rig, kit:string, index:number, passive=false, group=this.women, starter?:string) {
     const node=new TransformNode(kind,this.scene)
     const isBat=kind==='striker'||kind==='partner'
     const ump=kind==='umpire',keeper=kind==='keeper'
@@ -303,7 +312,7 @@ export class CricketEngine {
     const chasing=kind==='fielder'&&!passive
     const detailed=named||keeper||chasing
     const complexion=(id:number)=>detailed&&!women?portraitSkin(id):skinTone(id,women)
-    let profile=detailed&&keeper?2:index
+    let profile=starter?portraitId(starter):detailed&&keeper?2:index
     let skin=complexion(profile)
     const attach=(mesh:Mesh,root:TransformNode=node)=>{mesh.parent=root;return mesh}
     const body=new TransformNode('spine',this.scene)

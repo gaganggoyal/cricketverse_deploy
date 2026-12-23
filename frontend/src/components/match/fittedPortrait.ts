@@ -5,7 +5,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import type { Scene } from '@babylonjs/core/scene'
 import { unit } from '@/game/flight'
 import type { Quality } from '../arena/Picture'
-import { sculpt, skinTone } from './athlete'
+import { sculpt } from './athlete'
 import { tiedHair } from './playerHair'
 
 // Both eyes use one mesh. The outer rings sit inside the open sockets of the
@@ -166,9 +166,6 @@ export function fittedPortrait(scene:Scene,index:number,helmet:boolean,quality:Q
   mesh.setVerticesData('position',positions,true)
   mesh.setVerticesData('color',colors)
   const skin=mesh.material as StandardMaterial
-  const base=Color3.FromHexString(['#e8b998','#eabea2','#6a3f2b','#e8b998','#6a3f2b','#e8b998'][index])
-  const target=Color3.FromHexString(skinTone(index,true))
-  skin.diffuseColor=new Color3(target.r/base.r,target.g/base.g,target.b/base.b)
   skin.specularPower=36
   skin.specularColor=new Color3(.057,.047,.038)
   const track=makeEyes(mesh,index,spacing,helmet,quality==='Compact')

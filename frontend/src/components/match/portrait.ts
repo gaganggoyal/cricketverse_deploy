@@ -4,7 +4,7 @@ import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { Quaternion, Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import { broadcastTexture } from './broadcastTexture'
 import type { Scene } from '@babylonjs/core/scene'
 import portraits from '@/data/portraits.json'
 import { unit } from '@/game/flight'
@@ -124,15 +124,19 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
   data.applyToMesh(mesh,true)
   const mat=new StandardMaterial('portrait',scene)
   const path='/arena/portrait-'+index+(full?'-hd':'')+'.webp'
-  mat.diffuseTexture=scene.getTextureByName(path)??new Texture(path,scene,false,true,Texture.TRILINEAR_SAMPLINGMODE)
+  mat.diffuseColor=Color3.FromHexString(source.skin)
+  broadcastTexture(mat,path,texture=>{
+    // Balance the baked studio light against the exposed arms and hands.
+    mat.diffuseTexture=texture
+    mat.diffuseColor=new Color3(1.04,.938,.81)
+  })
   if(full){
     const detail='/arena/portrait-'+index+'-normal.webp'
-    mat.bumpTexture=scene.getTextureByName(detail)??new Texture(detail,scene,false,true,Texture.TRILINEAR_SAMPLINGMODE)
-    mat.bumpTexture.gammaSpace=false
+    broadcastTexture(mat,detail,texture=>{
+      texture.gammaSpace=false
+      mat.bumpTexture=texture
+    })
   }
-  // Balance the cool studio light baked into the original albedo against
-  // the unlit skin swatches used by the exposed arms and hands.
-  mat.diffuseColor=new Color3(1.04,.938,.81)
   mat.specularPower=34
   mat.specularColor=new Color3(.059,.052,.045)
   mesh.material=mat

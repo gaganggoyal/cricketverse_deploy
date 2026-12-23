@@ -873,3 +873,75 @@ for(const [format,seed] of [['T10',91],['T20',72],['ODI',81]]){
     assert.equal(ui.view.root.findByProps({className:'qc-banner'}).findByType('strong').children.join(''),result(finished).text)
   })
 }
+
+test('play, next ball and keyboard shortcuts wait for the first picture or field fallback',t=>{
+  const {Telecast}=require('../src/components/arena/Telecast')
+  const g=createGame(quickSetup(),'loading',918)
+  const {view,click,unmount}=mount(g)
+  t.after(unmount)
+  const screen=()=>view.root.findByType(Telecast)
+  act(()=>screen().props.onReady(false))
+  const controls=view.root.findByProps({className:'qc-controls'}).findAllByType('button')
+  assert.ok(controls[0].props.disabled && controls[1].props.disabled)
+  const panel=view.root.findByProps({'aria-label':'Match broadcast'})
+  for(const key of ['k','n']){
+    act(()=>panel.props.onKeyDown({key,target:{matches:()=>false},preventDefault(){}}))
+    assert.equal(screen().props.clip,undefined)
+  }
+  act(()=>screen().props.onReady(true))
+  click('Play live')
+  assert.equal(screen().props.clip.e.ball,1)
+  click('Skip')
+  assert.equal(current(persisted(g.id)).events.length,1)
+})
+
+test('skip while paused keeps the pending delivery and applies updated tactics to the remaining balls',t=>{
+  const {advance}=require('../src/game/engine')
+  const g=createGame(quickSetup(),'skip-paused',1972)
+  const {click,unmount}=mount(g)
+  t.after(unmount)
+  click('Play live')
+  click('Pause')
+  click('Tactics')
+  click('Attack')
+  const next=bowl(g)
+  assert.equal(current(next).balls,0) // The queued wide does not use a legal ball.
+  const end=advance({...next,tactics:{...next.tactics,intent:'Attack'}},'over')
+  click('Over')
+  const saved=persisted(g.id)
+  assert.equal(current(saved).balls,6)
+  assert.deepEqual(current(saved).events,current(end).events)
+  assert.equal(saved.tactics.intent,'Attack')
+  assert.equal(tick,null)
+  click('Next ball')
+  click('Innings')
+  assert.equal(persisted(g.id).state,'break')
+  assert.deepEqual(current(persisted(g.id)).events,current(advance(saved,'innings')).events)
+  assert.equal(tick,null)
+})
+
+test('skipping on ball six stops at the current over even during its automatic replay',()=>{
+  for(const alternate of [false,true]){
+    let g=createGame(quickSetup(),'over-end',2)
+    while(current(g).balls<5)g=bowl(g)
+    const expected=bowl(g)
+    assert.equal(current(expected).events.at(-1).outcome,'6')
+    assert.equal(current(expected).balls,6)
+    const {click,view,unmount}=mount(g)
+    try {
+      click('TV')
+      click('Play')
+      if(alternate){
+        act(()=>tick(performance.now()+10000))
+        assert.ok(view.root.findByProps({className:'qc-live replay'}))
+      }
+      click('Over')
+      assert.equal(tick,null)
+      assert.deepEqual(current(persisted(g.id)).events,current(expected).events)
+      click('Replay last ball')
+      click('Over')
+      assert.equal(current(persisted(g.id)).balls,12)
+    } finally {unmount()}
+    memory.clear()
+  }
+})

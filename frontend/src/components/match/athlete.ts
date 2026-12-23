@@ -3,7 +3,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { Vector3 } from '@babylonjs/core/Maths/math.vector'
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import { Texture } from '@babylonjs/core/Materials/Textures/texture'
+import { broadcastTexture } from './broadcastTexture'
 import hair from '@/data/hair.json'
 import type { Scene } from '@babylonjs/core/scene'
 import face from '@/data/face.json'
@@ -36,6 +36,7 @@ function surface(scene:Scene,name:string,positions:number[],source:typeof face,c
 
 // Tint the same skin samples for exposed arms, hands, neck and face.
 const samples=['#d3a58c','#e5af91','#643c28']
+const fittedSamples=['#e8b998','#eabea2','#6a3f2b']
 const complexions=[
   [0,'#b77854','#bd815f'],[1,'#dc9875','#d59d82'],[2,'#774832','#704431'],
   [0,'#cc9168','#d49473'],[2,'#51301e','#573123']
@@ -43,10 +44,6 @@ const complexions=[
 
 export function skinTone(index:number,women:boolean):string {
   return complexions[index%complexions.length][women?2:1]
-}
-
-function texture(scene:Scene,path:string){
-  return scene.getTextureByName(path)??new Texture(path,scene,false,true,Texture.TRILINEAR_SAMPLINGMODE)
 }
 
 // Sample the fitted chin and cheeks in proportion to triangle area. Each
@@ -138,10 +135,13 @@ export function sculpt(scene:Scene,index:number,women:boolean,detail=true,fitted
   const variant=complexions[index%complexions.length][0]
   const path='/arena/face-'+(women?'f':'m')+variant+'.webp'
   const target=Color3.FromHexString(skinTone(index,women))
-  const base=Color3.FromHexString(samples[variant])
   const material=new StandardMaterial('complexion',scene)
-  material.diffuseTexture=texture(scene,path)
-  material.diffuseColor=new Color3(target.r/base.r,target.g/base.g,target.b/base.b)
+  material.diffuseColor=target
+  broadcastTexture(material,path,texture=>{
+    const base=Color3.FromHexString((fitted?fittedSamples:samples)[variant])
+    material.diffuseTexture=texture
+    material.diffuseColor=new Color3(target.r/base.r,target.g/base.g,target.b/base.b)
+  })
   material.specularColor=new Color3(.035,.028,.024)
   material.specularPower=24
   head.material=material
@@ -156,8 +156,12 @@ export function shortHair(scene:Scene,index:number):Mesh {
     (i%3===0?mm*width:i%3===1?mm-80:mm-6)*.001)
   const mesh=surface(scene,'short hair',positions,hair)
   const mat=new StandardMaterial('strands',scene)
-  mat.diffuseTexture=texture(scene,'/arena/short.webp')
-  mat.diffuseTexture.hasAlpha=true
+  mat.diffuseColor=Color3.FromHexString('#2d211f')
+  broadcastTexture(mat,'/arena/short.webp',texture=>{
+    texture.hasAlpha=true
+    mat.diffuseColor=Color3.White()
+    mat.diffuseTexture=texture
+  })
   mat.transparencyMode=StandardMaterial.MATERIAL_ALPHATEST
   mat.alphaCutOff=.42
   mat.backFaceCulling=false

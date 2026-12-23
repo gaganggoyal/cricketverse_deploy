@@ -9,6 +9,9 @@ import { overs } from '@/game/engine'
 // the panel and face the playing area from either side of the grandstand.
 export function scoreboard(scene:Scene,night:boolean) {
   const screen=new DynamicTexture('stadium score',{width:1024,height:256},scene,true)
+  // Babylon waits for the first upload before declaring the scene ready.
+  // The TV overlay supplies the real totals only after that signal.
+  screen.update()
   const material=new StandardMaterial('stadium screen',scene)
   material.disableLighting=true
   material.emissiveColor=Color3.Black()

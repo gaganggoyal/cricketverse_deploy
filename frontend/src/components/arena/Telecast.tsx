@@ -7,7 +7,7 @@ import { reactionActor } from '@/components/match/reactions'
 import { teamRoles } from '@/game/roles'
 import { pitchReport } from './Lineup'
 import { franchise, matchKits } from '@/game/kits'
-import { current, legal, nameOf, nextBowler, opposite, overs, phaseOf, result, type Delivery, type Frame, type Game } from '@/game/engine'
+import { current, legal, nameOf, nextBowler, opposite, overs, phaseOf, requiredRate, result, type Delivery, type Frame, type Game } from '@/game/engine'
 import { contact, deliveryTrace, field, keeperStation, lerp, release, trajectory } from '@/game/flight'
 import type { MatchSetup } from '@/types'
 import type { FrameMeter, Quality } from './Picture'
@@ -15,7 +15,16 @@ import type { FrameMeter, Quality } from './Picture'
 export type Clip = { e:Delivery; frame:Frame; next?:Game; duration:number; alternate?:boolean }
 export type Camera = 'TV' | 'Player' | 'Side' | 'Field' | 'Stumps' | 'Aerial'
 export { franchise }
-export const short = (name:string) => franchise(name)?.short_name ?? name.slice(0,5).toUpperCase()
+export function short(name:string){
+  const official=franchise(name)?.short_name
+  if(official)return official
+  if(name==='Harbour Blues')return 'HBL'
+  if(name==='Sun Kings')return 'SKG'
+  const words=name.trim().toUpperCase().split(/\s+/).map(word=>Array.from(word))
+  if(words.length===1)return words[0].slice(0,3).join('')
+  if(words.length===2)return words[0].slice(0,words[1].length===1?2:1).concat(words[1].slice(0,2)).join('')
+  return words.slice(0,3).map(word=>word[0]).join('')
+}
 const moment = (e:Delivery) => e.call==='hat'?'Hat-trick':e.call==='hundred'?'Century':e.call==='fifty'?'Fifty':
   e.is_wicket ? e.wicket_type : e.outcome==='6' ? `Six · ${Math.round(Math.hypot(e.landing.x,8.15+e.landing.z))} m` :
   ({'4':'Four','WD':'Wide','NB':'No ball','B':'Bye','LB':'Leg bye','0':'Dot ball','1':'Single','2':'Two runs','3':'Three runs'} as Record<string,string>)[e.outcome]
@@ -30,6 +39,20 @@ function Introduction({game,frame,e}:{game:Game;frame:Frame;e:Delivery}) {
     <small>{newcomer?'In to bat':`Over ${e.over+1} · ${phaseOf(game,e.over)}`}</small>
     <strong>{newcomer?e.batter:e.bowler}</strong>
     <span>{newcomer?frame.teamName:figures?`${figures.wickets}/${figures.runs} from ${figures.overs}`:nameOf(game.setup,opposite(frame.side))}</span>
+  </div>
+}
+
+function OverSummary({game}:{game:Game}){
+  const frame=current(game), last=frame.events.at(-1)!
+  const figures=frame.bowling.find(b=>b.name===last.bowler)!
+  let runs=0
+  for(let i=frame.events.length-1;i>=0&&frame.events[i].over===last.over;i--)runs+=frame.events[i].runs
+  const required=requiredRate(game)
+  return <div className="qc-introduction">
+    <small>Over {last.over+1} · {runs} {runs===1?'run':'runs'}</small>
+    <strong>{last.bowler}</strong>
+    <span>{figures.wickets}/{figures.runs} ({figures.overs}) · {required===undefined?
+      `Run rate ${(frame.score*6/frame.balls).toFixed(2)}`:`Required ${required.toFixed(2)}/ov`}</span>
   </div>
 }
 
@@ -73,12 +96,12 @@ function releaseEngine(engine?:CricketEngine) {
   try { engine?.dispose() } catch { /* The old canvas is discarded on retry. */ }
 }
 
-type Playback={clip?:Clip;t:number;camera:Camera;paused:boolean;meter:FrameMeter;quality:Quality}
+type Playback={clip?:Clip;t:number;camera:Camera;paused:boolean;meter:FrameMeter;quality:Quality;onReady?:(ready:boolean)=>void}
 type PitchProps=Playback & {
   m:MatchSetup;frame:Frame;power:boolean;firstInningsBalls:number
   score:number;wickets:number;balls:number
 }
-function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quality,score,wickets,balls}:PitchProps) {
+function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quality,score,wickets,balls,onReady}:PitchProps) {
   const canvas=useRef<HTMLCanvasElement>(null)
   const scene=useRef<CricketEngine>()
   const [ready,setReady]=useState(false)
@@ -111,10 +134,13 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
     meter.setup('Loading')
     let active=true
     const el=canvas.current
+    // A stalled module, network request or shader must not lock the match.
+    const timeout=setTimeout(()=>fallback(),20000)
     const fallback=()=>{
       if(!active)return
       // A lost context can race the dynamic import or a slow startup.
       active=false
+      clearTimeout(timeout)
       meter.setup('Fallback')
       setReady(false)
       setFailed(true)
@@ -122,6 +148,7 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
       scene.current=undefined
       releaseEngine(previous)
     }
+    if(!el){fallback();return}
     // Let the browser restore the lost context. Rebuild on a fresh canvas
     // so an old renderer cannot issue draws against the restored resources.
     let lost=false
@@ -135,21 +162,25 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
       lost=false
       setAttempt(n=>n+1)
     }
-    el?.addEventListener('webglcontextlost',onLoss)
-    el?.addEventListener('webglcontextrestored',onRestore)
-    import('@/components/match/MatchEngine3D').then(({CricketEngine})=>{
-      if(!active||!el||el!==canvas.current) return
+    el.addEventListener('webglcontextlost',onLoss)
+    el.addEventListener('webglcontextrestored',onRestore)
+    import('@/components/match/MatchEngine3D').then(async ({CricketEngine})=>{
+      if(!active||el!==canvas.current) return
       const engine=new CricketEngine(el,bat,bowl,night,undefined,fieldingWomen,quality,startingCast.current,fallback)
       if(!active){releaseEngine(engine);return}
       scene.current=engine
+      await engine.ready
+      if(!active||scene.current!==engine)return
+      clearTimeout(timeout)
       meter.setup('3D',engine.spectators,quality)
       setFailed(false)
       setReady(true)
     }).catch(fallback)
     return ()=>{
       active=false
-      el?.removeEventListener('webglcontextlost',onLoss)
-      el?.removeEventListener('webglcontextrestored',onRestore)
+      clearTimeout(timeout)
+      el.removeEventListener('webglcontextlost',onLoss)
+      el.removeEventListener('webglcontextrestored',onRestore)
       const previous=scene.current
       scene.current=undefined
       releaseEngine(previous)
@@ -194,42 +225,40 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
     }
   },[ready,failed,clip,t,camera,power,frame,paused,meter,cast,shown,hold,m,firstInningsBalls,score,wickets,balls])
   const play=ready&&!failed
-  const e=clip?.e
-  // The cutaways show a single team. Use the terraces for other kit colours.
-  const blue=bat==='#004BA0', yellow=bowl==='#FFCB05'
-  const action=cast&&women.has(cast.striker)?'women':'men'
-  const reaction = !play && e && camera==='TV' && (e.is_wicket || e.runs>=4) && t>.96
-  const intro = !play && camera==='TV' && e?.ball===1 && t<.12 && yellow
-  const showField = !enabled || failed || (clip && !play && !intro && !reaction)
-  const usePitch = !women.size && blue && yellow && !clip
-  const showStadium = reaction ? (e.is_wicket?!yellow:!blue) : !yellow && !blue
-  const tile = reaction ? (e.is_wicket?'100% 100%':e.runs===6?'0 100%':'100% 0') : yellow?'0 0':'100% 0'
+  // A retry or camera switch never hides the tracker during a delivery.
+  const showField=!enabled||failed||(!play&&!!clip)
+  const playable=play||showField
+  useEffect(()=>{onReady?.(playable)},[playable,onReady])
   return <>
     {enabled && <canvas key={quality+attempt} className="qc-canvas" ref={canvas} aria-label="3D match broadcast" aria-hidden={!play} />}
     {showField ? <Field clip={clip} t={t} power={power}/> :
-      (!play||reaction||intro) && <div className="qc-still" style={showStadium?{backgroundImage:'url(/arena/stadium.webp)'}:
-        usePitch?{backgroundImage:'url(/arena/pitch.webp)'}:{backgroundImage:`url(/arena/${action}.webp)`,backgroundPosition:tile,backgroundSize:'202% 202%'}}/>}
+      !play && <div className="qc-still" role="status" aria-label="Loading 3D broadcast" style={{backgroundImage:'url(/arena/stadium.webp)'}}/>}
     {enabled&&failed&&<button className="qc-retry" onClick={()=>setAttempt(n=>n+1)}
       aria-label="Retry 3D broadcast" title="3D unavailable. The field tracker will keep playing.">Retry 3D</button>}
   </>
 }
 
-export function Telecast({game,clip,t,camera,paused,meter,quality}:Playback & {game:Game}) {
+export function Telecast({game,clip,t,camera,paused,meter,quality,onReady}:Playback & {game:Game}) {
   const live=current(game), f=clip?.frame??live, m=game.setup
   const active=game.state==='playing'
   const e=clip?.e
   const replay=clip&&!clip.next
   const delivered=t>=.89 && e
-  const score = delivered?e.score:f.score, wickets=delivered?e.wickets:f.wickets
-  const balls = e ? e.over*6 + e.ball - 1 + Number(!!delivered && legal(e.outcome)) : f.balls
+  // The automatic second angle is part of the live broadcast. Keep its
+  // posted totals on both screens while the historical review stays seekable.
+  const posted=delivered&&clip?.next?clip.next:game
+  const {score,wickets}=clip?.alternate?live:delivered||f
+  const balls=clip?.alternate?live.balls:e?e.over*6+e.ball-1+Number(!!delivered&&legal(e.outcome)):f.balls
   const left=m.total_overs*6-balls
   const bowler = e?.bowler ?? (active?nextBowler(game).name:live.events.at(-1)?.bowler)
-  const creased=f.batting[f.striker]
+  const creased=current(posted).batting[f.striker]
+  const last=current(posted).events.at(-1)
+  const endOfOver=camera==='TV'&&(!clip||delivered&&!replay)&&posted.state==='playing'&&last?.ball===6&&legal(last.outcome)
   const stripe=useMemo(()=>matchKits(m),[m])[f.side]
   const portrait=!clip&&!active&&camera==='Player'&&reactionActor(f.events.at(-1))
   return <div className="qc-tv">
     <Pitch m={m} frame={f} firstInningsBalls={game.innings[0].balls} clip={clip} t={t} paused={paused} meter={meter} quality={quality}
-      score={score} wickets={wickets} balls={balls}
+      score={score} wickets={wickets} balls={balls} onReady={onReady}
       camera={clip?.alternate&&camera==='TV'?(e?.wicket_type==='Bowled'?'Stumps':'Side'):camera} power={phaseOf(game,e?.over)==='Powerplay'}/>
     <span className={'qc-live'+(replay?' replay':'')}>{clip?.alternate?'Action replay':replay?'Replay':active?game.showcase?'Showcase':'Simulated live':game.state==='break'?'Interval':'Result'}</span>
     <span className="qc-watermark">QC <strong>TV</strong></span>
@@ -239,18 +268,18 @@ export function Telecast({game,clip,t,camera,paused,meter,quality}:Playback & {g
       <span>{f.target?`${f.batting[0].name} & ${f.batting[1].name}`:pitchReport[m.pitch]}</span>
     </div>}
     {camera==='TV' && !replay && e && t<.4 && <Introduction game={game} frame={f} e={e}/>}
-    {clip&&t>contact&&<span className="qc-speed">{e?.delivery_type} · {e?.speed_kmh} km/h</span>}
+    {endOfOver?<OverSummary game={posted}/>:clip&&t>contact&&<span className="qc-speed">{e?.delivery_type} · {e?.speed_kmh} km/h</span>}
     {delivered && <span className={'qc-splash '+(e.is_wicket?'wkt':'')}>{moment(e)}</span>}
-    {!clip&&!active&&<div className={portrait?'qc-banner qc-portrait-result':'qc-banner'}><span className="qc-kicker">{game.state==='complete'?'Full time':'Innings break'}</span>
+    {!clip&&!active&&<div className={portrait?'qc-banner qc-portrait-result':'qc-banner'}><span className="qc-kicker">{game.state==='complete'?'Result':'Innings break'}</span>
       <strong>{result(game)?.text??`${nameOf(m,opposite(f.side))} need ${f.score+1} to win`}</strong>
       <span>{game.innings.map(inn=>`${short(inn.teamName)} ${inn.score}/${inn.wickets} (${inn.overs})`).join('   ·   ')}</span>
     </div>}
     <div className="qc-bug">
       <div className="qc-total" style={{borderLeftColor:stripe}}><b>{short(f.teamName)}</b> <strong>{score}/{wickets}</strong><small>{overs(balls)} ov</small></div>
-      <div className="qc-striker"><b>{e?.batter??creased.name} {!replay && !delivered && <>{creased.runs} ({creased.balls})</>}</b>
+      <div className="qc-striker"><b>{e?.batter??creased.name} {(!replay||clip?.alternate)&&<>{creased.runs} ({creased.balls})</>}</b>
         <span>{bowler} bowling</span></div>
-      <div className="qc-equation">{replay?'Ball '+e?.label:!active?'Final score':(delivered?clip?.next&&current(clip.next).freeHit:f.freeHit)?'Free hit':f.target?
-        (score>=f.target||!left||wickets===10?`Target ${f.target}`:`Need ${f.target-score} off ${left}`):phaseOf(game,e?.over)}</div>
+      <div className="qc-equation">{replay?'Ball '+e?.label:posted.state==='complete'?'Result':posted.state==='break'?
+        `Target ${score+1}`:current(posted).freeHit?'Free hit':f.target?`Need ${f.target-score} off ${left}`:phaseOf(game,e?.over)}</div>
     </div>
   </div>
 }

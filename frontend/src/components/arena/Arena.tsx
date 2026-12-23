@@ -64,7 +64,7 @@ function Situation({game}:{game:Game}) {
 // Only the camera and seek bar need to paint on every animation frame.
 // The scorecard, ball log and controls stay idle until a delivery changes.
 type ScreenRef = { seek: (progress:number)=>void }
-const Screen = forwardRef<ScreenRef,{game:Game;clip?:Clip;camera:Camera;paused:boolean;scrub:(pose:number)=>void;meter:FrameMeter;quality:Quality}>(function Screen(props,ref){
+const Screen = forwardRef<ScreenRef,{game:Game;clip?:Clip;camera:Camera;paused:boolean;scrub:(pose:number)=>void;meter:FrameMeter;quality:Quality;onReady:(ready:boolean)=>void}>(function Screen(props,ref){
   const [progress,seek]=useState(0)
   useImperativeHandle(ref,()=>({seek}),[])
   return <>
@@ -118,6 +118,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
   const [camera,setCamera]=useState<Camera>(()=>
     typeof window!=='undefined'&&window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
       ?'Field':players?'Player':initial.setup.opening_camera??'TV')
+  const [ready,setReady]=useState(camera==='Field')
   const [meter]=useState(()=>new FrameMeter())
   const [quality,setQuality]=useState<Quality>(players?'Full':'Auto')
   const [instant,setInstant]=useState(true)
@@ -251,6 +252,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     start({e,frame:f,next,duration:timing(e)/speed})
   }
   function begin(continuous:boolean) {
+    if(!ready)return
     if(sound){
       booth.current?.unlock()
       const line=leadIn(game)
@@ -260,7 +262,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     deliver()
   }
   useEffect(()=>{
-    if(!auto||clip||paused||game.state!=='playing')return
+    if(!ready||!auto||clip||paused||game.state!=='playing')return
     const timer=setTimeout(()=>{
       booth.current?.dropPending()
       if(soundRef.current.sound&&speed===1) {
@@ -272,7 +274,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     return ()=>clearTimeout(timer)
     // deliver uses the latest tactics when a captain changes the next ball.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[game,auto,clip,paused,speed])
+  },[game,auto,clip,paused,speed,ready])
 
   useEffect(()=>{
     if(!clip||paused)return
@@ -348,7 +350,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     setAnnounced(false)
   }
   function replay(entries:{frame:Frame;e:Delivery}[]) {
-    if(busy||!entries.length)return
+    if(!ready||busy||!entries.length)return
     setAuto(false)
     if(sound)booth.current?.unlock()
     playlist.current=entries.map(({frame,e})=>({e,frame:{...frame,score:e.score-e.runs,wickets:e.wickets-Number(e.is_wicket)},duration:entries.length===1?7400:4200/speed}))
@@ -356,8 +358,15 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     panel.current?.scrollIntoView?.({block:'nearest'})
   }
   function skip(unit:'over'|'innings') {
+    // Settle a live ball once, including any tactics queued during its flight.
+    // An automatic replay already has that ball in game. A manual replay can
+    // show any historical over, so only skip from the live score in that case.
+    const base=clip?.next??game
+    const closed=(clip?.next||clip?.alternate)&&clip.e.ball===6&&legal(clip.e.outcome)
     cut()
-    const end=advance(game,unit)
+    setAuto(false)
+    if(clip?.alternate)booth.current?.mute()
+    const end=unit==='over'&&closed?base:advance(base,unit)
     setGame(end)
     setTab('Live')
     if(sound){
@@ -441,17 +450,17 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
         <section>
           <div className={'qc-panel'+(wide?' wide':'')} ref={panel} tabIndex={0} role={wide?'dialog':'region'} aria-modal={wide||undefined}
             aria-label="Match broadcast" aria-describedby="qc-shortcuts" onKeyDown={shortcut}>
-            <Screen ref={screen} game={game} clip={clip} camera={camera} paused={paused} scrub={scrub} meter={meter} quality={quality}/>
+            <Screen ref={screen} game={game} clip={clip} camera={camera} paused={paused} scrub={scrub} meter={meter} quality={quality} onReady={setReady}/>
             <div className="qc-controls">
               {busy||auto?<button className="qc-action" onClick={togglePlayback}>{paused?<Play size={17}/>:<Pause size={17}/>} {paused?'Resume':'Pause'}</button>
-              :active?<button className="qc-action" onClick={()=>begin(true)}><Play size={17} fill="currentColor"/>{last?'Play':game.showcase?'Watch over':'Play live'}</button>
+              :active?<button className="qc-action" disabled={!ready} onClick={()=>begin(true)}><Play size={17} fill="currentColor"/>{!ready?'Loading…':last?'Play':game.showcase?'Watch over':'Play live'}</button>
               :game.showcase?<button className="qc-action" onClick={()=>{cut();setGame(showcase(game.showcase));setTab('Live')}}><RotateCcw size={16}/>Restart</button>
               :done?<button className="qc-action" onClick={()=>navigate(game.mode==='tournament'?'/tournament':launch(m,game.mode,game.mode==='daily'?game.initialSeed:undefined))}>
                 <RotateCcw size={17}/>{game.mode==='tournament'?'Cup':game.mode==='daily'?'Retry':'Rematch'}</button>
               :<button className="qc-action" onClick={()=>{setGame(startChase(game));setTab('Live')}}><Play size={16}/>Start chase</button>}
               {busy?<button className="qc-ghost" onClick={cut}><SkipForward size={16}/>Skip</button>:
-                active&&<button className="qc-ghost" onClick={()=>begin(false)}><StepForward size={16}/>Next ball</button>}
-              <button className="qc-icon" disabled={busy||!last} title="Slow-motion replay" aria-label="Replay last ball" onClick={()=>last&&replay([{e:last,frame:f}])}><RotateCcw size={17}/></button>
+                active&&<button className="qc-ghost" disabled={!ready} onClick={()=>begin(false)}><StepForward size={16}/>Next ball</button>}
+              <button className="qc-icon" disabled={!ready||busy||!last} title="Slow-motion replay" aria-label="Replay last ball" onClick={()=>last&&replay([{e:last,frame:f}])}><RotateCcw size={17}/></button>
               <button className="qc-icon" title="Playback speed from next ball" onClick={()=>setSpeed(speed===4?1:speed*2)}>{speed}×</button>
               <button className="qc-icon" title={sound?'Mute audio':'Enable audio'} aria-label={sound?'Mute audio':'Enable audio'} onClick={toggleSound}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
               <button className="qc-icon" ref={expand} title={wide?'Exit full screen':'Full screen'} aria-label="Toggle full screen" aria-pressed={wide} onClick={fullscreen}>{wide?<Minimize size={18}/>:<Maximize size={18}/>}</button>
@@ -471,8 +480,8 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
             <select aria-label="Commentary language" value={lang} onChange={e=>{setLang(e.target.value as CommentaryLang);setIssue('');booth.current?.stopCall()}}>
               <option value="en">English · Synthetic duo</option><option value="hi">हिन्दी · Device</option><option value="pa">ਪੰਜਾਬੀ · Device</option>
             </select>
-            {active&&!game.showcase&&<div className="qc-skip"><button disabled={busy} onClick={()=>skip('over')}><FastForward size={15}/>Over</button>
-              <button disabled={busy} onClick={()=>skip('innings')}><FastForward size={15}/>Innings</button></div>}
+            {active&&!game.showcase&&<div className="qc-skip"><button onClick={()=>skip('over')}><FastForward size={15}/>Over</button>
+              <button onClick={()=>skip('innings')}><FastForward size={15}/>Innings</button></div>}
           </div>
           {game.showcase&&<div className="qc-takes">
             <label>Scripted finish<select value={game.showcase} disabled={busy||auto} onChange={e=>{
@@ -482,7 +491,6 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
               setTab('Live')
             }}>{takes.map((k,i)=><option value={k} key={k}>Take {i+1}</option>)}</select></label>
             <button disabled={playing} className="qc-action" onClick={takeControl}>{playing?'Pause to take control':handoff.state==='complete'?'Play your chase':'Take control'}</button>
-            <Link href="/studio">Commentary studio</Link>
           </div>}
           {(issue||unsaved)&&<p className="qc-warning" role="status">{issue} {unsaved&&<>Browser storage unavailable. Progress may be lost on refresh. <button className="underline" onClick={()=>retrySave(n=>n+1)}>Retry save</button></>}</p>}
           <div className="qc-ground">{m.stadium?.name} · {m.pitch} pitch · {m.time_of_play} · {phaseOf(handoff)} · <a className="underline" target="_blank" rel="noreferrer" href="/arena/credits.txt">Production credits</a></div>
@@ -491,7 +499,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
         </section>
         <aside className="qc-side">
           <nav aria-label="Match details">{tabs.map(item=><button key={item} aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>)}</nav>
-          {tab==='XI'?<Lineup game={game}/>:tab==='Stats'?<Analysis game={handoff} locked={busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{handoff.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={card}/>)}</div>
+          {tab==='XI'?<Lineup game={game}/>:tab==='Stats'?<Analysis game={handoff} locked={!ready||busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{handoff.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={card}/>)}</div>
             :tab==='Tactics'?<Captain game={handoff} locked={busy} liveBall={!!clip?.next} pauseOvers={pauseOvers} setPauseOvers={setPauseOvers} change={next=>{
               if(clip?.next){
                 setClip({...clip,next:{...clip.next,tactics:next.tactics}})
@@ -502,13 +510,13 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
             }}/>
             :<>
               {tab==='Live'&&(handoff.state==='playing'?<Situation game={handoff}/>:
-                <InningsReport game={handoff} locked={busy} watch={replay}><LastOver frame={current(handoff)}/></InningsReport>)}
+                <InningsReport game={handoff} locked={!ready||busy} watch={replay}><LastOver frame={current(handoff)}/></InningsReport>)}
               <div className="qc-rail">
-                {tab==='Highlights'&&<button className="qc-action" disabled={busy||!highlights.length} onClick={()=>replay(highlights)}><Play size={16}/>Play highlights</button>}
+                {tab==='Highlights'&&<button className="qc-action" disabled={!ready||busy||!highlights.length} onClick={()=>replay(highlights)}><Play size={16}/>Play highlights</button>}
                 <h3>{tab==='Live'?'Ball by ball':'Key moments'}</h3>
                 {!log.length&&<p>{welcome}</p>}
                 {(tab==='Live'?log.slice(-logLimit):highlights.slice()).reverse().map(({e,frame,index})=>
-                  <button key={frame.side+'-'+index} disabled={busy} onClick={()=>replay([{e,frame}])}>
+                  <button key={frame.side+'-'+index} disabled={!ready||busy} onClick={()=>replay([{e,frame}])}>
                     <small>{short(frame.teamName)}<br/>{e.label}</small><Pip e={e}/><span><b>{e.bowler} to {e.batter}</b>{e.commentary}</span>
                   </button>)}
                 {tab==='Live'&&log.length>logLimit&&<button className="qc-ghost" onClick={()=>setLogLimit(n=>n+24)}>Show earlier deliveries</button>}
