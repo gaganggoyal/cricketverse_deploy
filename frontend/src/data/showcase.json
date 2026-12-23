@@ -9,6 +9,6 @@
   {"id":"last","speaker":"analyst","text":"The long on fielder is right back on the rope.","seconds":3},
   {"id":"high","speaker":"caller","text":"He's gone for it! High towards long on...","seconds":2.65},
   {"id":"win","speaker":"caller","text":"He's cleared it! They've won it off the last ball!","seconds":3},
-  {"id":"catch","speaker":"caller","text":"Taken! Inches inside the rope! What a finish!","seconds":2.95},
+  {"id":"catch","speaker":"caller","text":"Taken! Inside the rope! What a finish!","seconds":2.95},
   {"id":"saved","speaker":"analyst","text":"Cut off in the deep! Two runs. They've defended it!","seconds":2.9}
 ]

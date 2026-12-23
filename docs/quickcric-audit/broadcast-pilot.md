@@ -44,7 +44,7 @@ Also supply two alternatives for ball six, a diving catch just inside the rope a
 | Before ball six | Caller | “Six to win.” |
 | Ball six in the air | Caller | “High towards long-on…” |
 | Ball clears the rope | Caller | “He's cleared it! They've won it off the last ball!” |
-| Alternative catch confirmed | Caller | “Taken! Right on the rope. What a finish.” |
+| Alternative catch confirmed | Caller | “Taken! Inside the rope! What a finish!” |
 
 Leave space for the sound of contact and the crowd. Only use lines whose conditions match the actual play. For example, the analyst's callback needs the returning striker to have hit the earlier four through cover. Avoid replaying the live call on the slow-motion angle.
 
