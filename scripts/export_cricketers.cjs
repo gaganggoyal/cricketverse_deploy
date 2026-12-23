@@ -98,11 +98,16 @@ function rigOf(player, ball) {
     attach('bat', rigid.get(player.handsOnBall[1]), handle)
     rigid.set(player.blade, rigid.get(handle))
   }
+  const hand = player.handsOnBall[1]
+  // Preserve the seam's orientation in the grip when moving to the A-pose.
+  const seam = ball && hand.rotationQuaternion.conjugate().multiply(ball.rotationQuaternion)
   bind(player,body,head,pads,handle)
   const deform = new Map()
   if (ball) {
-    ball.position.copyFrom(player.node.position.add(player.handsOnBall[1].position))
-    attach('ball',rigid.get(player.handsOnBall[1]),ball)
+    hand.computeWorldMatrix(true)
+    ball.position.copyFrom(hand.getAbsolutePosition())
+    ball.rotationQuaternion = hand.absoluteRotationQuaternion.multiply(seam)
+    attach('ball',rigid.get(hand),ball)
     parts.push(ball,...ball.getChildMeshes())
     for (const seam of ball.getChildMeshes()) rigid.set(seam,rigid.get(ball))
   }
@@ -155,12 +160,17 @@ async function exportPlayer(tv,role,clips) {
       if (texture) images.set(texture,await png(texture))
     }
   }
-  let openHand, fingers, eyelids
+  let fingers, eyelids
+  const grips = []
   const profile=portraitId(role === 'bowler' ? balls[0].bowler : balls[0].batter)
   if (role === 'bowler') {
-    tv.draw(balls[0],contact)
     const hand = player.handsOnBall[1]
-    openHand = {p:hand.getVerticesData('position').slice(),n:hand.getVerticesData('normal').slice()}
+    // The pads roll off the seam before the palm opens. A direct blend
+    // into Release drives both fingertips through the ball.
+    for (const [name,offset] of [['Lift',.00075],['Roll',.0025],['Relax',.009],['Release',.015]]) {
+      tv.draw(balls[0],release+offset)
+      grips.push({name,t:release+offset,p:hand.getVerticesData('position').slice(),n:hand.getVerticesData('normal').slice()})
+    }
     tv.draw(balls[0],.04)
   }
   const ball = role === 'bowler' ? tv.ball : null
@@ -250,15 +260,17 @@ async function exportPlayer(tv,role,clips) {
       mesh.setWeights([0]).setExtras({targetNames:['Blink']})
       eyelids=node
     }
-    if (openHand && part === player.handsOnBall[1]) {
-      const dp=[], dn=[]
-      for (let k=0;k<p.length;k+=3) {
-        dp.push(...V.TransformCoordinates(V.FromArray(openHand.p,k),transform).subtract(V.FromArray(positions,k)).asArray())
-        dn.push(...V.TransformNormal(V.FromArray(openHand.n,k),normal).normalize().subtract(V.FromArray(normals,k)).asArray())
+    if (grips.length && part === player.handsOnBall[1]) {
+      for (const grip of grips) {
+        const dp=[], dn=[]
+        for (let k=0;k<p.length;k+=3) {
+          dp.push(...V.TransformCoordinates(V.FromArray(grip.p,k),transform).subtract(V.FromArray(positions,k)).asArray())
+          dn.push(...V.TransformNormal(V.FromArray(grip.n,k),normal).normalize().subtract(V.FromArray(normals,k)).asArray())
+        }
+        prim.addTarget(doc.createPrimitiveTarget(grip.name).setAttribute('POSITION',attr('VEC3',dp))
+          .setAttribute('NORMAL',attr('VEC3',dn)))
       }
-      prim.addTarget(doc.createPrimitiveTarget('Release').setAttribute('POSITION',attr('VEC3',dp))
-        .setAttribute('NORMAL',attr('VEC3',dn)))
-      mesh.setWeights([0]).setExtras({targetNames:['Release']})
+      mesh.setWeights(grips.map(()=>0)).setExtras({targetNames:grips.map(g=>g.name)})
       fingers=node
     }
   }
@@ -269,26 +281,44 @@ async function exportPlayer(tv,role,clips) {
     const {total} = actionTimes(event)
     const running = name === 'Single'
     const end = secondsAt(event, role === 'bowler' ? .62 : running ? finish : .74)
-    // Always include release and impact even if they fall between samples.
-    const times = [...new Set([secondsAt(event,release),secondsAt(event,contact),end,
+    // Keep the actual pose at each sub-frame key, including the last
+    // instant the leather touches the fingers and the instant of impact.
+    const landmarks = new Map([release,contact,...grips.map(g=>g.t)].map(t=>[Math.fround(secondsAt(event,t)),t]))
+    const times = [...new Set([...landmarks.keys(),end,
       ...Array.from({length:Math.ceil(end*30)},(_,i)=>i/30)].map(Math.fround))].sort((a,b)=>a-b)
+    const poseAt = time=>landmarks.get(time) ?? playback(event,time/total)
+    const markers = {release:secondsAt(event,release),contact:secondsAt(event,contact)}
+    if (fingers) markers.open=secondsAt(event,grips.at(-1).t)
+    else {
+      tv.draw(event,contact)
+      const local = player.node.computeWorldMatrix(true).clone().invert().multiply(mirror)
+      markers.ball = V.TransformCoordinates(tv.ball.position,local).asArray()
+    }
+    animation.setExtras(markers)
     const poses = times.map(time => {
-      const t = playback(event,time/total)
+      const t = poseAt(time)
       // draw supplies the match's stride, hand release and bat grounding.
       // rig.snapshot removes the runner's travel down the pitch.
       if (role === 'bowler' || running) tv.draw(event,t)
       else player.pose(t,event)
+      // The TV camera enlarges the ball for tracking on small screens.
+      // Keep the leather and seam at their physical size in player space.
+      if (ball) ball.scaling.setAll(1)
       return rig.snapshot().relative
     })
     const input = attr('SCALAR',times)
     function morph(node, weight) {
-      const values=times.map(t=>weight(playback(event,t/total)))
+      const values=times.flatMap(t=>weight(poseAt(t)))
       const sampler=doc.createAnimationSampler().setInterpolation('LINEAR').setInput(input).setOutput(attr('SCALAR',values))
       animation.addSampler(sampler).addChannel(doc.createAnimationChannel()
         .setSampler(sampler).setTargetNode(node).setTargetPath('weights'))
     }
     morph(eyelids,t=>blinkAt(t,profile))
-    if (fingers) morph(fingers,t=>unit((t-release+.006)/.013))
+    if (fingers) morph(fingers,t=>grips.map((grip,i)=>{
+      const prev=grips[i-1]?.t ?? release, next=grips[i+1]?.t
+      if (t<=grip.t) return unit((t-prev)/(grip.t-prev))
+      return next ? unit((next-t)/(next-grip.t)) : 1
+    }))
     for (const [i,node] of nodes.entries()) {
       for (const key of ['translation','rotation','scale']) {
         const values = poses.map(p=>p[i][key])

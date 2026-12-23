@@ -1,11 +1,14 @@
 """Reimport both QuickCric GLBs in Blender 5.3. Optionally render pose checks."""
+import json
+import os
 import sys
 from pathlib import Path
 
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
-folder = Path(__file__).resolve().parents[1] / 'assets/cricket/rig'
+folder = Path(os.getenv('QUICKCRIC_RIG_DIR', Path(__file__).resolve().parents[1] / 'assets/cricket/rig'))
 out = Path(sys.argv[sys.argv.index('--')+1]).resolve() if '--' in sys.argv else None
 
 
@@ -21,7 +24,16 @@ def select(arm, action):
             keys.animation_data.action_slot = slot
 
 
-def check(scene, arm, role):
+def clip_markers(path):
+    # Blender doesn't expose animation extras on the imported Action.
+    with path.open('rb') as stream:
+        stream.seek(12)
+        size = int.from_bytes(stream.read(4), 'little')
+        assert stream.read(4) == b'JSON'
+        return {a['name']: a['extras'] for a in json.loads(stream.read(size))['animations']}
+
+
+def check(scene, arm, role, markers):
     expected = {'Pace'} if role == 'bowler' else {'Yorker', 'Six', 'Drive', 'Single'}
     assert {a.name for a in bpy.data.actions} == expected
     assert len(arm.data.bones) == (24 if role == 'bowler' else 26)
@@ -41,14 +53,62 @@ def check(scene, arm, role):
     else:
         assert joints['ball'].parent == joints['hand.R']
         hand, = [m for m in pieces if m.data.name == 'hand.R']
-        fingers = hand.data.shape_keys.key_blocks['Release']
+        fingers = hand.data.shape_keys.key_blocks
+        assert {'Lift', 'Roll', 'Relax', 'Release'} <= set(fingers.keys())
 
     def points(name):
         obj = scene.objects[name].evaluated_get(bpy.context.evaluated_depsgraph_get())
         return [obj.matrix_world @ v.co for v in obj.data.vertices]
 
+    def surface(obj):
+        mesh = obj.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        return BVHTree.FromPolygons([mesh.matrix_world @ v.co for v in mesh.data.vertices],
+                                    [tuple(p.vertices) for p in mesh.data.polygons])
+
+    def seek(seconds):
+        frame = seconds * scene.render.fps
+        scene.frame_set(int(frame), subframe=frame % 1)
+
+    def ball_centre():
+        centre = arm.matrix_world @ joints['ball'].head
+        # The wide camera enlarges the live ball to keep it visible. Check
+        # the skinned mesh so that scale cannot leak into a close-up rig.
+        radius = max((point - centre).length for point in points('white ball'))
+        assert .03899 <= radius <= .03901, ('ball radius', radius)
+        return centre
+
     for action in bpy.data.actions:
         select(arm, action)
+        mark = markers[action.name]
+        if role == 'batsman':
+            # Convert the recorded ball centre from glTF Y-up to Blender
+            # Z-up and check the actual skinned bat face at impact.
+            seek(mark['contact'])
+            x, y, z = mark['ball']
+            distance = surface(scene.objects['willow blade']).find_nearest(Vector((x, -z, y)))[3]
+            assert .03899 <= distance <= .041, (action.name, 'bat to ball centre', distance)
+        else:
+            assert mark['release'] < mark['open'] < mark['contact']
+            for moment in (0, mark['release'] / 2, mark['release']):
+                seek(moment)
+                ball = ball_centre()
+                palm = surface(hand)
+                distance = palm.find_nearest(ball)[3]
+                assert .03899 <= distance <= .0392, (moment, 'fingers to ball centre', distance)
+                seam_gap = min(palm.find_nearest(p)[3] for p in points('seam'))
+                assert seam_gap > .0001, (moment, 'seam to fingers', seam_gap)
+                assert not palm.overlap(surface(scene.objects['seam'])), (moment, 'seam inside grip')
+            # Sample the first two milliseconds closely as the pads roll
+            # off the seam, then follow the hand until the palm opens.
+            interval = mark['open'] - mark['release']
+            for step in range(1, 17):
+                seek(mark['release'] + interval * (step / 16) ** 2)
+                ball = ball_centre()
+                palm = surface(hand)
+                distance = palm.find_nearest(ball)[3]
+                assert distance >= .03899, (step, 'ball inside hand', distance)
+                assert not palm.overlap(surface(scene.objects['seam'])), (step, 'seam inside hand')
+            assert fingers['Release'].value > .999
         start, end = map(round, action.frame_range)
         scene.frame_set(start)
         initial = points('player uniform')
@@ -66,19 +126,20 @@ def check(scene, arm, role):
                 # survive animation export, interpolation and reimport.
                 right, left, bat = [joints[name].head for name in ('hand.R', 'hand.L', 'bat')]
                 error = max(error, abs((right-bat).length-.031))
-                # In the single, contact is at 2.48 s and the top glove
-                # starts to separate at 2.75 s. Only the lower hand holds
-                # the grip on the run.
-                if action.name != 'Single' or frame <= 82:
+                # In the single the top glove stays on the bat for the
+                # first 270 ms after contact. The lower hand carries it.
+                if action.name != 'Single' or frame <= (mark['contact'] + .27) * scene.render.fps:
                     error = max(error, abs((right-left).length-.112), abs((left-bat).length-.081))
                 else:
                     free_hand = max(free_hand, (left-bat).length)
             else:
                 separation = (joints['ball'].head-joints['hand.R'].head).length
-                if frame < 90:
-                    assert separation < .001 and fingers.value < .001, (frame, separation, fingers.value)
-                if frame == 96:
-                    assert separation > 1 and fingers.value > .99, (frame, separation, fingers.value)
+                if frame <= mark['release'] * scene.render.fps:
+                    error = max(error, separation)
+                    assert separation < .001, (frame, separation)
+                    assert all(k.value < .001 for k in list(fingers)[1:])
+                if frame >= mark['open'] * scene.render.fps:
+                    assert separation > .5 and fingers['Release'].value > .99, (frame, separation)
             if frame % 8 == 0:
                 current = points('player uniform')
                 movement = max(movement, max((a-b).length for a,b in zip(initial,current)))
@@ -94,6 +155,7 @@ def check(scene, arm, role):
                         pad = points('leg guard.'+side)
                         assert min((p-knee).length for p in pad) < .13
                 else:
+                    ball_centre()
                     for side in ('L','R'):
                         foot = arm.matrix_world @ joints['foot.'+side].head
                         gap = min((p-foot).length for p in current)
@@ -163,8 +225,9 @@ for role in ('batsman','bowler'):
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.render.fps = 30
-    bpy.ops.import_scene.gltf(filepath=str(folder / (role+'.glb')))
+    path = folder / (role+'.glb')
+    bpy.ops.import_scene.gltf(filepath=str(path))
     arm, = [o for o in scene.objects if o.type == 'ARMATURE']
-    check(scene,arm,role)
+    check(scene,arm,role,clip_markers(path))
     if out and (len(sys.argv) == sys.argv.index('--')+2 or sys.argv[-1] == role):
         studio(scene,arm,role)
