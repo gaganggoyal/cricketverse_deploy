@@ -188,6 +188,47 @@ test('TV and Player hold on the bowled striker between the wicket and the celebr
   }
 })
 
+test('Stumps clears the striker, Side includes the keeper and Aerial follows the ball in both directions',t=>{
+  global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
+  global.ResizeObserver=class {observe(){} disconnect(){}}
+  const engine=new NullEngine({renderWidth:960,renderHeight:540,textureSize:2048})
+  engine.createCanvas=(width,height)=>({width,height,getContext:()=>({clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}})})
+  const tv=new CricketEngine({},'#004BA0','#FFCB05',true,engine)
+  t.after(()=>tv.dispose())
+  const view=new Viewport(0,0,1,1)
+  const project=p=>V.Project(p,Matrix.Identity(),tv.scene.getTransformMatrix(),view)
+  for(const e of [dot,six,stumped]){
+    for(const time of [release,deliveryPhysics(e).landAt,contact]){
+      tv.draw(e,time,true)
+      for(const player of [tv.batsman,tv.keeper]){
+        const {x,y}=project(player.node.position)
+        assert.ok(x>.03&&x<.97&&y<.82,[e.cue,time,x,y].join(' '))
+      }
+    }
+    tv.draw(e,release,'stumps')
+    const head=actor=>project(actor.portrait.mesh.getAbsolutePosition())
+    assert.ok(head(tv.batsman).x-head(tv.bowler).x>.18)
+    tv.draw(e,release,'aerial')
+    assert.ok(project(tv.bowler.node.position).y-head(tv.bowler).y>.04)
+  }
+  for(const e of [six,caught,square,drive]){
+    const poses=[.71,.83,.91,.71]
+    for(const t of poses){
+      tv.draw(e,t,'stumps')
+      const eye=tv.camera.position.clone()
+      tv.draw(e,t,true)
+      assert.ok(V.Distance(eye,tv.camera.position)>2,[e.cue,t].join(' '))
+      tv.draw(e,t,'aerial')
+      const {x,y}=project(tv.ball.position)
+      // After a six clears the seats, the director holds the landing
+      // section below it rather than panning away from the ground.
+      if(e===six&&Math.hypot(tv.ball.position.x,tv.ball.position.z)>71){
+        assert.ok(Math.abs(x-.5)<.001&&y>.03&&y<.5)
+      }else assert.ok(Math.hypot(x-.5,y-.5)<.001)
+    }
+  }
+})
+
 test('wide angles keep the ball visible on a small display without moving it or inflating close-ups',t=>{
   global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
   let resize

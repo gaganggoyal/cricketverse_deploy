@@ -45,8 +45,8 @@ function holdStroke(player:boolean,[x,y,z]:Point,seconds:number){
   return shot(player?'stroke':'bowler',eye,[cx+pan*dz/distance,aim,cz-pan*dx/distance],2*Math.atan(half/distance))
 }
 
-// Each camera is fixed in the stadium. Pan and zoom are functions of the
-// recorded action, so a backwards seek gets the same framing as live play.
+// Position, pan and zoom depend on recorded action, so a backwards seek
+// gets the same framing as live play.
 export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:Point,
   target:Point,crowd:boolean,play?:FieldingPlay) {
   if(angle==='opening'){
@@ -61,6 +61,7 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   const catching=e?.wicket_type==='Caught'
   const trackAfter=catching || (e?.runs??0)>=4 || play ? .006 : .03
   const side=angle===true
+  const reverse=angle==='stumps'
   const live=angle===false
   if((live||angle==='player')&&e&&t>contact&&
       (catching||e.wicket_type==='Run out'||!e.is_wicket&&!['WD','NB','B','LB'].includes(e.outcome))){
@@ -87,7 +88,8 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   }
   // Once the ball has left the playing area, the normal tracker would be
   // pointed behind the seats. Hold on the section underneath the shot.
-  if(overRope && (!live||(!crowd&&t<=.89)))return shot('landing',[36*sx,12,36*sz],[71*sx,3,71*sz],.36)
+  if(overRope && (!live||(!crowd&&t<=.89)))return shot('landing',
+    reverse?[44*sx+19*sz,5,44*sz-19*sx]:[36*sx,12,36*sz],[71*sx,3,71*sz],.36)
   // The showcase has an extended lead-in before the bowler reaches
   // their mark. Hold the striker in frame until the run-up starts.
   if((live||angle==='player')&&(!e||e.cue==='yorker'&&t<.098)){
@@ -134,13 +136,17 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
     return shot('approach',[-3.25,2.52,-4.8],[x,.98,z],2.35/Math.hypot(x+3.25,z+4.8))
   }
   if(angle==='aerial'){
-    const move=smooth((t-release)/.25)
-    const zoom=smooth(post*1.6)
-    return shot('aerial',[20,46, -20],[x*move*.95, y*move*.8, z*move*.95],
-      lerp(.97,.62,zoom),2.15)
+    // Start over the run-up, settle over the pitch, then follow the shot
+    // from above. Slide with the ball so tall lofts cannot pass the lens.
+    const gather=smooth(t/release),move=smooth(post*4)
+    const lead=e?Math.min(0,bowlingRun(e,t).z+8):0
+    const centre=lerp(lead+1,z,move)
+    return shot('aerial',[14+x*move,30+y*move,-12+centre],[x*move,y*move,centre],
+      lerp(lerp(.84,.61,gather),.38,smooth(post*1.65)),1.75)
   }
-  if(angle==='stumps' && (!e||post<=trackAfter||e.wicket_type==='LBW')){
-    return shot('stumps',[.35,.66,10.01],[-.36,.88,6],1.21)
+  if(reverse && (!e||post<=trackAfter||e.wicket_type==='LBW')){
+    // Look past the striker's outside shoulder, just below bail height.
+    return shot('stumps',[1.38,.48,10.65],[-.28,.66,6.25],1.05)
   }
   if(e && t>contact){
     if(crowd && (live && t>.932 && e.runs>=4 || overRope && t<=.89)) {
@@ -155,14 +161,14 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
       if((live||angle==='player')&&t>=.66){
         return shot('dismissal',[-7.2,.75,-.75],[-.15,1.14,8.75],.133)
       }
-      return shot('bails',[-18,2.8,14],[0,.72,10.07],.127)
+      return shot('bails',reverse?[4.8,.66,11.8]:[-18,2.8,14],[0,.72,10.07],reverse?.42:.127)
     }
     if(keeperBall(e) && post>.03){
-      if(e.wicket_type==='Stumped')return shot('keeper',[-26,2.1,11],[0,.8,9.65],.124)
+      if(e.wicket_type==='Stumped')return shot('keeper',[reverse?26:-26,2.1,11],[0,.8,9.65],.124)
       // Follow the ball across the pitch, settling on the gloves at the
       // actual depth. The pace bowler's keeper is well behind the wicket.
       const depth=keeperDepth(e)
-      return shot('keeper',[-26,2.1,lerp(11,depth,.5)],[x,.84,Math.min(z+1.25,depth-.15)],.151)
+      return shot('keeper',[reverse?26:-26,2.1,lerp(11,depth,.5)],[x,.84,Math.min(z+1.25,depth-.15)],.151)
     }
     if(e.outcome==='0'&&post>.05){
       if(live&&t>.89)return shot('reset',[-8,2.1,-8],[-.12,1.02,8.84],.145)
@@ -182,25 +188,27 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
         return shot('crease',[side?32:-32,3,end],[x*(1-pan),lerp(y,.8,pan),lerp(z,end,pan)],lerp(.28,.13,pan),1.35)
       }
       if(time>play.release){
-        return shot('throw',[-sz*55,15,sx*55],[x,y+.18,z],.23,1.85)
+        const across=reverse?55:-55
+        return shot('throw',[sz*across,15,-sx*across],[x,y+.18,z],.23,1.85)
       }
       if(time>play.pickup-.58){
         const close=smooth((time-play.pickup+.58)/.57)
         // The landing point can still be metres beyond the rolling ball.
         // Keep tracking the ball as the fielder enters the shot.
-        return shot('pickup',[-43*sz,7,43*sx],[x,.78,z],lerp(.22,.106,close),1.35)
+        const across=reverse?43:-43
+        return shot('pickup',[across*sz,7,-across*sx],[x,.78,z],lerp(.22,.106,close),1.35)
       }
-      if(post>.17)return shot('crossing',[42,5.6,.15],[0,.54,0],.35)
+      if(post>.17)return shot('crossing',reverse?[-36,9,11]:[42,5.6,.15],[0,.54,0],.35)
     }
     if(post>trackAfter && (catching || e.runs>=4 || play)){
       // A long lens across the line of the hit preserves the speed of the
       // ball. Switch flank for the second angle and tighten on the hands.
-      const flank=live?1:-1
+      const flank=live||reverse?1:-1
       const close=smooth((post-.57)/.415)
       const high=y>3?Math.min(1.2,(y-3)*.25):0
       const end=catching?.067:e.runs===4?.115:.164
       return shot(catching&&post>.83?'catch':'track',
-        [-flank*sz*54,live?14:6,flank*sx*54],
+        [-flank*sz*54,live?14:reverse?3.6:6,flank*sx*54],
         [x,Math.max(.47,y-high+(catching?-.1*close:.12)),z],
         lerp(.275,end,close),lerp(1.85,1.25,close))
     }
@@ -208,10 +216,14 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   const flight=unit((t-release)/(contact-release))
   const gather=smooth((t-.04)/.27)
   if(side){
-    // Start wide enough to see the front foot at release. Pan with the ball
-    // and hold through contact so that the bat face remains visible.
-    return shot('square',[-34,3.7,6],[0,.89,lerp(lerp(-5,-6,gather),8.8,flight)],
-      lerp(lerp(.575,.374,gather),.116,smooth(flight)),lerp(1.12,1,smooth(flight)))
+    // Ease in from the front foot to the striker, retaining the keeper
+    // at the far edge even when standing back to a fast bowler.
+    const far=e?keeperDepth(e):14
+    const near=lerp(e?bowlingRun(e,t).z-1.6:-21,6.7,flight)
+    const middle=(near+far)/2
+    const half=Math.max(2.1,(far-near+4)/3.35)
+    return shot('square',[-34,3.7,middle],[0,.89,middle],
+      2*Math.atan(half/34),lerp(1.12,1,smooth(flight)))
   }
   const progress=smooth(flight)
   return shot('bowler',endOn,[0,lerp(.22,.8,progress),lerp(lerp(-6.2,-3.8,gather),8.85,progress)],

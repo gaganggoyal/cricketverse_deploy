@@ -77,7 +77,7 @@ function Field({clip,t,power}: {clip?:Clip;t:number;power:boolean}) {
   }
   const runs=e && (e.wicket_type==='Run out'||(e.runs>0&&e.runs<4&&!['NB','WD'].includes(e.outcome)))
   const traverse=runs?crossed(betweenWickets(sprintProgress(t,e.wicket_type==='Run out'),e.runs||1).distance):0
-  return <svg className="qc-field" viewBox="-126 -70 252 140" aria-label="Overhead shot tracker">
+  return <svg className="qc-field" viewBox="-82 -74 164 148" aria-label="Overhead shot tracker">
     <defs><pattern id="grass" x="0" y="0" width="22" height="22" patternUnits="userSpaceOnUse"><rect width="22" height="22" fill="#2c713f"/><rect width="11" height="22" fill="#347c48"/></pattern></defs>
     <circle r="66" fill="url(#grass)" stroke="#efffd3" strokeWidth=".7"/>
     <circle r="27" fill="none" stroke="#fff9" strokeDasharray="1 1" strokeWidth=".4"/>
