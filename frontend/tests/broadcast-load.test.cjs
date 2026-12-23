@@ -1,6 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {register}=require('node:module')
+const {EventEmitter,once}=require('node:events')
 const {NullEngine}=require('@babylonjs/core/Engines/nullEngine')
 const {Scene}=require('@babylonjs/core/scene')
 const {CricketEngine}=require('../src/components/match/MatchEngine3D')
@@ -119,11 +120,14 @@ register('data:text/javascript,'+encodeURIComponent(`
     return {shortCircuit:true,url:"data:text/javascript,export const CricketEngine=globalThis.SlowEngine"}
   }
 `))
-let renderer
+// A second import can resolve before the component's own import callback.
+// Wait for its constructor, keeping readiness under the test's control.
+const scenes=new EventEmitter()
+const nextScene=()=>once(scenes,'created',{signal:AbortSignal.timeout(10000)})
 global.SlowEngine=class {
   constructor(){
-    renderer=this
     this.ready=new Promise(resolve=>{this.finish=resolve})
+    scenes.emit('created',this)
   }
   lineup(){}
   setPitch(){}
@@ -141,9 +145,11 @@ test('automatic replays keep the posted score on both screens and the original b
   const props={game,camera:'TV',quality:'Auto',paused:true,meter:new FrameMeter(),clip}
   let view
   const render=time=>React.createElement(Telecast,{...props,t:time})
+  const created=nextScene()
   act(()=>{view=create(render(0),{createNodeMock:el=>el.type==='canvas'?new EventTarget():null})})
   t.after(()=>act(()=>view.unmount()))
-  await act(async()=>{await import('@/components/match/MatchEngine3D');renderer.finish()})
+  const [renderer]=await created
+  await act(async()=>{renderer.finish()})
   for(const time of [0,.51,.99,.14]){
     act(()=>view.update(render(time)))
     assert.deepEqual(renderer.score,[short(frame.teamName),6,0,1])
@@ -186,7 +192,7 @@ test('cricket labels distinguish over, interval, chase and winning delivery',t=>
 for(const stalled of [false,true]){
   test(stalled?'a stalled scene releases play on the tracker and ignores late completion':
     'Play unlocks only after the stadium frame is drawn',async t=>{
-    let expire,view
+    let expire,view,renderer
     const timer=global.setTimeout
     t.mock.method(global,'setTimeout',(fn,delay,...args)=>{
       if(delay===20000){expire=fn;return}
@@ -196,12 +202,12 @@ for(const stalled of [false,true]){
     const meter=new FrameMeter()
     const props={game:showcase(),camera:'TV',quality:'Auto',t:0,paused:true,meter,
       onReady:value=>events.push([value,!!renderer?.painted])}
-    renderer=undefined
+    const created=nextScene()
     act(()=>{view=create(React.createElement(Telecast,props),{
       createNodeMock:el=>el.type==='canvas'?new EventTarget():null,
     })})
     t.after(()=>act(()=>view.unmount()))
-    await act(async()=>{await import('@/components/match/MatchEngine3D')})
+    ;[renderer]=await created
     assert.equal(meter.source,'Loading')
     const still=view.root.findByProps({'aria-label':'Loading 3D broadcast'})
     assert.match(still.props.style.backgroundImage,/stadium\.webp/)

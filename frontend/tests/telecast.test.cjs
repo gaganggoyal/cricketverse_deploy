@@ -1,6 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {register}=require('node:module')
+const {EventEmitter,once}=require('node:events')
 global.React=require('react')
 const {create,act}=require('react-test-renderer')
 const {Telecast,short}=require('../src/components/arena/Telecast')
@@ -19,12 +20,14 @@ register(moduleURL(`
   }
 `))
 const scenes=[]
+const created=new EventEmitter()
 global.TestRenderer=class {
   constructor(canvas,bat,bowl,night,engine,women,quality,cast,fallback){
     this.canvas=canvas
     this.fallback=fallback
     this.disposals=0
     scenes.push(this)
+    created.emit('scene',this)
   }
   lineup(){}
   setPitch(){}
@@ -53,7 +56,10 @@ function mount(t){
   t.after(()=>act(()=>view.unmount()))
   const update=changes=>act(()=>{Object.assign(props,changes);view.update(render())})
   const ready=async()=>{
-    await act(async()=>{await import('@/components/match/MatchEngine3D')})
+    await act(async()=>{
+      if(scenes.at(-1)?.canvas!==canvases.at(-1))
+        await once(created,'scene',{signal:AbortSignal.timeout(10000)})
+    })
     assert.equal(meter.source,'3D')
     return scenes.at(-1)
   }
