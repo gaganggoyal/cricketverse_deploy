@@ -638,6 +638,60 @@ test('the player preview opens in Full, respects reduced motion and leaves other
   }
 })
 
+test('live and replay wait for the return before posting a single, including reverse seeks',t=>{
+  const {secondsAt}=require('../src/game/flight')
+  const {scoreTime}=require('../src/components/match/scoreTiming')
+  const {fieldingPlan}=require('../src/components/match/fielding')
+  let game=showcase()
+  for(let i=0;i<4;i++)game=bowl(game)
+  const e=current(bowl(game)).events.at(-1)
+  const post=scoreTime(e)
+  for(const power of [false,true]){
+    const play=fieldingPlan(e,power)(post)
+    assert.ok(play.elapsed>=play.arrival)
+  }
+  assert.ok(post>.89&&post<.97)
+  const {view,click,unmount}=mount(game)
+  t.after(unmount)
+  function check(posted){
+    const score=view.root.findByProps({className:'qc-total'}).findByType('strong')
+    assert.equal(score.children.join(''),posted?'6/1':'5/1')
+    assert.deepEqual(view.root.findAllByProps({className:'qc-splash '}).flatMap(n=>n.children),posted?['Single']:[])
+  }
+  click('Next ball')
+  const start=performance.now()
+  act(()=>tick(start+secondsAt(e,.89)*1000))
+  check(false)
+  act(()=>tick(start+secondsAt(e,.97)*1000))
+  check(true)
+  act(()=>tick(start+timing(e)+100))
+  click('Replay last ball')
+  click('Pause')
+  for(const pose of [.89,post,.89]){
+    act(()=>view.root.findByProps({'aria-label':'Seek replay'}).props.onChange({target:{value:pose}}))
+    check(pose>=post)
+  }
+})
+
+test('English calls a final wicket before playing the match result once',async t=>{
+  const Audio=global.Audio
+  let audio
+  global.Audio=class extends Audio {async play(){audio=this;return super.play()}}
+  t.after(()=>{global.Audio=Audio})
+  let game=createGame(quickSetup(),'last-wicket',112,'daily')
+  while(current(game).balls<5)game=bowl(game)
+  const {click,unmount}=mount(game)
+  t.after(unmount)
+  click('Next ball')
+  await act(async()=>tick(performance.now()+15000))
+  assert.match(sound.at(-1),/\/Bowled-0\.mp3$/)
+  const ended=audio.onended,count=sound.length
+  await act(async()=>ended())
+  assert.match(sound.at(-1),/\/(defend|tie)-\d+\.mp3$/)
+  await act(async()=>ended())
+  assert.equal(sound.length,count+1)
+})
+
 test('quality can change while paused and camera selection survives stepping through a wicket',t=>{
   let g=showcase()
   for(let i=0;i<4;i++)g=bowl(g)

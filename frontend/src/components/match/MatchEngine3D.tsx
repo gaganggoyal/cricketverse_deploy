@@ -16,6 +16,7 @@ import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { broadcastTexture } from './broadcastTexture'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { contact, decisionTime, field, finish, keeperBall, keeperStation, lerp, release, secondsAt, stumping, trajectory, unit, type Point } from '@/game/flight'
+import { brokenWicket, stumpWidth, wicketZ } from '@/game/bowled'
 import { runningPose, sculpt, shortHair, skinTone } from './athlete'
 import { bowlingPose, deliveryStride } from './bowling'
 import { battingPose, charge, chargeStep } from './batting'
@@ -80,6 +81,7 @@ export class CricketEngine {
   private keeper: ReturnType<CricketEngine['person']>
   private substitutes=new Map<Rig,ReturnType<CricketEngine['person']>>()
   private players: TransformNode[] = []
+  private middle!: Mesh
   private bails: Mesh[] = []
   private flashes: Mesh[] = []
   private observer?: ResizeObserver
@@ -238,14 +240,15 @@ export class CricketEngine {
     this.setPitch=playingSurface(s,night)
     this.setScore=scoreboard(s,night)
     for (const side of [-1,1]) {
-      for(const z of [8.84,10.06]) this.box(white,3.2,.01,.052,0,.026,z*side)
+      for(const z of [8.84,wicketZ]) this.box(white,3.2,.01,.052,0,.026,z*side)
       for(const x of [-1.32,1.32]) this.box(white,.055,.01,2.5,x,.026,10.08*side)
       for (const x of [-.107,0,.107]) {
-        this.box('#1751ad',.035,.71,.035,x,.37,10.06*side)
-        this.box(white,.036,.08,.036,x,.60,10.06*side)
+        const stump=this.box('#1751ad',stumpWidth,.71,stumpWidth,x,.37,wicketZ*side)
+        this.box(white,.036,.08,.036,0,.23,0).parent=stump
+        if(side===1&&x===0)this.middle=stump
       }
       for(const x of [-.055,.055]) {
-        const bail = this.box('#ff723c',.112,.028,.027,x,.74,10.06*side)
+        const bail = this.box('#ff723c',.112,.028,.027,x,.74,wicketZ*side)
         this.bails.push(bail)
       }
     }
@@ -509,6 +512,8 @@ export class CricketEngine {
       const close=keeper&&e?.wicket_type==='Stumped'?stumping(t):undefined
       const take=keeper&&e&&keeperBall(e)?unit((t-contact+.036)/(close?.079:.106)):0
       const fielding=kind==='fielder'?play?.pose:undefined
+      const dive=kind==='fielder'?play?.dive:undefined
+      const diving=dive?.weight??0
       const transfer=fielding&&play?.throwTurn
       const lunge=fielding?.lunge
       const receive=keeper?play?.keeper:undefined
@@ -542,9 +547,14 @@ export class CricketEngine {
       const turn=stance?.turn??.56
       body.rotation.set(lean-.215*open, action?action.yaw:isBat?turn*(1-carry)-.69*open:-.22*stride,
         action?action.roll:striker?.016+.09*load:0)
+      if(dive){
+        body.position.y=lerp(waist,dive.waist,diving)
+        body.rotation.x=lerp(lean,dive.lean,diving)
+        body.rotation.y*=1-diving
+      }
       // Counter-rotate at the neck so the eyes track the delivery even
       // as the front shoulder opens and the chest folds over the bat.
-      const aim=Quaternion.FromEulerAngles(isBat?stance?.look??.035:keeper?.09+.09*crouching:.037,0,0)
+      const aim=Quaternion.FromEulerAngles(isBat?stance?.look??.035:keeper?.09+.09*crouching:.037+.33*diving,0,0)
       const gaze=Quaternion.FromEulerVector(body.rotation).conjugate().multiply(aim)
       head.rotation.copyFrom(gaze.toEulerAngles())
       if(fielding){
@@ -633,7 +643,7 @@ export class CricketEngine {
           foot.z-=i*(.13*gather+.106*followThrough)
         }
         const hipAngle=isBat?body.rotation.y*.62:0
-        const hip=v(.096*i*Math.cos(hipAngle)+body.position.x,waist,body.position.z-.096*i*Math.sin(hipAngle))
+        const hip=v(.096*i*Math.cos(hipAngle)+body.position.x,body.position.y,body.position.z-.096*i*Math.sin(hipAngle))
         const knee=V.Center(hip,foot).add(v(i*.023,0,.052+dip*.62+Math.max(0,advance)*.22))
         if(keeper){
           knee.x+=i*(.11+.05*crouching)
@@ -697,6 +707,19 @@ export class CricketEngine {
           grip=shoulder.add(v(i*(.075-.28*crouch),-.48,.14+.12*crouch-advance*.36))
           if(fielding)grip=V.Lerp(grip,i<0?fielding.left:fielding.right,gather)
           bend=elbowAt(shoulder,grip,v(i*.68,-.72,-.44))
+          if(dive){
+            // Kick the trailing boots up as the shoulders fall, keeping
+            // each knee flexed outwards and above the grass on landing.
+            const {swing,lift,prop}=dive
+            foot.set(i*(.16+.08*swing),.21+.32*lift,-.56-.345*swing+.08*i*lift)
+            knee.copyFrom(V.Center(hip,foot).add(v(i*.22,.01,.26*(1-swing))))
+            // Follow the ground with the palms and extend only as far
+            // as the shoulder permits. Retract on both elbows to rise.
+            const drop=Math.min(.51,shoulder.y-.075)
+            const reach=.59+.096*swing-.21*prop
+            grip=shoulder.add(v(i*.034,-drop,Math.sqrt(reach**2-drop**2)))
+            bend=elbowAt(shoulder,grip,v(i*.82,-.35*prop,-.38))
+          }
         } else if(action) {
           const arm=action.arm(j,shoulder)
           grip=arm.grip
@@ -711,9 +734,9 @@ export class CricketEngine {
           if(receive)grip=V.Lerp(grip,receive.gloves.add(v(i*.065,0,0)),receive.hands)
           bend=elbowAt(shoulder,grip,v(i*.85,-.64,-.4))
         }
-        const pump=kind==='fielder'?blend*(1-gather):0
-        const step=legBlend*(1-brace)*(i>0&&pivot?1-pivot.plant:1)
-        const pelvis=V.Lerp(hip,gait(j,0),blend)
+        const pump=kind==='fielder'?blend*(1-gather)*(1-diving):0
+        const step=legBlend*(1-brace)*(i>0&&pivot?1-pivot.plant:1)*(1-diving)
+        const pelvis=V.Lerp(hip,gait(j,0),blend*(1-diving))
         // Retain the sampled side-to-side rock about the braced waist.
         if(delivery)pelvis.y+=blend*(waist-gaitHeight)
         // Measure the boot pitch in one gait sample. Combining a planted
@@ -723,7 +746,7 @@ export class CricketEngine {
         move(pelvis,V.Lerp(knee,gait(j,1),step),V.Lerp(foot,ankle,step),
           V.Lerp(shoulder,gait(j,4),pump),V.Lerp(bend,gait(j,5),pump),V.Lerp(grip,gait(j,6),pump),
           handAxis,carry,step,swing,miss?0:stance?.front??0,
-          isBat?1-running:bowler?1:transfer?gather:0,brace&&delivery?delivery.roll:0,footTurn)
+          isBat?1-running:bowler?1:transfer?gather:unit(3*diving),brace&&delivery?delivery.roll:1.27*diving,footTurn)
       }
       uniform.pose(body,joints,build)
       if(updateShadow){
@@ -819,11 +842,6 @@ export class CricketEngine {
     this.ball.position.set(...pos)
     this.ball.rotation.set(t*(e?.spin?92:161),.26,t*9)
     const chase=!!play
-    this.trail.forEach((dot,i)=>{
-      const point=t>contact+.012&&play?.trail(.008*(i+1))
-      dot.setEnabled(!!point)
-      if(point) dot.position.set(...point)
-    })
     const fielders=field(e,power)
     const [x,,target]=play?play.end.asArray():e?trajectory(e,finish):[0,0,0]
     this.runner.node.setEnabled(chase)
@@ -850,13 +868,23 @@ export class CricketEngine {
     })
     this.flashes.forEach((flash,i)=>{
       const tick=Math.floor(t*17)+i*13+(e?.ball??0)
-      flash.setEnabled(!!e && t>.53 && (e.is_wicket||e.runs>=4) && tick%11===0)
+      flash.setEnabled(!!e && t>finish && (e.is_wicket||e.runs>=4) && tick%11===0)
     })
+    const broken=e?.wicket_type==='Bowled'&&t>decisionTime(e)?
+      brokenWicket(e.speed_kmh,secondsAt(e,t)-secondsAt(e,decisionTime(e))):undefined
+    this.middle.position.set(0,broken?.stump.y??.37,broken?.stump.z??wicketZ)
+    this.middle.rotation.x=broken?.stump.angle??0
     this.bails.forEach((bail,i)=>{
       const atStriker=i>=2
-      const dislodged=atStriker ? e?.wicket_type==='Bowled'||e?.wicket_type==='Stumped' : e?.wicket_type==='Run out'
+      if(atStriker&&broken){
+        const {x,y,z,angle}=broken.bails[i-2]
+        bail.position.set(x,y,z)
+        bail.rotation.z=angle
+        return
+      }
+      const dislodged=atStriker ? e?.wicket_type==='Stumped' : e?.wicket_type==='Run out'
       const s=dislodged&&e?unit((t-decisionTime(e))/(finish-contact)*(atStriker?3:6)):0
-      bail.position.set((i%2?1:-1)*(.055+s*.67),.74+s*(2.6-3.3*s),(atStriker?1:-1)*(10.06+s))
+      bail.position.set((i%2?1:-1)*(.055+s*.67),.74+s*(2.6-3.3*s),(atStriker?1:-1)*(wicketZ+s))
       bail.rotation.z=9*s
     })
     const lens=direct(e,cameraTime,reverse,pos,[x,0,target],!!this.supporters,play)
@@ -864,7 +892,21 @@ export class CricketEngine {
     this.camera.setTarget(V.FromArray(lens.focus))
     this.camera.fov=lens.fov
     this.focus?.(lens,t)
-    this.ball.scaling.setAll(ballScale(lens,pos,this.pictureHeight))
+    // Give lofted shots a longer tracer against the stands. Ease back to
+    // the original scale at the catch without changing the flight path.
+    const airborne=e?.outcome==='6'||play?.kind==='catch'
+    const lift=airborne?unit(Math.min((t-contact-.01)/.04,(finish-t)/.035)):0
+    const scale=ballScale(lens,pos,this.pictureHeight,2.4+1.2*lift)
+    this.ball.scaling.setAll(scale)
+    this.trail.forEach((dot,i)=>{
+      const age=(.008+.007*lift)*(i+1)
+      const point=t>contact+.012&&play&&play.elapsed>=age&&play.trail(age)
+      dot.setEnabled(!!point)
+      if(point){
+        dot.position.set(...point)
+        dot.scaling.setAll(lerp(1,Math.max(1,scale*.64),lift))
+      }
+    })
     if (e?.outcome==='6' && Math.hypot(pos[0],pos[2])>71) {
       this.ball.setEnabled(false)
       for(const dot of this.trail)dot.setEnabled(false)

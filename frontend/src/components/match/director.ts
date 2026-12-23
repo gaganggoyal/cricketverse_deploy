@@ -14,11 +14,11 @@ export const ballRadius=.039
 // A wide view can otherwise project the ball to less than one pixel on a
 // phone. Keep the close lens unchanged and only enlarge the visible mesh.
 // The same recorded position still determines contacts, catches and runs.
-export function ballScale({eye,focus,fov,scale}:ReturnType<typeof shot>,ball:Point,height:number){
+export function ballScale({eye,focus,fov,scale}:ReturnType<typeof shot>,ball:Point,height:number,minPixels=2.4){
   if(!(height>0))return scale
   const dx=focus[0]-eye[0],dy=focus[1]-eye[1],dz=focus[2]-eye[2]
   const depth=((ball[0]-eye[0])*dx+(ball[1]-eye[1])*dy+(ball[2]-eye[2])*dz)/Math.hypot(dx,dy,dz)
-  const minimum=2.4*depth*Math.tan(fov/2)/(height*ballRadius)
+  const minimum=minPixels*depth*Math.tan(fov/2)/(height*ballRadius)
   return Math.max(scale,Math.min(12,minimum))
 }
 

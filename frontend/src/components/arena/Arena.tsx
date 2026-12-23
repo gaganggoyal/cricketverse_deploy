@@ -15,6 +15,7 @@ import { launch, persisted, remember, saveGame, snapshot } from '@/game/save'
 import { loadCup, record, storeCup } from '@/game/cup'
 import { Booth, leadIn, resultCall } from '@/game/audio'
 import { callTime, contact, loftCall, playback, timing, decisionTime, release, deliveryPhysics } from '@/game/flight'
+import { scoreTime } from '@/components/match/scoreTiming'
 import { frameStep, replayFraction, replayPose, reviewPoint } from '@/game/replay'
 import { takes } from '@/game/showcase'
 import { v4 as uuid } from 'uuid'
@@ -245,7 +246,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     if(!paused||!clip||clip.next)return
     clock.current=replayFraction(clip.e,pose)
     screen.current?.seek(pose)
-    setAnnounced(pose>=.89)
+    setAnnounced(pose>=scoreTime(clip.e))
   }
   function deliver() {
     const next=bowl(game)
@@ -282,6 +283,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     let handle=0
     const startAt=performance.now()-clock.current*clip.duration
     const bounce=deliveryPhysics(clip.e).landAt
+    const post=scoreTime(clip.e)
     function run(now:number) {
       if(!clip)return
       const fraction=Math.max(0, Math.min(1,(now-startAt)/clip.duration))
@@ -290,7 +292,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
       clock.current=fraction
       const p=sample(clip.e,fraction)
       screen.current?.seek(p)
-      if(prev<.89&&p>=.89)setAnnounced(true)
+      if(prev<post&&p>=post)setAnnounced(true)
       const {sound,lang}=soundRef.current
       const reaction=decisionTime(clip.e)
       if(sound&&prev<bounce&&p>=bounce&&p<contact)playBounce(clip.e.speed_kmh,clip.e.surface)
@@ -305,7 +307,10 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
       const callAt=callTime(clip.e)
       if(sound&&!clip.alternate&&prev<callAt&&p>=callAt) {
         const final=clip.next&&resultCall(clip.next)
-        if(final&&!clip.e.cue) booth.current?.say(lang,final,clip.next)
+        if(final&&!clip.e.cue&&lang==='en'&&clip.e.is_wicket&&clip.next) {
+          const voice=booth.current, finished=clip.next
+          voice?.say('en',clip.e.call,clip.e,timing(clip.e)/clip.duration,()=>voice.say('en',final,finished))
+        } else if(final&&!clip.e.cue) booth.current?.say(lang,final,clip.next)
         else if(final||clip.duration>1500||clip.e.runs>=4||clip.e.is_wicket)
           booth.current?.say(lang,clip.e.call,clip.e,timing(clip.e)/clip.duration)
       }

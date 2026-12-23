@@ -1,8 +1,12 @@
 import type { Delivery } from './engine'
+import { impactZ, ricochet } from './bowled'
 
 export const release = .295
 export const contact = .46
 export const finish = .88
+// Leave the score visible after the wicketkeeper has taken the return.
+export const returnHold = .66
+export const hasReturn=(e:Delivery)=>!e.is_wicket&&e.runs>0&&e.runs<4&&e.outcome!=='WD'&&e.outcome!=='NB'
 export const unit = (v: number) => Math.max(0, Math.min(1, v))
 export const lerp = (a: number, b: number, u: number) => a + (b - a) * u
 export type Point = [number,number,number]
@@ -37,7 +41,8 @@ export function actionTimes(e:Delivery) {
   const aerial=e.outcome==='6'||e.wicket_type==='Caught'
   const outfield=aerial?Math.max(2.1,Math.sqrt(8*distanceOf(e)*(e.outcome==='6'?.197:.145)/gravity)):
     e.outcome==='4'?distanceOf(e)/24:e.outcome==='3'?8.3:e.outcome==='2'?5.42:['1','B','LB'].includes(e.outcome)||e.wicket_type==='Run out'?2.85:1.47
-  const hold=e.cue?2.95:e.is_wicket||e.runs>=4||['fifty','hundred','maiden','expensive','partnership'].includes(e.call)?1.7:.82
+  const hold=e.cue?2.95:e.is_wicket||e.runs>=4||['fifty','hundred','maiden','expensive','partnership'].includes(e.call)?1.7:
+    hasReturn(e)?.74+returnHold:.82
   return {approach,hit,outfield,total:hit+outfield+hold}
 }
 export const timing=(e:Delivery)=>Math.round(1000*actionTimes(e).total)
@@ -107,7 +112,8 @@ export function deliveryTrace(e:Delivery,end=contact):Point[] {
   const { landAt }=deliveryPhysics(e)
   if(end<release)return []
   const times=[release]
-  for(const stop of [landAt,contact,finish]){
+  const stops=e.wicket_type==='Bowled'?[landAt,contact,decisionTime(e),finish,1]:[landAt,contact,finish]
+  for(const stop of stops){
     const start=times[times.length-1],to=Math.min(stop,end)
     for(let i=1;i<=12;i++)times.push(lerp(start,to,i/12))
     if(end<=stop)break
@@ -149,17 +155,15 @@ export function trajectory(e: Delivery, t: number): Point {
     return [lerp(-.64,x-turn,d)+curve*4*d*(1-d)+(bouncing?turn*k:0),y,lerp(-8.1,8.15,d)]
   }
   const s=unit((t-contact)/(finish-contact))
-  if(e.wicket_type==='Bowled'||e.wicket_type==='LBW'){
+  if(e.wicket_type==='Bowled'){
+    const impact=decisionTime(e)
+    if(t>=impact)return ricochet(e.speed_kmh,secondsAt(e,t)-secondsAt(e,impact))
+    const k=(t-contact)/(impact-contact)
+    return [0,lerp(height,.48,k),lerp(8.15,impactZ,k)]
+  }
+  if(e.wicket_type==='LBW'){
     const k=unit(s/.057)
-    if(e.wicket_type==='Bowled'&&s>.057){
-      const dt=actionTimes(e).outfield*(s-.057)
-      const drop=Math.sqrt(2*(.48-radius)/gravity)
-      const rebound=dt<drop?.48-.5*gravity*dt**2:
-        radius+.12*Math.abs(Math.sin((dt-drop)*10))*Math.exp(-3.8*(dt-drop))
-      const roll=1-Math.exp(-2.9*dt)
-      return [1.91*roll,rebound,10.06+.89*roll]
-    }
-    return [0,lerp(height,e.wicket_type==='LBW'?.35:.48,k),8.15+k*(e.wicket_type==='LBW'?.55:1.91)]
+    return [0,lerp(height,.35,k),8.15+k*.55]
   }
   if(e.wicket_type==='Stumped'){
     const {take,ball}=stumping(t)

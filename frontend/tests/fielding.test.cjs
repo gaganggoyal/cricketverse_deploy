@@ -5,7 +5,7 @@ const { Vector3:V }=require('@babylonjs/core/Maths/math.vector')
 const { CricketEngine }=require('../src/components/match/MatchEngine3D')
 const { fieldingPlan }=require('../src/components/match/fielding')
 const { current, advance, showcase, createGame, quickSetup }=require('../src/game/engine')
-const { actionTimes, contact, decisionTime, finish, playback, trajectory }=require('../src/game/flight')
+const { actionTimes, contact, decisionTime, field, finish, playback, secondsAt, trajectory }=require('../src/game/flight')
 const pilot=ending=>current(advance(showcase(ending),'innings')).events
 const [dot,drive,single,bowled,square,saved]=pilot('saved')
 const caught=pilot('catch').at(-1)
@@ -30,6 +30,36 @@ function near(a,b,tolerance=.001){
   const d=V.Distance(a,b)
   assert.ok(d<tolerance,`Distance ${d} exceeds ${tolerance} between ${a} and ${b}`)
 }
+
+test('lofted shots keep a visible trail without competing camera flashes on a phone or a backwards seek',t=>{
+  const game=stadium()
+  t.after(()=>game.dispose())
+  game.pictureHeight=180
+  const {Matrix}=require('@babylonjs/core/Maths/math.vector')
+  const {Viewport}=require('@babylonjs/core/Maths/math.viewport')
+  const viewport=new Viewport(0,0,320,180)
+  const flashes=()=>game.flashes.some(f=>f.isEnabled())
+  for(const e of [pilot('win').at(-1),caught]){
+    game.draw(e,.96)
+    assert.ok(flashes())
+    for(const angle of [false,'player',true]){
+      game.draw(e,.68,angle)
+      assert.equal(flashes(),false)
+      const centre=game.ball.position
+      const up=game.camera.getDirection(V.Up()).scale(.039*game.ball.scaling.y)
+      const project=p=>V.Project(p,Matrix.Identity(),game.scene.getTransformMatrix(),viewport).y
+      assert.ok(project(centre.subtract(up))-project(centre.add(up))>3.59)
+      const plan=fieldingPlan(e,false)(.68)
+      near(centre,V.FromArray(plan.ball))
+      assert.ok(game.trail.every(dot=>dot.isEnabled()))
+      near(game.trail.at(-1).position,V.FromArray(plan.trail(.21)))
+    }
+    game.draw(e,contact)
+    assert.ok(game.trail.every(dot=>!dot.isEnabled()))
+  }
+  game.draw(drive,.6)
+  assert.ok(game.trail.every(dot=>dot.scaling.x===1))
+})
 
 test('pickup, transfer, overarm release and return connect to the rendered hands, including after a seek',t=>{
   const game=stadium()
@@ -165,7 +195,18 @@ test('bails, grounded bats and keeper gloves agree with the decision at each cre
     const when=decisionTime(e),bail=game.bails[e===runout?0:2]
     game.draw(e,when)
     assert.equal(bail.position.y,.74)
-    assert.ok(Math.abs(game.ball.position.z-bail.position.z)<.001)
+    if(e===bowled){
+      // The low-poly ball has different extents along each local axis.
+      // Test its leading vertex in the actual orientation at impact.
+      const vertices=game.ball.getVerticesData('position')
+      const matrix=game.ball.computeWorldMatrix(true)
+      let front=-Infinity
+      for(let i=0;i<vertices.length;i+=3){
+        front=Math.max(front,V.TransformCoordinates(V.FromArray(vertices,i),matrix).z)
+      }
+      const wood=game.middle.getBoundingInfo().boundingBox
+      assert.ok(Math.abs(front-wood.minimumWorld.z)<.001)
+    }else assert.ok(Math.abs(game.ball.position.z-bail.position.z)<.001)
     if(e===runout){
       const tip=toe(game.batsman)
       assert.ok(tip.z> -8.84&&tip.z< -8.1&&tip.y<.055,tip.toString())
@@ -187,6 +228,42 @@ test('bails, grounded bats and keeper gloves agree with the decision at each cre
   const tip=toe(game.batsman)
   assert.ok(tip.z< -8.84&&tip.y<.055,tip.toString())
   assert.ok(toe(game.partner).z>8.84)
+})
+
+test('only the struck stump cartwheels, with its stripe and both bails reset on a seek or a new ball',t=>{
+  const game=stadium()
+  t.after(()=>game.dispose())
+  const {middle,bails}=game
+  const [stripe]=middle.getChildMeshes()
+  const still=middle.getScene().meshes.filter(mesh=>mesh.material===middle.material&&mesh!==middle)
+  assert.equal(still.length,5)
+  const state=meshes=>meshes.map(m=>[...world(m).asArray(),...m.rotation.asArray()])
+  const moving=[middle,stripe,...bails.slice(2),game.ball]
+  const when=decisionTime(bowled)
+  game.draw(bowled,when)
+  const initial=state(moving),fixed=state([...still,...bails.slice(0,2)])
+  for(const time of [.5,.55,.6,.72,.98]){
+    game.draw(bowled,time,true)
+    assert.ok(middle.rotation.x>.4)
+    assert.ok(middle.position.z>10.15)
+    assert.ok(Math.abs(V.Distance(world(stripe),world(middle))-.23)<.001)
+    assert.notEqual(bails[2].rotation.z,bails[3].rotation.z)
+    assert.deepEqual(state([...still,...bails.slice(0,2)]),fixed)
+    near(game.ball.position,V.FromArray(trajectory(bowled,time)))
+    const forward=state(moving)
+    game.draw(bowled,1)
+    assert.ok(Math.abs(middle.rotation.x-1.5*Math.PI)<.001)
+    game.draw(bowled,time)
+    assert.deepEqual(state(moving),forward)
+    game.draw(bowled,when)
+    assert.deepEqual(state(moving),initial)
+  }
+  for(const event of [single,stumped,runout,undefined]){
+    game.draw(bowled,.62)
+    game.draw(event,.76)
+    assert.deepEqual(state([middle,stripe]),initial.slice(0,2))
+    if(event!==stumped)assert.deepEqual(state(bails.slice(2)),initial.slice(2,4))
+  }
 })
 
 test('fielders fit the available sprint, leave the keeper in place and never teleport during a return',()=>{
@@ -331,5 +408,82 @@ test('a stumping starts from the regular guard, with planted steps out and back 
     for(const {hip,knee,ankle} of actor.joints){
       for(const end of [hip,ankle])assert.ok(Math.abs(V.Distance(end,knee)-.436)<.001)
     }
+  }
+})
+
+test('a beaten sweeper keeps running past the decision, then brakes and stays inside the rope',()=>{
+  for(const e of [drive,pilot('win').at(-1)]){
+    const plan=fieldingPlan(e,true)
+    const crossing=secondsAt(e,decisionTime(e))-actionTimes(e).hit
+    const sample=seconds=>plan(at(e,crossing+seconds))
+    near(plan(0).position,V.FromArray(field(e,true)[plan(0).index]))
+    assert.ok(sample(0).run>0)
+    if(e===drive){
+      const miss=V.Distance(sample(0).position,V.FromArray(sample(0).ball))
+      assert.ok(miss>8&&miss<9)
+      assert.equal(sample(0).run,1)
+      assert.ok(plan(.87).run>.7)
+    }
+    let previous=sample(0)
+    for(let i=1;i<=120;i++){
+      const play=sample(i/100)
+      assert.equal(play.dive,undefined)
+      assert.ok(play.position.length()<66)
+      assert.ok(play.run<=previous.run&&previous.run-play.run<.011)
+      assert.ok(V.Distance(play.position,previous.position)<.0711)
+      previous=play
+    }
+    assert.equal(previous.run,0)
+    assert.ok(previous.metres>sample(0).metres+(e===drive?3:.25))
+  }
+})
+
+test('only reachable ground shots draw a full dive, skid and rise onto the elbows, even on replay',t=>{
+  const game=stadium()
+  t.after(()=>game.dispose())
+  const {runner}=game
+  const spine=runner.node.getChildren().find(p=>p.name==='spine')
+  for(const degrees of [-33,-12,24]){
+    const angle=degrees*Math.PI/180
+    const e={...drive,cue:undefined,landing:{x:68*Math.sin(angle),z:68*Math.cos(angle)}}
+    const plan=fieldingPlan(e,true)
+    const touchdown=secondsAt(e,decisionTime(e))-actionTimes(e).hit-.12
+    const sample=delta=>plan(at(e,touchdown+delta))
+    near(plan(0).position,V.FromArray(field(e,true)[plan(0).index]))
+    assert.ok(sample(0).dive)
+    // With a close-in field the same ball is too far to reach.
+    assert.equal(fieldingPlan({...e,field:'Catching'},true)(1).dive,undefined)
+    let previous=sample(-73/120),closest=Infinity
+    for(let frame=-72;frame<=90;frame++){
+      const time=at(e,touchdown+frame/120)
+      const play=plan(time)
+      runner.node.position.copyFrom(play.position)
+      runner.node.rotation.y=play.facing
+      runner.pose(time,e,play.run,play.metres,play)
+      assert.ok(V.Distance(play.position,previous.position)*120<7.11)
+      near(V.FromArray(play.ball),V.FromArray(trajectory(e,time)))
+      for(const hand of runner.handsOnBall){
+        const point=world(hand)
+        closest=Math.min(closest,V.Distance(point,V.FromArray(play.ball)))
+        assert.ok(point.y>.068&&Math.hypot(point.x,point.z)<66)
+      }
+      for(const {hip,knee,ankle,shoulder,bend,grip} of runner.joints){
+        assert.ok(V.Distance(hip,knee)<.5&&V.Distance(knee,ankle)<.5)
+        assert.ok(V.Distance(shoulder,bend)<.365&&V.Distance(bend,grip)<.365)
+        if(frame===-20)assert.ok(ankle.y>.46)
+        if(frame===0)assert.ok(grip.y<.08&&grip.z-ankle.z>1.99)
+      }
+      previous=play
+    }
+    assert.ok(closest>.15&&closest<.56)
+    const draw=delta=>game.draw(e,at(e,touchdown+delta),false,true)
+    draw(0)
+    const hands=runner.handsOnBall.map(world)
+    assert.ok(spine.rotation.x>1.49&&spine.position.y<.2)
+    draw(.8)
+    assert.ok(spine.rotation.x<1.2)
+    assert.ok(V.Distance(runner.node.position,sample(0).position)>.75)
+    draw(0)
+    runner.handsOnBall.forEach((hand,i)=>near(world(hand),hands[i]))
   }
 })

@@ -1,6 +1,6 @@
 import { Vector3 as V } from '@babylonjs/core/Maths/math.vector'
 import type { Delivery } from '@/game/engine'
-import { actionTimes, contact, field, finish, keeperStart, lerp, outsideLimit, secondsAt, trajectory, unit, type Point } from '@/game/flight'
+import { actionTimes, contact, decisionTime, field, finish, keeperStart, lerp, outsideLimit, playback, returnHold, secondsAt, trajectory, unit, type Point } from '@/game/flight'
 
 const ease=(x:number)=>unit(x)**2*(3-2*unit(x))
 const turn=(a:number,b:number,t:number)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*ease(t)
@@ -109,11 +109,55 @@ function fieldingPose(delta:number,high:boolean,duration:number,look:number):Fie
 
 // Ease into a sprint and brake before receiving. Integrating a trapezoidal
 // speed profile lets the feet advance by distance, including when seeking.
-function approach(seconds:number,window:number){
+function approach(seconds:number,window:number,brake?:number){
   const ramp=Math.min(.42,window*.32)
+  const coast=brake??ramp
+  const length=window-(ramp+coast)/2
   const t=unit(seconds/window)*window
-  const distance=t<ramp?t*t/(2*ramp):t>window-ramp?window-ramp-(window-t)**2/(2*ramp):t-ramp/2
-  return {fraction:distance/(window-ramp),speed:Math.min(1,t/ramp,(window-t)/ramp)}
+  const distance=t<ramp?t*t/(2*ramp):t>window-coast?length-(window-t)**2/(2*coast):t-ramp/2
+  return {fraction:distance/length,speed:Math.min(1,t/ramp,(window-t)/coast)}
+}
+
+// Aim across the line just inside the rope. Reserve space for outstretched
+// arms and let the ball escape past the fingertips before the slide stops.
+// A distant sweeper runs on, decelerating only once the shot has beaten them.
+function chasePlan(e:Delivery,start:V,stop:V,hit:number,total:number){
+  const rope=secondsAt(e,decisionTime(e))-hit
+  const attempt=rope-.12
+  const target=V.FromArray(trajectory(e,playback(e,(hit+attempt)/total)))
+  target.y=0
+  const gap=V.Distance(start,target)
+  const pace=(gap-1.64)/(attempt-.19-.42/2)
+  const line=target.subtract(pivot).normalize()
+  const path=target.subtract(start).normalize()
+  const dive=e.outcome==='4'&&pace>=3&&pace<=7.1&&Math.abs(V.Dot(line,path))<.55
+  const brake=dive?.51:1.02
+  const window=(dive?attempt:rope)-.19+brake
+  if(dive){
+    stop.copyFrom(start.add(path.scale(gap-1.64+pace*brake/2)))
+  }else{
+    const limit=(window-(.42+brake)/2)*7.1
+    const distance=V.Distance(start,stop)
+    if(distance>limit)stop.copyFrom(V.Lerp(start,stop,limit/distance))
+  }
+  const speed=V.Distance(start,stop)/(window-(.42+brake)/2)
+  return {window,brake,rope,attempt:dive?attempt:undefined,stride:unit(speed/3)}
+}
+
+// Seconds from the first contact with the turf. Load the last stride,
+// flatten out during flight, then prop up on the elbows as the skid ends.
+function divePose(delta:number){
+  if(delta<-.56)return
+  const flight=unit((delta+.36)/.36)
+  const prop=ease((delta-.28)/.48)
+  const lift=Math.sin(Math.PI*flight)
+  return {
+    weight:ease((delta+.56)/.2),
+    lean:.58+.94*ease((delta+.44)/.41)-.39*prop,
+    waist:.82-.64*flight**2+.024*prop,
+    swing:ease((delta+.41)/.36),
+    lift,prop,
+  }
 }
 
 export function fieldingPlan(e:Delivery,power:boolean) {
@@ -141,7 +185,7 @@ export function fieldingPlan(e:Delivery,power:boolean) {
   const origin=along(stop,throwYaw,throwingHand)
   const flight=Math.max(.42,V.Distance(origin,target)/34)
   const transfer=high?.74:e.cue==='saved'?.83:.67
-  const deadline=direct?outfield:total-hit-.08
+  const deadline=direct?outfield:total-hit-returnHold
   const pickup=high||!collect?outfield:Math.max(.75,Math.min(outfield,deadline-flight-transfer))
   const release=pickup+transfer
   const arrival=release+flight
@@ -171,7 +215,7 @@ export function fieldingPlan(e:Delivery,power:boolean) {
     distance=V.Distance(start,stop)
   }
   if(collect&&distance>reach)start.copyFrom(V.Lerp(stop,start,reach/distance))
-  if(!collect&&distance>reach)stop.copyFrom(V.Lerp(start,stop,reach/distance))
+  const chase=collect?undefined:chasePlan(e,start,stop,hit,total)
   const metres=V.Distance(start,stop)
   const path=bearing(start,stop)
   const first=bearing(start,pivot)
@@ -205,10 +249,13 @@ export function fieldingPlan(e:Delivery,power:boolean) {
   return (t:number)=>{
     const elapsed=secondsAt(e,t)-hit
     const delta=elapsed-pickup
-    const {fraction,speed}=approach(elapsed-.19,window)
+    const {fraction,speed}=approach(elapsed-.19,chase?.window??window,chase?.brake)
     const position=V.Lerp(start,stop,fraction)
-    const run=speed*unit(metres/2)
-    const yaw=turn(turn(first,path,(elapsed-.08)/.42),face,1+(delta+(reaching?.45:0))/.45)
+    const run=speed*(chase?.stride??unit(metres/2))
+    const dive=chase?.attempt===undefined?undefined:divePose(elapsed-chase.attempt)
+    const facingPath=turn(first,path,(elapsed-.08)/.42)
+    const yaw=chase?(chase.attempt===undefined?turn(facingPath,bearing(stop,end),(elapsed-chase.rope)/1.02):facingPath):
+      turn(facingPath,face,1+(delta+(reaching?.45:0))/.45)
     const throwTurn=high||!collect?undefined:{angle,phase:delta/transfer,rotation:angle*ease(delta/(transfer*.75))}
     const facing=yaw+(throwTurn?.rotation??0)
     const ball=outgoing(elapsed)
@@ -232,7 +279,7 @@ export function fieldingPlan(e:Delivery,power:boolean) {
       if(elapsed<=pickup)return outgoing(elapsed-age)
       if(!high&&collect&&elapsed>=release+age&&elapsed<arrival)return airborne(elapsed-age)
     }
-    return {kind,index,position,facing,run,pose,throwTurn,metres:metres*fraction,ball,end,elapsed,pickup,release,arrival,keeper,trail}
+    return {kind,index,position,facing,run,pose,dive,throwTurn,metres:metres*fraction,ball,end,elapsed,pickup,release,arrival,keeper,trail}
   }
 }
 export type FieldingPlay=ReturnType<NonNullable<ReturnType<typeof fieldingPlan>>>

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CricketEngine } from '@/components/match/MatchEngine3D'
 import { fieldingPlan } from '@/components/match/fielding'
+import { scoreTime } from '@/components/match/scoreTiming'
 import { betweenWickets, crossed, sprintProgress } from '@/components/match/running'
 import { reactionActor } from '@/components/match/reactions'
 import { teamRoles } from '@/game/roles'
@@ -243,7 +244,7 @@ export function Telecast({game,clip,t,camera,paused,meter,quality,onReady}:Playb
   const active=game.state==='playing'
   const e=clip?.e
   const replay=clip&&!clip.next
-  const delivered=t>=.89 && e
+  const delivered=e&&t>=scoreTime(e)?e:undefined
   // The automatic second angle is part of the live broadcast. Keep its
   // posted totals on both screens while the historical review stays seekable.
   const posted=delivered&&clip?.next?clip.next:game
