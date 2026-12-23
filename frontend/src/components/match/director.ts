@@ -22,6 +22,11 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   const [x,y,z]=ball
   const [tx,,tz]=target
   const post=unit((t-contact)/(finish-contact))
+  // A lofted shot can clear the tight crease framing in a single frame.
+  // Use one cut point for both lenses so the player view goes straight
+  // to the tracker without flashing back to the bowler.
+  const catching=e?.wicket_type==='Caught'
+  const trackAfter=catching || (e?.runs??0)>=4 || play ? .006 : .03
   const side=angle===true
   const live=angle===false
   const azimuth=Math.atan2(tx,tz)
@@ -71,7 +76,7 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
     }
     // Long lens just outside the bowler's line. Leave room for the score
     // strip under the bat, then hold the finish of the stroke on dot balls.
-    if(t<=contact||post<.03||e.outcome==='0'&&!e.is_wicket){
+    if(post<=trackAfter||e.outcome==='0'&&!e.is_wicket){
       const settle=smooth((flight-.13)/.87)
       const reset=e.outcome==='0'&&!e.is_wicket?smooth((post-.32)/.68):0
       return shot('stroke',[-6.7,lerp(1.06,3.36,reset),-22],
@@ -91,7 +96,7 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
     return shot('aerial',[20,46, -20],[x*move*.95, y*move*.8, z*move*.95],
       lerp(.97,.62,zoom),2.15)
   }
-  if(angle==='stumps' && (!e||post<.033||e.wicket_type==='LBW')){
+  if(angle==='stumps' && (!e||post<=trackAfter||e.wicket_type==='LBW')){
     return shot('stumps',[.35,.66,10.01],[-.36,.88,6],1.21)
   }
   if(e && t>contact){
@@ -131,12 +136,13 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
       }
       if(time>play.pickup-.58){
         const close=smooth((time-play.pickup+.58)/.57)
-        return shot('pickup',[-43*sz,7,43*sx],[lerp(x,tx,close),.78,lerp(z,tz,close)],lerp(.22,.106,close),1.35)
+        // The landing point can still be metres beyond the rolling ball.
+        // Keep tracking the ball as the fielder enters the shot.
+        return shot('pickup',[-43*sz,7,43*sx],[x,.78,z],lerp(.22,.106,close),1.35)
       }
       if(post>.17)return shot('crossing',[42,5.6,.15],[0,.54,0],.35)
     }
-    const catching=e.wicket_type==='Caught'
-    if(post>.05 && (catching || e.runs>=4 || play)){
+    if(post>trackAfter && (catching || e.runs>=4 || play)){
       // A long lens across the line of the hit preserves the speed of the
       // ball. Switch flank for the second angle and tighten on the hands.
       const flank=live?1:-1

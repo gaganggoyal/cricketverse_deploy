@@ -75,6 +75,37 @@ test('TV cuts follow the physical events through the hands, throw, crease, signa
   }
 })
 
+test('fast shots stay in view from impact to the tracker and through ground pickups',()=>{
+  const viewport=new Viewport(0,0,1,1)
+  const sample=current(advance(createGame(quickSetup('MI','CSK','T20'),'timing',9),'innings')).events
+  const checked=new Set()
+  for(const e of events.concat(sample)){
+    const plan=fieldingPlan(e,false)
+    const hit=e.runs>=4||e.wicket_type==='Caught'
+    if(!plan&&!hit)continue
+    const times=Array.from({length:12},(_,i)=>contact+i*.002)
+    if(plan&&['return','runout'].includes(plan(0).kind)){
+      for(let i=0;i<=12;i++)times.push(at(e,plan(0).pickup-.57+i*.05))
+    }
+    for(const t of times){
+      const play=plan?.(t)
+      const point=t>contact&&play?play.ball:trajectory(e,t)
+      for(const angle of [false,true,'player']){
+        const {name,eye,focus,fov}=direct(e,t,angle,point,[e.landing.x,0,-e.landing.z],true,play)
+        if(angle==='player'&&hit)assert.ok(['stroke','track'].includes(name),name)
+        // On twos and threes the Player angle deliberately stays with the runner.
+        if(name==='running'&&angle==='player')continue
+        checked.add(name)
+        const view=Matrix.LookAtLH(V.FromArray(eye),V.FromArray(focus),V.Up())
+        const projection=Matrix.PerspectiveFovLH(fov,16/9,.1,340)
+        const {x,y,z}=V.Project(V.FromArray(point),Matrix.Identity(),view.multiply(projection),viewport)
+        assert.ok(x>0&&x<1&&y>0&&y<.82&&z>0&&z<1,[name,e.outcome,t,x,y,z].join(' '))
+      }
+    }
+  }
+  for(const name of ['track','pickup'])assert.ok(checked.has(name))
+})
+
 test('Player follows the delivery arm, keeps the ball in frame through the cut and reverses cleanly',()=>{
   const viewport=new Viewport(0,0,1,1)
   const wide={...dot,spin:true,speed_kmh:87,outcome:'WD',cue:undefined}
