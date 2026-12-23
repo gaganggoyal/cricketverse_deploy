@@ -294,6 +294,24 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-side .qc-analysis {display:block;padding:14px 17px}
 .qc-analysis .qc-options {margin:0 0 12px}
 .qc-analysis h3 {font-size:13px;font-weight:650}
+.qc-analysis .qc-chart-switch {display:flex;overflow:visible;border-bottom:1px solid var(--border);margin-bottom:12px}
+.qc-chart-switch button {flex:1;min-height:44px;font-weight:650;color:var(--muted);font-size:13px;border-bottom:2px solid transparent}
+.qc-chart-switch button[aria-pressed=true] {border-color:var(--lime);color:var(--lime)}
+.qc-analysis :is(select,.qc-options button) {min-height:44px}
+.qc-analysis p {font-size:13px;color:var(--muted)}
+.qc-over-select {margin-bottom:8px}
+.qc-partnership {margin:10px 0 12px;padding:12px;background:#0b1321;border-radius:10px;border:1px solid var(--border);font-size:13px}
+.qc-partnership>div {display:flex;gap:8px;align-items:baseline;justify-content:space-between}
+.qc-partnership strong {font-size:21px;line-height:1.1}
+.qc-partnership .qc-share {height:7px;margin:11px 0;gap:0;border-radius:4px;overflow:hidden;background:var(--border);align-items:stretch}
+.qc-share i,.qc-share-row span:before {background:var(--muted)}
+.qc-share i:first-child,.qc-share-row:nth-child(3) span:before {background:var(--lime)}
+.qc-share i:nth-child(2),.qc-share-row:nth-child(4) span:before {background:#76caff}
+.qc-share-row {margin:4px 0}
+.qc-share-row span:before {content:"";display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%}
+.qc-partnership span {overflow-wrap:anywhere}
+.qc-partnership b {flex-shrink:0}
+.qc-partnership>div:last-child {border-top:1px solid var(--border);padding-top:9px;margin-top:9px;color:var(--muted);font-size:12px}
 .qc-analysis .qc-bars {display:flex;gap:2px;height:78px;overflow:visible;border-bottom:1px solid var(--border);background:linear-gradient(0deg,transparent 49%,#ffffff10 50%,transparent 51%)}
 .qc-bars button {flex:1;display:flex;align-items:end;justify-content:center}
 .qc-bars button span {background:#5c96d3;width:100%;min-height:3px;border-radius:2px 2px 0 0;max-width:22px}
@@ -301,7 +319,7 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-bars button[aria-pressed=true] span,.qc-bars button:hover span {background:var(--lime)}
 .qc-legend {display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--muted);margin:5px 0 13px}
 .qc-analysis svg {width:100%;height:235px}
-.qc-analysis .qc-ghost {width:100%;min-height:40px}
+.qc-analysis .qc-ghost {width:100%;min-height:44px;white-space:normal;padding:7px}
 .qc-tracking {margin-top:21px;border-top:1px solid var(--border);padding-top:16px}
 .qc-tracking select {margin:10px 0}
 .qc-tracking svg {width:100%;height:auto;background:#0b1321;border-radius:8px;margin-top:12px}
