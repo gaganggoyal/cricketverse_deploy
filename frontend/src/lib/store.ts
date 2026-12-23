@@ -30,10 +30,27 @@ interface SetupStore {
   reset: () => void
 }
 
-// Persisted to sessionStorage (not localStorage: dies with the tab, so no
-// week-old selections resurface) because auth is a full-page round trip —
-// Google OAuth and the signup confirmation link leave and re-enter the app,
-// and an in-memory store would lose the match the user just built.
+// Keep the warning outside the persisted store so changing it cannot trigger
+// another write. Browsers can deny access to sessionStorage itself or reject
+// a later write. In either case the wizard should keep working in memory.
+export const useSetupUnsaved = create<boolean>(() => false)
+const draftStorage = createJSONStorage<SetupStore>(() => ({
+  getItem(key) {
+    try { return sessionStorage.getItem(key) } catch { return null }
+  },
+  setItem(key, value) {
+    try { sessionStorage.setItem(key, value) } catch {
+      useSetupUnsaved.setState(true)
+      return
+    }
+    useSetupUnsaved.setState(false)
+  },
+  removeItem(key) {
+    try { sessionStorage.removeItem(key) } catch { /* Storage is disabled. */ }
+  },
+}))
+
+// Keep drafts in this tab across reloads and sign-in round trips.
 export const useSetupStore = create<SetupStore>()(persist((set) => ({
   step: 0,
   setup: {},
@@ -87,7 +104,7 @@ export const useSetupStore = create<SetupStore>()(persist((set) => ({
   reset: () => set({ step: 0, setup: {} }),
 }), {
   name: 'quickcric-setup',
-  storage: createJSONStorage(() => sessionStorage),
+  storage: draftStorage,
 }))
 
 // ─────────────────────────────────────────────

@@ -56,7 +56,7 @@ function TeamPicker({ side }: { side: 'a' | 'b' }) {
       </label>
       {players.length < 11 ? <SearchDropdown
         items={ALL_PLAYERS} getKey={p => p.id} getLabel={p => p.name}
-        getSubLabel={p => p.role + ' · ' + p.country} placeholder="Search by player, role or country"
+        getSubLabel={p => p.role + ' · ' + p.country} label={label + ' player search'} placeholder="Search by player, role or country"
         renderIcon={p => <span>{p.flag_emoji}</span>}
         onSelect={p => setTeam([...players, p], teamName || label)}
         isDisabled={disabled} /> :
@@ -64,7 +64,7 @@ function TeamPicker({ side }: { side: 'a' | 'b' }) {
     </> : <SearchDropdown
       items={FRANCHISES} getKey={f => f.id} getLabel={f => f.name}
       getSubLabel={f => f.league + ' · ' + f.short_name}
-      placeholder="Select an IPL or WPL team"
+      label={label + ' team search'} placeholder="Select an IPL or WPL team"
       renderIcon={f => <span className="setup-colour" style={{ background: f.color }} />}
       onSelect={f => { setTeam(roster(f), franchiseName(f)); setKit(side) }}
       isDisabled={f => roster(f).some(unavailable)}

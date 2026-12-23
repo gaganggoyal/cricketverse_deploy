@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { ArrowLeft, ArrowRight, Check, LoaderCircle } from 'lucide-react'
-import { useSetupStore } from '@/lib/store'
+import { useSetupStore, useSetupUnsaved } from '@/lib/store'
 import { Brand } from '@/components/arena/Brand'
 import { availableStage, stages } from './plan'
 
@@ -22,6 +22,7 @@ export function SetupGate({ children }: { children: React.ReactNode }) {
 export function WizardHeader({ title, subtitle, stepIndex }: { title: string; subtitle: string; stepIndex: number }) {
   const router = useRouter()
   const allowed = useSetupStore(s => availableStage(s.setup))
+  const unsaved = useSetupUnsaved()
   return <>
     <div className="setup-bar"><div className="setup-wrap"><Brand /></div></div>
     <header className="setup-wrap setup-heading">
@@ -34,6 +35,7 @@ export function WizardHeader({ title, subtitle, stepIndex }: { title: string; su
             <b>{label}</b>
           </button>)}
       </nav>
+      {unsaved && <p className="setup-unsaved" role="status">Your browser couldn’t save this draft. You can keep playing, but a refresh may lose your changes.</p>}
       <p className="qc-kicker"><i className="qc-stripes" /> Match setup · {stepIndex + 1} of {stages.length}</p>
       <h1>{title}</h1>
       <p>{subtitle}</p>

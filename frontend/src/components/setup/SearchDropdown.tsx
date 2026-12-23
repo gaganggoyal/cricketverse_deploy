@@ -3,7 +3,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Search } from 'lucide-react'
 
 export function SearchDropdown<T>({
-  items, getLabel, getSubLabel, getKey, onSelect, placeholder, renderIcon,
+  items, getLabel, getSubLabel, getKey, onSelect, placeholder, label, renderIcon,
   isDisabled, disabledLabel = 'Already selected',
 }: {
   items: T[]
@@ -12,6 +12,7 @@ export function SearchDropdown<T>({
   getKey: (item: T) => string
   onSelect: (item: T) => void
   placeholder: string
+  label: string
   renderIcon?: (item: T) => React.ReactNode
   isDisabled?: (item: T) => boolean
   disabledLabel?: string
@@ -40,14 +41,22 @@ export function SearchDropdown<T>({
     if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
   }}>
     <Search size={18} aria-hidden />
-    <input role="combobox" aria-label={placeholder} aria-expanded={open} aria-controls={id}
+    <input role="combobox" aria-label={label} aria-expanded={open} aria-controls={open ? id : undefined}
       aria-activedescendant={open && active >= 0 ? id + '-' + active : undefined}
       autoComplete="off" placeholder={placeholder} value={query}
       onFocus={() => setOpen(true)} onClick={() => setOpen(true)}
       onChange={e => { setQuery(e.target.value); setActive(-1); setOpen(true) }}
       onKeyDown={e => {
+        if (e.nativeEvent?.isComposing) return
         if (e.key === 'Escape') setOpen(false)
-        if (e.key === 'Enter' && open && filtered[active]) select(filtered[active])
+        if (e.key === 'Enter' && open) {
+          // Phone keyboards often only offer Enter and no arrow keys.
+          const item = filtered.length === 1 ? filtered[0] : filtered[active]
+          if (item) {
+            e.preventDefault()
+            select(item)
+          }
+        }
         if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
         e.preventDefault()
         setOpen(true)
@@ -58,7 +67,7 @@ export function SearchDropdown<T>({
           if (!isDisabled?.(filtered[i])) { setActive(i); break }
         }
       }} />
-    {open && <div className="setup-results" role="listbox" id={id} aria-label={placeholder}>
+    {open && <div className="setup-results" role="listbox" id={id} aria-label={label}>
       {!filtered.length && <p>No matches</p>}
       {filtered.map((item, index) => {
         const disabled = isDisabled?.(item) ?? false

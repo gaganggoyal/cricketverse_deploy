@@ -1,12 +1,15 @@
 .qc-wizard {
   --setup-width: 1080px;
   --setup-gap: clamp(12px, 1.7vw, 22px);
-  --setup-gutter: clamp(14px, 4vw, 48px);
+  --setup-gutter: max(clamp(14px, 4vw, 48px), env(safe-area-inset-left), env(safe-area-inset-right));
   background: radial-gradient(ellipse at 80% 0, #14263e, transparent 59%), var(--dark);
   min-height: 100svh;
   font-size: 14px;
 }
-.qc-wizard :is(button, input, select, summary, a) { scroll-margin-block: 90px }
+.qc-wizard :is(button, input, select, summary, a) {
+  scroll-margin-top: calc(90px + env(safe-area-inset-top));
+  scroll-margin-bottom: calc(90px + env(safe-area-inset-bottom));
+}
 .qc-wizard button:disabled { cursor: default }
 .qc-wizard :is(.qc-action,.qc-ghost):disabled { opacity: .46 }
 .qc-wizard .setup-wrap { width: min(var(--setup-width), 100% - 2 * var(--setup-gutter)); margin-inline: auto }
@@ -14,6 +17,7 @@
   position: sticky;
   z-index: 10;
   top: 0;
+  padding-top: env(safe-area-inset-top);
   border-bottom: 1px solid #ffffff14;
   background: #0b111df5;
   backdrop-filter: blur(14px);
@@ -24,13 +28,14 @@
   align-items: center;
   gap: 12px;
   position: fixed;
-  top: 0;
+  top: env(safe-area-inset-top);
   z-index: 11;
   height: 72px;
   right: max(var(--setup-gutter), (100% - var(--setup-width)) / 2);
 }
 .qc-wizard .setup-controls button { min-height: 43px }
 .qc-wizard .setup-heading { padding: 20px 0 24px }
+.qc-wizard .setup-unsaved { color: #ffdf8c; margin-bottom: 16px }
 .qc-wizard .setup-heading nav {
   display: flex;
   align-items: center;
@@ -305,7 +310,7 @@
     height: auto;
     background: #0b111df5;
     border-top: 1px solid var(--border);
-    padding: 10px 14px calc(10px + env(safe-area-inset-bottom));
+    padding: 10px var(--setup-gutter) calc(10px + env(safe-area-inset-bottom));
     gap: 9px;
   }
   .qc-wizard .setup-controls button { min-height: 46px; padding-inline: 12px; font-size: 13px; gap: 6px }
@@ -330,6 +335,13 @@
   .qc-wizard .setup-heading nav button[aria-current] b { display: none }
   .qc-wizard .setup-choices .qc-action { padding-inline: 14px }
   .qc-wizard .setup-formats small { font-size: 11px }
+}
+@media (pointer: coarse) {
+  .qc-wizard :is(select,input) { font-size: 16px }
+  .qc-wizard :is(.setup-roster,.setup-heading nav,.setup-presets) button,
+  .qc-wizard .setup-list :is(button,select) { min-height: 44px }
+  .qc-wizard .setup-list button { width: 44px }
+  .qc-wizard button { touch-action: manipulation }
 }
 @media (prefers-reduced-motion: reduce) {
   .qc-wizard .setup-coin.flipping { animation: none }

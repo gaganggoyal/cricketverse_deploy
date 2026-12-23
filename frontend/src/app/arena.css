@@ -164,7 +164,7 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .wide:has(.qc-scrub) .qc-tv {width:min(100%,calc((100dvh - 110px) * 16 / 9))}
 @media(max-width:500px){.qc-scrub button {font-size:11px;padding:8px 5px}}
 .qc-controls,.qc-producer,.qc-skip,.qc-skip button {display:flex;align-items:center;gap:9px}
-.qc-controls {padding:12px 14px;background:#101927}
+.qc-controls {padding:12px 14px;background:#101927;flex-wrap:wrap}
 .qc-controls .qc-icon:first-of-type {margin-left:auto}
 .qc-controls .qc-icon {background:transparent;color:#dae6f4;border:0;font-weight:700;font-size:14px}
 .qc-controls .qc-icon[title="Slow-motion replay"] {margin-left:auto}
@@ -219,6 +219,7 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-report .qc-over {margin-top:6px}
 .qc-matchline,.qc-stat,.qc-metrics,.qc-over,.qc-rail>button:not(.qc-action) {display:flex;gap:10px;align-items:center}
 .qc-matchline {font-size:16px;font-weight:700;line-height:1.14}
+.qc-matchline b {overflow-wrap:anywhere}
 .qc-matchline strong {font:italic 800 37px/1 var(--display);margin-left:auto;color:var(--lime)}
 .qc-metrics {padding:12px 0;border-block:1px solid var(--border);margin:14px 0;justify-content:space-between}
 .qc-metrics span,.qc-over>span:first-child,.qc-captain h3,.qc-rail h3 {font-size:10px;color:var(--muted);text-transform:uppercase;letter-spacing:.06em;font-weight:670}
@@ -431,13 +432,15 @@ body:has(.qc-panel.wide) {overflow:hidden}
  .wide .qc-tv,.wide:has(.qc-scrub) .qc-tv {width:min(100cqw,calc(100cqh * 16 / 9))}
 }
 @media(pointer:coarse) {
- .qc-controls button,.qc-cameras button,.qc-picture .qc-options button,.qc-scrub button,.qc-skip button {min-height:44px}
+ .qc-controls button,.qc-cameras button,.qc-picture .qc-options button,.qc-scrub button,.qc-skip button,
+ .qc-plan .qc-options button,.qc-plan-map button,.qc-plan-pause,.qc-auto-replay {min-height:44px}
+ .qc-watch select {min-height:44px;font-size:16px;max-width:100%}
  .qc-controls .qc-icon {height:44px}
  .qc-scrub input {height:32px}
  .qc-panel button,.qc-producer button {touch-action:manipulation}
 }
 @media(max-width:350px) {
- .qc-controls {flex-wrap:wrap;justify-content:center}
+ .qc-controls {justify-content:center}
  .qc-controls .qc-icon[title="Slow-motion replay"] {margin-left:0}
 }
 @media(orientation:landscape) and (max-height:500px) {
