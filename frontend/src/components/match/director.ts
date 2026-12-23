@@ -4,6 +4,7 @@ import type { FieldingPlay } from './fielding'
 import { betweenWickets, sprintProgress, strikerZ } from './running'
 import { reaction } from './reactions'
 import { keeperDepth } from '@/game/keeper'
+import { bowlingRun } from './bowling'
 
 export type CameraPosition = boolean | 'opening' | 'aerial' | 'stumps' | 'player'
 
@@ -80,7 +81,8 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
         [-.14-.11*r.lift,1.42+.14*r.lift,8.76],lerp(.108,r.salute?.102:.076,close))
     }
     if(r?.actor==='bowler'){
-      return shot('celebration',[9.95,1.18,3.1],[-.89,1.46,-4.75],lerp(.117,.073,close))
+      const {x,z}=bowlingRun(e,t)
+      return shot('celebration',[9.95,1.18,3.1],[x,1.46,z+.05],lerp(.117,.073,close))
     }
   }
   // Once the ball has left the playing area, the normal tracker would be
@@ -106,10 +108,13 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
     // leading arm rises so the full delivery arc clears the top edge.
     const flight=unit((t-release)/(contact-release))
     if(flight<.13){
-      const open=smooth((t-.18)/.085)
-      const approach=lerp(e.spin?-12.6:-19,-8.4,unit(t/release))
-      const distance=Math.hypot(3.41,approach+1)
-      return shot('run-up',[-4.3,lerp(1.04,2.84,open),-1],[-.89,lerp(1.37,1.09,open),approach],
+      const open=smooth((t-.16)/.08)
+      const {x,z}=bowlingRun(e,t)
+      // As the wider run crosses the umpire's line, frame both players
+      // before centring the lens on the bowler for the front-foot plant.
+      const pan=.85*smooth((t-.16)/.06)*smooth((-z-10.5)/3)
+      const distance=Math.hypot(x+4.3,z+1)
+      return shot('run-up',[-4.3,lerp(1.04,2.84,open),-1],[x+pan,lerp(1.37,1.09,open),z],
         2*Math.atan(lerp(.57,1.34,open)/distance))
     }
     // Long lens just outside the bowler's line. Leave room for the score
@@ -125,8 +130,8 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   if(live&&e?.cue==='yorker'&&t<.19){
     // Follow the approach from outside the non-striker's line, then cut
     // to the end-on view in time for the gather and front-foot plant.
-    const z=lerp(-19,-8.4,t/release)
-    return shot('approach',[-3.25,2.52,-4.8],[-.89,.98,z],2.35/Math.hypot(2.36,z+4.8))
+    const {x,z}=bowlingRun(e,t)
+    return shot('approach',[-3.25,2.52,-4.8],[x,.98,z],2.35/Math.hypot(x+3.25,z+4.8))
   }
   if(angle==='aerial'){
     const move=smooth((t-release)/.25)

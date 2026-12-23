@@ -6,10 +6,10 @@ const {act,create}=require('react-test-renderer')
 const {Arena}=require('../src/components/arena/Arena')
 const {showcase}=require('../src/game/engine')
 
-function mount(t){
+function mount(t,screen){
   const body={style:{overflow:'auto'}}
   global.document=Object.assign(new EventTarget(),{body,activeElement:body,fullscreenElement:null})
-  global.window={matchMedia:()=>({matches:true}),addEventListener(){},removeEventListener(){}}
+  global.window={screen,matchMedia:()=>({matches:true}),addEventListener(){},removeEventListener(){}}
   const control=()=>({
     focus(){document.activeElement=this},
     matches(selector){return selector===':disabled'&&!!this.disabled},
@@ -113,4 +113,37 @@ test('leaving a wide broadcast removes the keyboard handler and scroll lock',t=>
   assert.equal(document.body.style.overflow,'auto')
   assert.equal(key('Tab'),false)
   assert.equal(key('Escape'),false)
+})
+
+test('only native touch fullscreen requests landscape and exit releases it even if entry was slow',async t=>{
+  for(const mode of ['ok','pending','denied','desktop']){
+    const calls=[]
+    let finish
+    const change=element=>{
+      document.fullscreenElement=element
+      document.dispatchEvent(new Event('fullscreenchange'))
+    }
+    const {panel,click,props,unmount}=mount(t,{orientation:{
+      async lock(value){
+        calls.push(value)
+        if(mode==='pending')await new Promise(resolve=>{finish=resolve})
+        if(mode==='denied')throw Error('Unsupported orientation')
+      },
+      unlock(){calls.push('release')},
+    }})
+    window.matchMedia=()=>({matches:mode!=='desktop'})
+    panel.requestFullscreen=async()=>change(panel)
+    document.exitFullscreen=async()=>change(null)
+    click()
+    await Promise.resolve()
+    assert.equal(props().role,'dialog')
+    assert.deepEqual(calls,mode==='desktop'?[]:['landscape'])
+    click()
+    finish?.()
+    // Flush both the pending orientation request and its late cleanup.
+    await new Promise(resolve=>setImmediate(resolve))
+    assert.equal(props().role,'region')
+    assert.deepEqual(calls,mode==='desktop'?[]:mode==='denied'?['landscape']:['landscape','release'])
+    unmount()
+  }
 })

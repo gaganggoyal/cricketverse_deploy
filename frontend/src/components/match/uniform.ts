@@ -49,13 +49,16 @@ const armProfile=[
   [1.13,49,49,427,1],[1.21,49,47,433,1],[1.3,46,44,439,1],
   [1.4,42,40,445,1],[1.49,39,36,449,1],[1.53,38,35,452,1],
   [1.57,37,34,455,1],[1.64,35,31,463,.98],[1.71,34,29,470,.98],
-  [1.75,34,29,475,.96],[1.79,35,29,480,.95],[1.87,32,25,490,.85],
+  [1.75,34,29,475,.96],[1.79,34,29,480,.95],
+  // Tuck the open rim inside the narrowest side of the palm. The hand
+  // rolls independently of the forearm when the bowler turns the seam.
+  [1.864,23,23,490,.85],
 ] as const
 
 type BonePoint=ReturnType<typeof local>
 type FabricVertex={first:BonePoint,second:BonePoint,trunk:BonePoint,weight:number,lower:number,twist:number}
 
-function pattern(){
+function pattern(compact=false){
   const points=uniform.positions,faces=uniform.indices
   const vertices:FabricVertex[]=[],uvs:number[]=[],indices:number[]=[],colors:number[]=[]
   const lookup=new Map<number,number>()
@@ -98,7 +101,10 @@ function pattern(){
       const fold=Math.sin(y*8+x*2+z*3)*Math.cos(y*3-z*5)
       const waist=arm?0:Math.exp(-((y-1.88)**2)*1.7)
       const tension=waist*Math.sin(10*y+2*x+.74*x*x-1.7*z)
-      const ripple=1+.017*fold+.045*tension
+      // Dampen folds where the side seam holds the fabric under tension.
+      // Full creases here make adjacent rows jut out at the silhouette.
+      const sideSeam=arm||leg?0:smooth((side-.86)/.44)
+      const ripple=1+(.017*fold+.045*tension)*(1-.88*sideSeam)
       const down=lerp(first.y,1+second.y,lower)
       let pleat=0
       if(arm){
@@ -190,15 +196,15 @@ function pattern(){
       const {x,z}=vertices[original].first
       return {idx,angle:Math.atan2(x,z)}
     }).sort((a,b)=>a.angle-b.angle)
-    // Double the resolution below the seam. Each of the 12 fabric edges
-    // joins two sections of the arm. Keep the UV split on the inside.
-    const count=2*loop.length
+    // A phone uses the original cuff resolution all the way to the wrist.
+    // Double the circumference samples for close-ups on larger displays.
+    const count=compact?loop.length:2*loop.length
     let previous=0
     for(let row=0;row<armProfile.length;row++){
       const [t,rx,rz,v,light]=armProfile[row]
       const start=vertices.length
       for(let i=0;i<count;i++){
-        const j=i>>1,from=loop[j],to=loop[(j+1)%loop.length]
+        const j=compact?i:i>>1,from=loop[j],to=loop[(j+1)%loop.length]
         const a=loop[0].angle+2*Math.PI*i/count
         const u=Math.sin(a),w=Math.cos(a)
         const cloth=t<.7,outer=u*(side?1:-1)
@@ -225,7 +231,7 @@ function pattern(){
         }else{
           // Use a separate UV for the shared seam so front and back
           // graphics never stretch across a triangle on the arm.
-          if(i%2)indices.push(from.idx,to.idx,k,to.idx,next,k)
+          if(compact||i%2)indices.push(from.idx,to.idx,k,to.idx,next,k)
           else indices.push(from.idx,next,k)
         }
       }
@@ -245,10 +251,38 @@ function pattern(){
     const relax=.78*smooth((x-1.04)/.66)*smooth((3.4-x)/.68)*smooth((y-2.7)/1.22)
     if(relax>0&&!cuffs[0].has(i)&&!cuffs[1].has(i))sleeves.push({a,b,relax,neighbors:Array.from(adjacent[i],slot)})
   }
-  return {vertices,indices,uvs,colors,seams,sleeves}
+  const offsets=Uint32Array.from(indices,i=>3*i)
+  return {vertices,indices,uvs,colors,seams,sleeves,offsets}
 }
 
-let cut:ReturnType<typeof pattern>|undefined
+let cut:ReturnType<typeof pattern>|undefined, compactCut:ReturnType<typeof pattern>|undefined
+
+// Skinning always produces packed XYZ positions with the same winding.
+// Share the triangle offsets across players and accumulate one unit normal
+// per face, matching Babylon's smooth shading without the facet bookkeeping.
+function clothNormals(p:Float32Array,offsets:Uint32Array,n:Float32Array){
+  n.fill(0)
+  for(let i=0;i<offsets.length;i+=3){
+    const a=offsets[i],b=offsets[i+1],c=offsets[i+2]
+    const ux=p[a]-p[b],uy=p[a+1]-p[b+1],uz=p[a+2]-p[b+2]
+    const vx=p[c]-p[b],vy=p[c+1]-p[b+1],vz=p[c+2]-p[b+2]
+    let x=uy*vz-uz*vy,y=uz*vx-ux*vz,z=ux*vy-uy*vx
+    const scale=1/(Math.sqrt(x*x+y*y+z*z)||1)
+    x*=scale
+    y*=scale
+    z*=scale
+    n[a]+=x; n[a+1]+=y; n[a+2]+=z
+    n[b]+=x; n[b+1]+=y; n[b+2]+=z
+    n[c]+=x; n[c+1]+=y; n[c+2]+=z
+  }
+  for(let i=0;i<n.length;i+=3){
+    const x=n[i],y=n[i+1],z=n[i+2]
+    const scale=1/(Math.sqrt(x*x+y*y+z*z)||1)
+    n[i]=x*scale
+    n[i+1]=y*scale
+    n[i+2]=z*scale
+  }
+}
 
 // The offline glTF export uses the same vertex order and joint indices as
 // pose(). Joint 9 follows the pelvis without rotating with the chest.
@@ -504,8 +538,9 @@ function print(scene:Scene,kit:string,skin:string,trousers:string,size:number){
   return {mat,identify}
 }
 
-export function makeUniform(scene:Scene,node:TransformNode,kit:string,skin:string,trousers:string,defaultBuild:number,size=512){
-  const {vertices,indices,colors,uvs,seams,sleeves}=cut??(cut=pattern())
+export function makeUniform(scene:Scene,node:TransformNode,kit:string,skin:string,trousers:string,defaultBuild:number,size=512,compact=false){
+  const {vertices,indices,colors,uvs,seams,sleeves,offsets}=compact
+    ?compactCut??(compactCut=pattern(true)):cut??(cut=pattern())
   const drape=new Float32Array(sleeves.length*3)
   const data=new VertexData(),mesh=new Mesh('player uniform',scene)
   const p=new Float32Array(vertices.length*3), normals=new Float32Array(p.length)
@@ -584,7 +619,7 @@ export function makeUniform(scene:Scene,node:TransformNode,kit:string,skin:strin
       k=0
       for(const {a,b} of sleeves)for(let j=0;j<3;j++)p[a+j]=p[b+j]=drape[k++]
     }
-    VertexData.ComputeNormals(p,indices,normals)
+    clothNormals(p,offsets,normals)
     for(const {a,b} of seams){
       const x=normals[a]+normals[b],y=normals[a+1]+normals[b+1],z=normals[a+2]+normals[b+2]
       const length=Math.sqrt(x*x+y*y+z*z)||1

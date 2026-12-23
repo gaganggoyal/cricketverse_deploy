@@ -1051,3 +1051,40 @@ test('a human bowler can queue a delivery without changing computer intent',t=>{
   act(()=>tick(performance.now()+16000))
   assert.deepEqual(persisted(g.id).tactics,{...bowl(g).tactics,length:'Full'})
 })
+
+test('phone tactics pause playback in a modal, preserve the ball and return to the match',t=>{
+  const game=createGame(quickSetup(),'phone-tactics',25)
+  let view
+  const sheet={
+    open:false,
+    showModal(){this.open=true},
+    close(){this.open=false;view.root.findByType('dialog').props.onClose()},
+  }
+  act(()=>{view=create(React.createElement(Arena,{initial:game,navigate(){}}),{
+    createNodeMock:el=>el.type==='dialog'?sheet:null,
+  })})
+  t.after(()=>act(()=>view.unmount()))
+  const click=label=>act(()=>{
+    const button=view.root.findAllByType('button').find(b=>b.props['aria-label']===label||b.children.filter(c=>typeof c==='string').join('').trim()===label)
+    assert.ok(button&&!button.props.disabled,label)
+    button.props.onClick()
+  })
+  click('Play live')
+  assert.ok(tick)
+  click('Match tactics')
+  assert.equal(tick,null)
+  assert.equal(sheet.open,true)
+  assert.equal(view.root.findAllByProps({id:'qc-bowler'}).length,1)
+  click('Attack')
+  click('Done')
+  assert.equal(sheet.open,false)
+  assert.equal(view.root.findAllByProps({id:'qc-bowler'}).length,0)
+  click('Resume')
+  click('Skip')
+  const saved=persisted(game.id)
+  assert.deepEqual(current(saved).events,current(bowl(game)).events)
+  assert.equal(saved.tactics.intent,'Attack')
+  act(()=>view.root.findByProps({className:'qc-open-tactics'}).props.onClick())
+  assert.equal(sheet.open,true)
+  click('Done')
+})

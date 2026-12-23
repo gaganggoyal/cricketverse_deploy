@@ -161,9 +161,12 @@ export function glove(scene:Scene,side:number,style:'bat'|'keeper'|'bare',skin:s
     const inset=keeping?suede:flesh.scale(.81)
     const tip=keeping?graphite:flesh.scale(.9)
     const w=keeping?59:43,d=keeping?21:16
+    // Overlap the open forearm ring at 47 mm, then finish the bare
+    // wrist inside the sleeve mesh so its end cap cannot catch light.
     hand.loft([[-34,0,24,w-6,d-4,inset],[-21,0,22,w,d,outer],
-      [9,0,19,w,d+3,outer],[33,-side*3,11,w-4,d+3,outer],
-      [56,0,2,keeping?44:31,keeping?29:24,inset],[68,0,0,34,24,outer]])
+      [9,0,19,w,d+3,outer],[33,-side*3,keeping?11:6,w-4,keeping?24:26,outer],
+      [56,0,2,keeping?44:35,keeping?29:32,keeping?inset:outer],
+      [68,0,0,keeping?34:23,keeping?24:18,outer]])
     for(let i=0;i<4;i++){
       const x=side*(i-1.5)*w*.49
       const length=[72,82,76,59][i]+(keeping?19:0)
@@ -192,11 +195,63 @@ export function glove(scene:Scene,side:number,style:'bat'|'keeper'|'bare',skin:s
   return hand.mesh(scene,style==='bare'?'hand':style+' glove')
 }
 
-// Wrap the fingers of the bowling hand around the seam. The centre stays
-// at the delivery origin while the wrist, thumb and fingertips open.
+// Match the bare hand's six palm sections, eight per finger and six on the
+// thumb. Rotate each section around X to follow the curl of the finger.
+// The seam lies in the YZ plane. The first two pads straddle it, with the
+// thumb supporting the underside and daylight between palm and leather.
+function seamGrip(){
+  const points:number[]=[]
+  function ring(x:number,y:number,z:number,width:number,depth:number,angle=0){
+    const tilt=angle*Math.PI/180
+    for(let i=0;i<8;i++){
+      const a=i*Math.PI/4,r=depth*rounded(Math.cos(a))
+      points.push((x+width*rounded(Math.sin(a)))*.001,
+        (y-r*Math.sin(tilt))*.001,(z+r*Math.cos(tilt))*.001)
+    }
+  }
+  // The wrist encloses the end of the forearm, then tapers inside it.
+  ring(8,4,66,38,10)
+  ring(6,18,62,43,14)
+  ring(2,40,47,43,16)
+  ring(0,45,10,40,38)
+  ring(0,52,3,36,33)
+  ring(0,65,0,23,19)
+
+  for(const side of [-1,1]){
+    ring(side*12,-47,-10,5,4,98)
+    ring(side*12,-47,-6,8,8,96)
+    ring(side*12,-47,0,9.4,9.8,90)
+    ring(side*12,-46,12,9.5,9,76)
+    ring(side*12,-43,24,10,10,60)
+    ring(side*12,-32,44,10,10,41)
+    ring(side*11-5,-10,61,10,11,21)
+    ring(side*11-9,11,65,11,11)
+  }
+  // Fold the ring and little fingers beside the ball, clear of its path.
+  for(const small of [0,1]){
+    const x=30+small*19
+    ring(x,-34,10+small*4,4,4,70)
+    ring(x,-35,15+small*4,8,8,68)
+    ring(x,-34,22+small*4,9,9,60)
+    ring(x,-32,27+small*4,9,9,56)
+    ring(x,-30,32+small*4,9,9,51)
+    ring(x-1,-22,46,10,10,34)
+    ring(x-5,-7,58,10,10,23)
+    ring(x-7,11,62,10,10)
+  }
+  ring(-30,41,-16,5,5,96)
+  ring(-31,41,-11,10,9,95)
+  ring(-31,40.7,1,11,11,94)
+  ring(-34,40,15,12,12,97)
+  ring(-33,36,32,14,13,108)
+  ring(-25,26,47,15,14,123)
+  return new Float32Array(points)
+}
+
+// The centre stays at the delivery origin while the wrist and fingers open.
 export function bowlingGrip(hand:Mesh) {
   const open=hand.getVerticesData('position')!
-  const closed=new Float32Array(open)
+  const closed=seamGrip()
   const fist=new Float32Array(open)
   const points=new Float32Array(open.length)
   const normals=new Float32Array(open.length)
@@ -205,12 +260,6 @@ export function bowlingGrip(hand:Mesh) {
     const x=open[k],y=open[k+1],z=open[k+2]
     const curl=Math.max(0,Math.min(1,(-y-.025)/.071))
     const palm=Math.max(0,Math.min(1,(.068-y)/.063))
-    closed[k+1]=y+curl*curl*.057
-    closed[k+2]=z+.039*palm-.051*curl
-    const radius=Math.hypot(x,closed[k+1],closed[k+2])
-    if(radius<.039){
-      for(let j=0;j<3;j++)closed[k+j]*=.039/radius
-    }
     // With no ball in the palm the fingertips can curl back to the
     // knuckles and the thumb can fold in across the index finger.
     const thumb=Math.max(0,Math.min(1,(-x-.038)/.012))*palm
@@ -220,12 +269,24 @@ export function bowlingGrip(hand:Mesh) {
   }
   hand.setVerticesData('position',points,true)
   hand.setVerticesData('normal',normals,true)
-  let last=-1,clench=0
-  return (strength:number,empty=0)=>{
-    if(strength===last&&empty===clench)return
+  let last=-1,clench=0,unroll=0
+  return (strength:number,empty=0,release=0)=>{
+    if(strength===last&&empty===clench&&release===unroll)return
     last=strength
     clench=empty
+    unroll=release
     for(let k=0;k<points.length;k++)points[k]=open[k]+(closed[k]-open[k])*strength+(fist[k]-open[k])*empty
+    // Roll the fingers off the seam about the knuckle line before the
+    // palm relaxes. Directly blending to the open pose sweeps the pads
+    // through the departing ball, especially on a slower delivery.
+    if(strength&&release){
+      const tilt=.76*release*strength,c=Math.cos(tilt),s=Math.sin(tilt)
+      for(let k=6*8*3;k<38*8*3;k+=3){
+        const y=points[k+1]-.011,z=points[k+2]-.064
+        points[k+1]=.011+c*y+s*z
+        points[k+2]=.064-s*y+c*z
+      }
+    }
     VertexData.ComputeNormals(points,indices,normals)
     hand.updateVerticesData('position',points,true)
     hand.updateVerticesData('normal',normals)

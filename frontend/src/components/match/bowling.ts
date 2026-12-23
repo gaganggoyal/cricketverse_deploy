@@ -6,6 +6,41 @@ import { reaction } from './reactions'
 import { shirtNumber } from './uniform'
 
 const smooth=(n:number)=>unit(n)**2*(3-2*unit(n))
+
+// Integral of smoothstep. Work backwards from the release mark so a
+// longer showcase lead-in adds strides without slowing the last bound.
+function runDistance(seconds:number,duration:number){
+  const q=unit(seconds/duration)
+  return duration*q**3*(1-.5*q)+Math.max(0,seconds-duration)
+}
+
+export function bowlingRun(e:Delivery|undefined,t:number) {
+  if(!e)return {x:-.89,z:-19,yaw:0,metres:0,running:0}
+  const {approach}=actionTimes(e)
+  const seconds=secondsAt(e,t)-approach
+  const spin=e.spin??e.speed_kmh<105
+  const plant=spin?2.75:6
+  const peak=spin?3.55:7.5
+  const entry=spin?1.87:4.35
+  const length=spin?3.6:5.1
+  const before=-seconds
+  // Accelerate into the gather, then brake to plant speed for the last
+  // 120 ms. Follow through with constant deceleration to a standing stop.
+  const distance=seconds<0?
+    -(plant*before+(peak-plant)*runDistance(before-.12,.28)
+        -(peak-entry)*runDistance(before-.67,approach-.67)):
+    length*(1-(1-unit(seconds*plant/(2*length)))**2)
+  // Start wide of the umpire. Run straight during the brace, then veer
+  // off the strip on the recovery strides. Restore yaw on every seek.
+  const exit=unit((distance-.65)/(length-.65))
+  const width=spin?1.12:1.62
+  const x=-.89-.86*smooth((-distance-.76)/3.4)-width*smooth(exit)
+  const yaw=exit>0&&exit<1?-Math.atan(6*exit*(1-exit)*width/(length-.65)):0
+  const running=smooth((length-distance)/.94)
+  // Keep the same leg at the crease regardless of the length of approach.
+  return {x,z:-8.4+distance,yaw,metres:10.6+distance,running}
+}
+
 const upper=.34, forearm=.36 // metres to the centre of the grip
 const deliveryAngle=-Math.PI-.25
 const elevation=.28
@@ -56,10 +91,10 @@ const frames=[
   [-.20,-.12, .72,-.25,     -.65, .23,  .18, .09,               2.36, .24, 2.87,-.14],
   [-.13,-.10, .68,-.22,    -1.12, .22,-1.04, .20,               2.39, .23, 2.82,-.20],
   [-.07, .02, .34,-.05,    -1.88, .22,-1.88, .22,               1.45, .24, 2.51,-.37],
-  [-.04, .09, .03, .07,    -2.43, .23,-2.43, .23,                .69, .27, 2.22,-.49],
-  [   0, .18,-.48, .225, deliveryAngle,elevation,deliveryAngle,elevation, -.11, .21, 1.76,-.53],
-  [ .04, .34,-.77, .34,    -4.26, .21,-4.26, .21,               -.55, .17, 1.13,-.31],
-  [ .07, .46,-.9,  .37,    -4.92, .06,-4.92, .06,               -.71, .13,  .78,-.13],
+  [-.04, .09, .03, .07,    -2.43, .23,-2.43, .23,                .61, .27, 2.07,-.26],
+  [   0, .18,-.48, .225, deliveryAngle,elevation,deliveryAngle,elevation, -.23, .27, 1.35,-.07],
+  [ .04, .34,-.77, .34,    -4.26, .21,-4.26, .21,               -.62, .19,  .92,-.01],
+  [ .07, .46,-.9,  .37,    -4.92, .06,-4.92, .06,               -.78, .14,  .61, .06],
   [ .14, .54,-.96, .22,    -5.89,-.38,-5.38,-.64,               -.98, .12, -.18, .14],
   [ .23, .50,-.74, .11,    -6.15,-.49,-5.30,-.76,               -.84, .16, -.22, .22],
   [ .39, .33,-.28, .04,    -6.27,-.12,-5.21,-.42,               -.42, .22,  .61, .07],
@@ -109,7 +144,7 @@ export function bowlingPose(e:Delivery|undefined,t:number,gait:ReturnType<typeof
   const sweep=(Math.floor(number/5)%5-2)*.055
   const gather=smooth((seconds+.50)/.235)*smooth((-.075-seconds)/.107)
   const follow=smooth((seconds-.07)/.14)*smooth((.46-seconds)/.20)
-  const lean=lerp(.06+.06*jog,angle(1),action)+.095*(pull-settle)
+  const lean=lerp(.06+(spin?.095:.174)*jog,angle(1),action)+.095*(pull-settle)
     +gather*(sweep*.38+.046*spin)-follow*(.123*spin+coil*.26)
   const yaw=lerp(-Math.atan2(across.z,across.x)*jog,angle(2),action)+.53*turn
     +coil*gather-follow*(coil*.56+.06*spin)

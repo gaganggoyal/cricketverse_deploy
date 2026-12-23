@@ -1,7 +1,7 @@
 'use client'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import Link from 'next/link'
-import { ArrowLeft, FastForward, Maximize, Minimize, Pause, Play, RotateCcw, SkipForward, StepForward, Volume2, VolumeX } from 'lucide-react'
+import { ArrowLeft, FastForward, Maximize, Minimize, Pause, Play, RotateCcw, SkipForward, SlidersHorizontal, StepForward, Volume2, VolumeX } from 'lucide-react'
 import { Lineup } from './Lineup'
 import { InningsReport } from './InningsReport'
 import { Analysis } from './Analysis'
@@ -145,6 +145,8 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
   const panel=useRef<HTMLDivElement>(null)
   const expand=useRef<HTMLButtonElement>(null)
   const tacticsTab=useRef<HTMLButtonElement>(null)
+  const tacticsSheet=useRef<HTMLDialogElement>(null)
+  const [sheetOpen,setSheetOpen]=useState(false)
   const clock=useRef(0)
   const playlist=useRef<Clip[]>([])
   const booth=useRef<Booth>()
@@ -164,7 +166,28 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     // Keep the chosen playback mode. Returning to the tab waits for Resume,
     // even if it was hidden in the short gap between automatic deliveries.
     const pause=()=>{if(document.hidden){setPaused(true);booth.current?.mute()}}
-    const resize=()=>setWide(!!panel.current&&document.fullscreenElement===panel.current)
+    // Some phones only allow an orientation request inside native fullscreen.
+    // Avoid locking desktop displays or touching a lock we didn't acquire.
+    const orientation=window.screen?.orientation as (ScreenOrientation & {
+      lock?:(mode:'landscape')=>Promise<void>
+    }) | undefined
+    let requested=false, locked=false
+    const releaseOrientation=()=>{
+      requested=false
+      if(locked)orientation?.unlock?.()
+      locked=false
+    }
+    const resize=()=>{
+      const native=!!panel.current&&document.fullscreenElement===panel.current
+      setWide(native)
+      if(!native){releaseOrientation();return}
+      if(requested||!orientation?.lock||!window.matchMedia('(pointer: coarse)').matches)return
+      requested=true
+      void orientation.lock('landscape').then(()=>{
+        if(requested)locked=true
+        else orientation.unlock?.()
+      }).catch(()=>{ /* Portrait layout remains usable when rotation is denied. */ })
+    }
     document.addEventListener('visibilitychange',pause)
     document.addEventListener('fullscreenchange',resize)
     return ()=>{
@@ -172,6 +195,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
       endCrowd()
       document.removeEventListener('visibilitychange',pause)
       document.removeEventListener('fullscreenchange',resize)
+      releaseOrientation()
     }
   },[initial])
   useEffect(()=>{
@@ -184,7 +208,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     const overflow=document.body.style.overflow
     if(lockScroll)document.body.style.overflow='hidden'
     const handleKey=(event:KeyboardEvent)=>{
-      if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey)return
+      if(tacticsSheet.current?.open||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey)return
       if(event.key==='Escape'&&document.fullscreenElement!==container){
         event.preventDefault()
         setWide(false)
@@ -417,7 +441,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     setSound(!sound)
   }
   function shortcut(event:ReactKeyboardEvent<HTMLDivElement>) {
-    if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.repeat||
+    if(tacticsSheet.current?.open||event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey||event.repeat||
       (event.target as HTMLElement).matches('input,select,textarea,[contenteditable]'))return
     // Space on a focused button must retain its native action.
     const key=event.key.toLowerCase()
@@ -437,6 +461,32 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
   const playing=busy&&!paused
   const toss=m.toss_winner??'A'
   const welcome=game.showcase?'Harbour Blues need 12 off six. Watch the scripted over or take control to play your own chase.':game.mode==='daily'?'Daily challenge · Chase 12 runs in six legal balls.':`${nameOf(m,toss)} won the toss and chose to ${m.toss_decision??'bat'}.`
+  function openTactics(){
+    const sheet=tacticsSheet.current
+    if(sheet?.showModal&&(wide||window.matchMedia('(max-width:855px), (max-height:500px)').matches)){
+      if((busy||auto)&&!paused)togglePlayback()
+      sheet.showModal()
+      setSheetOpen(true)
+      return
+    }
+    setTab('Tactics')
+    tacticsTab.current?.focus({preventScroll:true})
+    tacticsTab.current?.scrollIntoView({block:'start'})
+  }
+  const captain=<Captain game={handoff} locked={busy} liveBall={!!clip?.next} pauseOvers={pauseOvers} setPauseOvers={setPauseOvers} change={next=>{
+    if(clip?.next){
+      // The computer has already planned its response in clip.next.
+      // Carry only the human captain's changes across the cut.
+      const planned=clip.next.tactics
+      const tactics=!next.captaincy?next.tactics:next.captaincy.side===current(next).side
+        ? {...planned,intent:next.tactics.intent}
+        : {...planned,field:next.tactics.field,length:next.tactics.length}
+      setClip({...clip,next:{...clip.next,tactics}})
+      // Keep the pre-delivery frame intact until the reaction ends.
+      if(announced)return
+    }
+    setGame(next)
+  }}/>
   function takeControl(){
     setAuto(false)
     booth.current?.mute()
@@ -469,19 +519,23 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
               <button className="qc-icon" disabled={!ready||busy||!last} title="Slow-motion replay" aria-label="Replay last ball" onClick={()=>last&&replay([{e:last,frame:f}])}><RotateCcw size={17}/></button>
               <button className="qc-icon" title="Playback speed from next ball" onClick={()=>setSpeed(speed===4?1:speed*2)}>{speed}×</button>
               <button className="qc-icon" title={sound?'Mute audio':'Enable audio'} aria-label={sound?'Mute audio':'Enable audio'} onClick={toggleSound}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
+              {tabs.includes('Tactics')&&<button className="qc-icon qc-tactics-trigger" aria-label="Match tactics" aria-haspopup="dialog" onClick={openTactics}><SlidersHorizontal size={18}/></button>}
               <button className="qc-icon" ref={expand} title={wide?'Exit full screen':'Full screen'} aria-label="Toggle full screen" aria-pressed={wide} onClick={fullscreen}>{wide?<Minimize size={18}/>:<Maximize size={18}/>}</button>
             </div>
+            {tabs.includes('Tactics')&&<dialog ref={tacticsSheet} className="qc-tactics-sheet" aria-labelledby="qc-tactics-title"
+              onClose={()=>setSheetOpen(false)}>
+              <header><h2 id="qc-tactics-title">Tactics</h2>
+                <button className="qc-ghost" onClick={()=>tacticsSheet.current?.close()}>Done</button>
+              </header>
+              {sheetOpen&&captain}
+            </dialog>}
           </div>
           <p id="qc-shortcuts">With the broadcast focused, press K to play or pause, N for the next ball, R to replay, M for sound or F for full screen. Press Escape to exit full screen.</p>
           <div className="qc-caption" aria-live="polite">
             {busy&&!announced?`${clip.e.bowler} to ${clip.e.batter}${clip.e.free_hit?' · Free hit':''}`:
               busy?clip.e.commentary:result(game)?.text??(last?`${last.label}  ·  ${last.bowler} to ${last.batter} — ${last.commentary}`:f.target&&game.mode!=='daily'?`Target ${f.target} from ${remaining(game)} balls.`:welcome)}
           </div>
-          {tabs.includes('Tactics')&&<button className="qc-open-tactics" onClick={()=>{
-            setTab('Tactics')
-            tacticsTab.current?.focus({preventScroll:true})
-            tacticsTab.current?.scrollIntoView({block:'start'})
-          }}>
+          {tabs.includes('Tactics')&&<button className="qc-open-tactics" onClick={openTactics}>
             <span>{game.captaincy
               ? 'You captain '+short(nameOf(m,game.captaincy.side))+' · Computer '+game.captaincy.difficulty
               : 'You control both teams'}</span>
@@ -516,20 +570,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
         <aside className="qc-side">
           <nav aria-label="Match details">{tabs.map(item=><button key={item} ref={item==='Tactics'?tacticsTab:undefined} aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>)}</nav>
           {tab==='XI'?<Lineup game={game}/>:tab==='Stats'?<Analysis game={handoff} locked={!ready||busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{handoff.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={inningsCard(card)}/>)}</div>
-            :tab==='Tactics'?<Captain game={handoff} locked={busy} liveBall={!!clip?.next} pauseOvers={pauseOvers} setPauseOvers={setPauseOvers} change={next=>{
-              if(clip?.next){
-                // The computer has already planned its response in clip.next.
-                // Carry only the human captain's changes across the cut.
-                const planned=clip.next.tactics
-                const tactics=!next.captaincy?next.tactics:next.captaincy.side===current(next).side
-                  ? {...planned,intent:next.tactics.intent}
-                  : {...planned,field:next.tactics.field,length:next.tactics.length}
-                setClip({...clip,next:{...clip.next,tactics}})
-                // Keep the pre-delivery frame intact until the reaction ends.
-                if(announced)return
-              }
-              setGame(next)
-            }}/>
+            :tab==='Tactics'?!sheetOpen&&captain
             :<>
               {tab==='Live'&&(handoff.state==='playing'?<Situation game={handoff}/>:
                 <InningsReport game={handoff} locked={!ready||busy} watch={replay}><LastOver frame={current(handoff)}/></InningsReport>)}
