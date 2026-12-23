@@ -85,14 +85,17 @@ for(const [mode,compact,count] of [['compact',true,1296],['full',false,3312]]){
     const terrace=part(mode)
     assert.ok(terrace.getVerticesData('normal')[1]>.99,'top faces up')
     assert.ok(terrace.getVerticesData('normal').at(-1)<-.95,'risers face inward')
-    for(const name of ['head','arms','jersey','hair']){
+    let triangles=0
+    for(const name of ['head','arms','jersey','hair','shoes','thighs']){
       const mesh=part(name)
       const instances=name==='arms'?count*2:count
       assert.equal(mesh.thinInstanceCount,instances)
+      triangles+=mesh.getTotalIndices()/3*instances
       assert.equal(mesh.getVerticesData('color').length,mesh.getTotalVertices()*4)
       assert.equal(colours(mesh).length,instances*4)
       assert.ok(colours(mesh).every((n,i)=>i%4===3?n===1:n>=0&&n<=1))
     }
+    assert.ok(triangles<=count*175,'shared crowd geometry stays within the per-seat triangle budget')
     const hair=transforms(part('hair')),head=transforms(part('head'))
     let caps=0
     for(let i=0;i<head.length;i+=16){
@@ -101,6 +104,66 @@ for(const [mode,compact,count] of [['compact',true,1296],['full',false,3312]]){
       assert.ok(hair[i+13]-.011*hair[i+5]>head[i+13]+.032,'cap should clear the eyes')
     }
     assert.ok(caps>count*.15)
+  })
+
+  test(mode+' spectators pivot at fixed knees with the toes and heels on the lower step',t=>{
+    const {draw,part}=setup(t,compact)
+    const shoes=part('shoes'),legs=transforms(shoes),planted=legs.slice()
+    const thighs=transforms(part('thighs')),hips=transforms(part('jersey'))
+    const points=shoes.getVerticesData('position')
+    const knee=Math.max(...points.filter((_,i)=>i%3===1))
+    const toe=Math.min(...points.filter((_,i)=>i%3===2))
+    const heel=Math.max(...points.filter((_,i)=>i%3===2))
+    const radius=(m,j)=>Math.hypot(m[j+12],m[j+14])
+    const seats=compact?432:552
+    for(let j=0;j<legs.length;j+=16){
+      const row=Math.floor(j/16/seats),r=70.30+row*.68
+      assert.ok(Math.abs(legs[j+13]-(1.10+row*.49))<1e-6)
+      assert.ok(radius(legs,j)+toe>r-(row?1.02:.71),'toe inside lower tread')
+      assert.ok(radius(legs,j)+heel<(r-.34)*Math.cos(Math.PI/96),'heel clear of faceted riser')
+      if(row>0){
+        for(const offset of [0,row%2?1:-1]){
+          const k=16*((row-1)*seats+(j/16+seats+offset)%seats)
+          const clearance=Math.abs(legs[j+12]*hips[k+14]-legs[j+14]*hips[k+12])/radius(hips,k)
+          assert.ok(clearance>.35,'shoe sits between the two people on the next tread')
+        }
+      }
+      for(let axis=0;axis<3;axis++)
+        assert.ok(Math.abs(legs[j+12+axis]+knee*legs[j+4+axis]-thighs[j+12+axis])<1e-5)
+    }
+    let updates=0
+    shoes.thinInstanceBufferUpdated=()=>{updates++}
+    for(const [event,pose] of [[six,.65],[six,reaction(six,.5)],[six,1],[caught,1],[six,0]]){
+      draw(event,pose)
+      assert.deepEqual(legs,planted)
+      for(let j=0;j<legs.length;j+=16){
+        const length=Math.hypot(thighs[j+4],thighs[j+5],thighs[j+6])
+        assert.ok(Math.abs(length-.475)<1e-6,'fixed thigh length')
+        for(let axis=0;axis<3;axis++)
+          assert.ok(Math.abs(thighs[j+12+axis]+thighs[j+4+axis]-hips[j+12+axis])<1e-5)
+      }
+    }
+    assert.equal(updates,0,'shins and shoes need one static upload only')
+  })
+
+  test(mode+' idle motion leaves the decision clock alone and seeking restores the exact pose',t=>{
+    const {draw,part}=setup(t,compact)
+    const arms=transforms(part('arms')),heads=transforms(part('head'))
+    const opening=arms.slice()
+    draw(undefined,0,.4)
+    assert.notDeepEqual(arms,opening)
+    const at=decisionTime(six)
+    draw(six,at)
+    const held=arms.slice(),faces=heads.slice()
+    draw(six,at,3)
+    assert.notDeepEqual(arms,held)
+    assert.notDeepEqual(heads,faces)
+    assert.equal(part('six').isEnabled(),false,'idle cannot bring up a sign before the ball crosses')
+    draw(six,at)
+    assert.deepEqual(arms,held)
+    assert.deepEqual(heads,faces)
+    draw(undefined,0)
+    assert.deepEqual(arms,opening)
   })
 
   test(mode+' crowd delays boundary signs until the rope, keeps both hands on them and rewinds cleanly',t=>{
@@ -160,8 +223,11 @@ for(const [mode,compact,count] of [['compact',true,1296],['full',false,3312]]){
     const seated=shirts.slice()
     draw(six,atFlight(six))
     const airborne=shirts.slice()
-    assert.ok(airborne.every((value,i)=>i%16===13?
-      Math.abs(value-seated[i]-.126)<1e-6:value===seated[i]))
+    for(let j=0;j<shirts.length;j+=16){
+      assert.ok(Math.abs(airborne[j+13]-seated[j+13]-.126)<1e-6)
+      assert.ok(Math.hypot(airborne[j+12],airborne[j+14])<Math.hypot(seated[j+12],seated[j+14]))
+      for(let i=0;i<12;i++)assert.equal(airborne[j+i],seated[j+i],'same sway')
+    }
     draw(six,1)
     assert.ok(shirts.some((value,i)=>i%16===4&&value!==airborne[i]),'supporters sway as they cheer')
     draw(six,atFlight(six))

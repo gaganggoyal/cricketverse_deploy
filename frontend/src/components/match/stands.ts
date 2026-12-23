@@ -79,6 +79,9 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
   terrace.isPickable=false
   const shirts=batch(scene,material,'jersey',count),heads=batch(scene,material,'head',count)
   const hair=batch(scene,material,'hair',count),arms=batch(scene,material,'arms',count*2)
+  const shoes=batch(scene,material,'shoes',count),thighs=batch(scene,material,'thighs',count)
+  const thighLength=.475
+  const trousers=[[.31,.37,.47,1],[.47,.45,.41,1],[.31,.33,.37,1]]
   const palette=[bat,bowl,'#d9d7d3','#aa5049','#307779','#38465a','#c58153','#467e99']
   const colours=palette.map(hex=>Color3.FromHexString(hex).asArray().concat(1))
   const skin=['#af7149','#814625','#df945d','#efb383','#a36140','#f2c497'].map(hex=>Color3.FromHexString(hex).asArray().concat(1))
@@ -87,7 +90,9 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
   const random=()=>((seed=Math.imul(seed,1664525)+1013904223)>>>0)/4294967296
   const fans=Array.from({length:count},(_,i)=>{
     const row=Math.floor(i/seats)
-    const a=2*Math.PI*(i%seats+.5*(row%2)+.27*(random()-.5))/seats
+    // Stagger adjacent rows and limit seat jitter so shoes fit between
+    // the hips of the two supporters on the tread below.
+    const a=2*Math.PI*(i%seats+.5*(row%2)+.045*(random()-.5))/seats
     const sin=Math.sin(a),cos=Math.cos(a),r=70.3+row*.68
     const x=r*sin,z=r*cos
     // Neighbouring sections favour one team without wearing identical kits.
@@ -101,24 +106,29 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
     hair.colors.set(cap?colours[side]:random()>.91?[.64,.57,.5,1]:[.11,.08,.06,1],4*i)
     arms.colors.set(face,8*i);arms.colors.set(face,8*i+4)
     const card=side===0&&random()<.16?cardCount++:-1
-    const seat=1.595+.49*row+.09*(random()-.5)+(random()<.14?.135:0)
+    const floor=1.10+.49*row
+    const seat=floor+.495+.05*(random()-.5)+(random()<.14?.026:0)
     const delay=.07+row*.021+.22*random(),phase=random()*6.28,pace=1.7+random()*1.1
     const style=random(),hairLength=cap?1:.86+random()**3*1.2
     // Leave gaps between poles and keep the sightlines of lower rows clear.
     const flag=i>=count-seats&&i%2===0&&card<0&&style>.87?flagCount++:-1
-    shirts.place(i,x,seat,z,sin,cos,width,build,1)
+    const kneeX=x-thighLength*sin,kneeZ=z-thighLength*cos
+    shoes.place(i,kneeX,floor,kneeZ,sin,cos,width,(seat-floor)/.425,1)
+    const tint=trousers[Math.floor(phase/6.28*trousers.length)]
+    shoes.colors.set(tint,4*i);thighs.colors.set(tint,4*i)
     // Keep one object shape for every seat in the animation loop.
-    return {sin,cos,x,z,y:seat,side,build,width,cap,card,
+    return {sin,cos,kneeX,kneeZ,y:seat,side,build,width,cap,card,
       delay,phase,pace,style,hairLength,flag}
   })
+  shoes.flush()
   const flags=batch(scene,material,'flag',flagCount)
   for(const {flag,side} of fans)if(flag>=0)flags.colors.set(colours[side],4*flag)
   const four=batch(scene,material,'four',cardCount),six=batch(scene,material,'six',cardCount)
   four.colors.fill(1);six.colors.fill(1)
   four.mesh.setEnabled(false);six.mesh.setEnabled(false)
 
-  let previous:Delivery|undefined,last=-1
-  return function draw(e:Delivery|undefined,t:number) {
+  let previous:Delivery|undefined,last=-1,lastIdle=-1
+  return function draw(e:Delivery|undefined,t:number,idleSeconds=0) {
     // Sample by absolute time, including when seeking backwards. The idle
     // crowd can run at a lower update rate than the players in the foreground.
     // The four-second opening shot has no delivery yet. Loop the sway
@@ -126,8 +136,9 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
     const elapsed=e?secondsAt(e,t):4*(unit(t)%1)
     const hz=!e||t<contact?(compact?10:12):(compact?18:24)
     const now=Math.floor(elapsed*hz)/hz
-    if(e===previous&&now===last)return
-    previous=e;last=now
+    const idle=Math.floor(idleSeconds*hz)/hz
+    if(e===previous&&now===last&&idle===lastIdle)return
+    previous=e;last=now;lastIdle=idle
     const boundary=e?.outcome==='4'||e?.outcome==='6'
     const fielding=e?.is_wicket||e?.cue==='saved'
     const cheeringSide=Number(fielding)
@@ -142,9 +153,11 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
     const track=attention*Math.min(1,72/Math.max(1,Math.hypot(bx,bz)))
     const angle=e?Math.atan2(e.landing.x,-e.landing.z):0
     const sx=Math.sin(angle),sz=Math.cos(angle)
-    const time=now+((e?.over??0)*6+(e?.ball??0))*7
+    // Keep the gaze and the timing of signs locked to the ball during a
+    // hold. Only the body rhythm continues between deliveries.
+    const time=now+idle+((e?.over??0)*6+(e?.ball??0))*7
     for(let i=0;i<count;i++){
-      const {sin,cos,x,y,z,phase,pace,delay,side,build,width,cap,hairLength,style,card:slot,flag}=fans[i]
+      const {sin,cos,kneeX,y,kneeZ,phase,pace,delay,side,build,width,cap,hairLength,style,card:slot,flag}=fans[i]
       // No seat can react before the decision. The sway and the airborne
       // anticipation still run independently while the ball is in flight.
       const age=reacting?after-delay-.19*(1-sx*sin-sz*cos):0
@@ -155,17 +168,17 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
       const beat=phase+time*(e?pace:pace<2.4?Math.PI*.5:Math.PI)
       const sway=Math.sin(beat)
       const jump=cheer?cheer*(.045+.051*Math.sin(beat*4)):0
-      const height=y+.019+.011*sway+.126*anticipation+cheer*(style<.23?.11:.339)+jump-.018*slump
+      const rise=.019+.011*sway+.126*anticipation+cheer*(style<.23?.11:.339)+jump-.018*slump
+      // Rotate both thighs around the planted knees. The waist follows
+      // the same arc as the legs straighten, keeping their length fixed.
+      const back=Math.sqrt(Math.max(0,thighLength*thighLength-rise*rise))
+      const x=kneeX+back*sin,z=kneeZ+back*cos,height=y+rise
+      thighs.place(i,kneeX,y,kneeZ,sin,cos,width,thighLength,1,0,back/thighLength,rise/thighLength)
       const lean=.061*sway+(cheer?.12*cheer*Math.sin(beat*1.7):0)
       const forward=.028+.045*style+.063*anticipation+.079*slump
       const hx=x-forward*sin+lean*.58*cos,hz=z-forward*cos-lean*.58*sin
       const hy=height+.619*build-.07*slump
-      // Jersey size, facing and seat position stay fixed. Only the lean
-      // (local Y axis) and the vertical offset change between samples.
-      const index=i*16
-      shirts.matrices[index+4]=lean*cos
-      shirts.matrices[index+6]=-lean*sin
-      shirts.matrices[index+13]=height
+      shirts.place(i,x,height,z,sin,cos,width,build,1,lean)
       // Turn toward the ball as it travels. Blending some of the pitch into
       // the sightline avoids a sudden neck flip as a six passes overhead.
       const focus=track*(.45+.28*style)
@@ -176,10 +189,10 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
       const scale=1/Math.sqrt(radial*radial+vy*vy)
       const tilt=vy*scale,level=radial*scale
       heads.place(i,hx,hy,hz,yawSin,yawCos,1,1,1,lean,tilt,level)
-      const back=cap?-.039:.028
+      const capOffset=cap?-.039:.028
       const hem=cap?.069:-.052*(hairLength-1)
-      const depth=back*level+hem*tilt
-      hair.place(i,hx+depth*yawSin,hy+hem*level-back*tilt,hz+depth*yawCos,
+      const depth=capOffset*level+hem*tilt
+      hair.place(i,hx+depth*yawSin,hy+hem*level-capOffset*tilt,hz+depth*yawCos,
         yawSin,yawCos,1.02,cap?.66:hairLength,cap?1.52:1.01,lean,tilt,level)
 
       const shoulderY=height+.421*build
@@ -235,6 +248,6 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
           sin,cos,sign,sign*dx,dy,dz)
       }
     }
-    shirts.flush();heads.flush();arms.flush();hair.flush();flags.flush();card?.flush()
+    thighs.flush();shirts.flush();heads.flush();arms.flush();hair.flush();flags.flush();card?.flush()
   }
 }

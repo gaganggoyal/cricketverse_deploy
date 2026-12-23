@@ -65,6 +65,56 @@ function mount(t){
   return {update,ready,tracker,retry,meter,canvases,clip,view}
 }
 
+test('only an active, visible broadcast animates the crowd between deliveries',async t=>{
+  const timers=new Map()
+  let reduced=false,id=0
+  global.document={hidden:false}
+  global.window={
+    matchMedia:()=>({matches:reduced}),
+    requestAnimationFrame(){},
+    setTimeout(fn,ms){assert.equal(ms,200);timers.set(++id,fn);return id},
+    clearTimeout(id){timers.delete(id)}
+  }
+  t.after(()=>{delete global.window;delete global.document})
+  const {update,ready,clip,meter}=mount(t)
+  const scene=await ready(),ticks=[]
+  scene.idle=s=>ticks.push(s)
+  assert.equal(timers.size,0)
+  const step=()=>{
+    assert.equal(timers.size,1)
+    const timer=timers.get(id)
+    timers.delete(id)
+    act(()=>timer())
+  }
+  update({game:clip.next,clip:undefined,t:0})
+  const score=scene.score
+  step()
+  assert.equal(ticks.length,1)
+  assert.equal(scene.progress,1)
+  assert.equal(scene.score,score)
+  global.document.hidden=true
+  step()
+  assert.equal(ticks.length,1)
+  global.document.hidden=false
+  update({paused:true})
+  assert.equal(timers.size,0)
+  reduced=true
+  update({paused:false})
+  assert.equal(timers.size,0)
+  reduced=false
+  update({camera:'Side'})
+  step()
+  assert.equal(ticks.length,2)
+  update({clip})
+  assert.equal(timers.size,0)
+  update({clip:undefined})
+  scene.idle=()=>{throw Error('lost graphics context')}
+  step()
+  assert.equal(meter.source,'Fallback')
+  assert.equal(timers.size,0)
+  assert.equal(scene.disposals,1)
+})
+
 test('the stadium score follows the TV total when seeking or replaying an extra',async t=>{
   const {update,ready,clip,view}=mount(t)
   const scene=await ready()

@@ -13,7 +13,7 @@ import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { MeshBuilder as M } from '@babylonjs/core/Meshes/meshBuilder'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
-import { broadcastTexture } from './broadcastTexture'
+import { upperStand } from './upperStand'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { actionTimes, contact, decisionTime, deliveryPhysics, field, finish, keeperBall, keeperStation, lerp, release, secondsAt, stumping, trajectory, unit, type Point } from '@/game/flight'
 import { brokenWicket, stumpWidth, wicketZ } from '@/game/bowled'
@@ -90,6 +90,7 @@ export class CricketEngine {
   private progress = 0
   private angle:CameraPosition = false
   private supporters?:ReturnType<typeof stands>
+  private upper?:ReturnType<typeof upperStand>
   private power = false
   private stopped = false
   private density:RenderDensity
@@ -122,7 +123,7 @@ export class CricketEngine {
       fill.intensity=night?.32:.23
       fill.diffuse=new Color3(1,.941,.867)
       fill.specular=Color3.Black()
-      this.ground(night)
+      this.ground(night,bat,bowl)
       const compact=quality==='Compact'||(quality==='Auto'&&this.engine.getRenderWidth()<=950)
       if(this.engine.getCaps().instancedArrays)this.supporters=stands(s,bat,bowl,compact)
       this.spectators=this.supporters?(compact?1296:3312):0
@@ -236,7 +237,7 @@ export class CricketEngine {
     mesh.material = this.mat(color)
     return mesh
   }
-  private ground(night:boolean) {
+  private ground(night:boolean,bat:string,bowl:string) {
     const s = this.scene
     this.setPitch=playingSurface(s,night)
     this.setScore=scoreboard(s,night)
@@ -263,16 +264,7 @@ export class CricketEngine {
       return wall
     }
     const terrace = this.mat('#e9edfa',true)
-    terrace.emissiveColor=Color3.FromHexString(night?'#192637':'#526680')
-    broadcastTexture(terrace,'/arena/stadium.webp',crowd=>{
-      // Use the panorama's back rows to match the seated characters' scale.
-      crowd.uScale=21
-      crowd.vScale=.35
-      crowd.vOffset=.64
-      crowd.level=night?.66:.79
-      terrace.emissiveTexture=crowd
-      terrace.emissiveColor=Color3.Black()
-    })
+    this.upper=upperStand(terrace,night,bat,bowl)
     for(let tier=0;tier<4;tier++){
       const bank=ring(74+tier*1.425,4.75,2.675+tier*4.75)
       bank.rotation.y=tier*.408
@@ -803,6 +795,15 @@ export class CricketEngine {
     }
   }
 
+  // Keep the last delivery, score, camera and player poses exactly where
+  // they stopped. Only advance spectator movement between deliveries.
+  idle(seconds:number){
+    if(this.stopped||(!this.supporters&&!this.upper))return
+    this.supporters?.(this.last,this.progress,seconds)
+    this.upper?.((this.last?secondsAt(this.last,this.progress):0)+seconds)
+    this.scene.render()
+  }
+
   draw(e?:Delivery,t=0,reverse:CameraPosition=false,power=false) {
     if(this.stopped) return
     if(this.last!==e||this.power!==power)this.fielding=e?fieldingPlan(e,power):undefined
@@ -811,6 +812,7 @@ export class CricketEngine {
     const cameraTime=t
     if(reverse==='opening')t=0 // Fly the camera over a stationary pre-match field.
     this.supporters?.(e,reverse==='opening'?cameraTime:t)
+    this.upper?.(e?secondsAt(e,t):reverse==='opening'?cameraTime*4:0)
     const b = this.bowler.node, a=this.batsman.node
     const startZ=e?.spin?-12.6:-19
     // Run through the crease, decelerating from approach speed. A slower

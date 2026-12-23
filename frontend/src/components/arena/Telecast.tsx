@@ -193,14 +193,22 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
     if(paused||!clip||!ready)meter.pause()
     if(ready&&!failed&&scene.current&&canvas.current){
       const angle=camera==='Aerial'?'aerial':camera==='Stumps'?'stumps':camera==='Player'?'player':camera==='Side'
-      const opening=!shown&&camera==='TV'&&!paused&&m.total_overs>1&&!frame.target
-        &&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      const motion=!paused&&typeof window!=='undefined'&&!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      const opening=motion&&!shown&&camera==='TV'&&m.total_overs>1&&!frame.target
+      const between=motion&&!clip&&typeof window.requestAnimationFrame==='function'
       const start=performance.now()
       let handle=0
-      const draw=(now:number)=>{
+      let timer:number|undefined
+      const sway=()=>draw(performance.now(),true)
+      const draw=(now:number,idle=false)=>{
         const tv=scene.current
         if(!tv||!canvas.current)return
         try {
+          if(idle){
+            if(!document.hidden)tv.idle((now-start)/1000)
+            timer=window.setTimeout(sway,200)
+            return
+          }
           if(cast)tv.lineup(cast)
           const prior=frame.target&&m.total_overs>1?firstInningsBalls:0
           const completed=shown?shown.over*6+shown.ball-1:frame.balls
@@ -211,7 +219,10 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
           if(opening&&progress<1){
             tv.draw(undefined,progress,'opening',power)
             handle=requestAnimationFrame(draw)
-          } else tv.draw(shown,hold?1:t,angle,power)
+          } else {
+            tv.draw(shown,hold?1:t,angle,power)
+            if(between)timer=window.setTimeout(sway,200)
+          }
         } catch {
           if(scene.current!==tv)return
           meter.setup('Fallback')
@@ -222,7 +233,10 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
         }
       }
       draw(start)
-      return ()=>{if(handle)cancelAnimationFrame(handle)}
+      return ()=>{
+        if(handle)cancelAnimationFrame(handle)
+        if(timer!==undefined)window.clearTimeout(timer)
+      }
     }
   },[ready,failed,clip,t,camera,power,frame,paused,meter,cast,shown,hold,m,firstInningsBalls,score,wickets,balls])
   const play=ready&&!failed
@@ -270,7 +284,7 @@ export function Telecast({game,clip,t,camera,paused,meter,quality,onReady}:Playb
     </div>}
     {camera==='TV' && !replay && e && t<.4 && <Introduction game={game} frame={f} e={e}/>}
     {endOfOver?<OverSummary game={posted}/>:clip&&t>contact&&<span className="qc-speed">{e?.delivery_type} · {e?.speed_kmh} km/h</span>}
-    {delivered && <span className={'qc-splash '+(e.is_wicket?'wkt':'')}>{moment(e)}</span>}
+    {delivered && <span className={'qc-splash '+(delivered.is_wicket?'wkt':'')}>{moment(delivered)}</span>}
     {!clip&&!active&&<div className={portrait?'qc-banner qc-portrait-result':'qc-banner'}><span className="qc-kicker">{game.state==='complete'?'Result':'Innings break'}</span>
       <strong>{result(game)?.text??`${nameOf(m,opposite(f.side))} need ${f.score+1} to win`}</strong>
       <span>{game.innings.map(inn=>`${short(inn.teamName)} ${inn.score}/${inn.wickets} (${inn.overs})`).join('   ·   ')}</span>
