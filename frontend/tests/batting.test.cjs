@@ -1,6 +1,7 @@
 const test=require('node:test')
 const assert=require('node:assert/strict')
 const {Vector3:V,Quaternion}=require('@babylonjs/core/Maths/math.vector')
+const {Ray}=require('@babylonjs/core/Culling/ray')
 const {NullEngine}=require('@babylonjs/core/Engines/nullEngine')
 const {CricketEngine}=require('../src/components/match/MatchEngine3D')
 const {battingPose}=require('../src/components/match/batting')
@@ -47,6 +48,31 @@ test('the swing takes the same time before a single and a three, then checks on 
   assert.ok(pose(dot,.15).follow<.2)
   assert.ok(pose(single,.15).follow>.6)
   assert.equal(pose(six,.26).follow,1)
+})
+
+test('the block, drive and loft separate at pickup, contact and follow-through from the same guard',()=>{
+  for(const shirt of [8,9,23,42]){
+    const strokes=s=>[yorker,drive,six].map(e=>{
+      const stance=battingPose(e,s===undefined?0:at(e,s),shirt,0)
+      const {hands,dir}=stance.bat(.893-stance.dip)
+      return {...stance,hands,dir,angle:Math.atan2(dir.z,-dir.y)}
+    })
+    const [guard,...others]=strokes()
+    for(const other of others){
+      near(V.Distance(guard.hands,other.hands),0)
+      near(V.Distance(guard.dir,other.dir),0)
+    }
+    const [check,normal,high]=strokes(-.19)
+    assert.ok(check.angle>normal.angle+.45&&normal.angle>high.angle+.15)
+    const [block,stroke,loft]=strokes(0)
+    assert.ok(block.angle<.12&&stroke.angle>block.angle+.15&&loft.angle>stroke.angle+.2)
+    assert.ok(stroke.advance>block.advance+.05&&block.advance>loft.advance+.05)
+    assert.ok(block.lean>stroke.lean+.12&&stroke.lean>loft.lean+.2)
+    const [stop,through,over]=strokes(.26)
+    assert.ok(stop.dir.y<-.85&&through.dir.y>.65&&over.dir.y>.9)
+    assert.ok(stop.hands.y<1&&through.hands.y>1.2&&over.hands.y>through.hands.y+.1)
+    assert.ok(through.dir.z>.4&&over.dir.z<0)
+  }
 })
 
 test('the stride and shoulders follow the shot line smoothly through a straight drive',()=>{
@@ -98,12 +124,18 @@ test('rendered strokes meet the ball and keep the helmet, ankles and hands clear
   const cut={...short,landing:{x:25,z:-8}}
   const straight={...drive,landing:{x:-.22,z:70}}
   const onDrive={...drive,landing:{x:-59,z:33}}
-  for(const e of [yorker,drive,straight,onDrive,short,cut,{...six,delivery_type:'Short'},{...six,delivery_type:'Yorker',landing:drive.landing}]){
-    tv.draw(e,contact)
+  // A damp surface and a slow short ball can put contact down at 72 mm.
+  const low=[yorker,drive,six].map(e=>({...e,delivery_type:'Short',spin:true,speed_kmh:64,surface:'damp'}))
+  for(const e of [yorker,drive,six,straight,onDrive,short,cut,...low,{...six,delivery_type:'Short'},{...six,delivery_type:'Yorker',landing:drive.landing}]){
+    tv.draw(e,contact,true)
     const blade=actor.blade
     const ball=V.TransformCoordinates(tv.ball.position,blade.getWorldMatrix().clone().invert())
-    assert.ok(Math.abs(ball.x)<.058&&Math.abs(ball.z)<.031&&Math.abs(ball.y)<.291,e.delivery_type)
+    assert.ok(Math.abs(ball.x)<.001&&Math.abs(ball.y)<.26,e.delivery_type+' '+ball)
     const face=V.TransformNormal(new V(0,0,-1),blade.getWorldMatrix())
+    // Measure against the actual bowed face. At the toe it tapers by 1–2 mm.
+    const hit=new Ray(tv.ball.position,face.negate()).intersectsMesh(blade)
+    const radius=tv.ball.getBoundingInfo().boundingBox.extendSize.y*tv.ball.scaling.y
+    assert.ok(hit.hit&&hit.distance>=radius-1e-6&&hit.distance<radius+.002,e.delivery_type+' '+hit.distance)
     if(e===straight)near(face.x,0)
     if(e===drive||e===onDrive)assert.ok(face.x*Math.sign(e.landing.x)>.4)
     if(e===short||e===cut)assert.ok(face.x*Math.sign(e.landing.x)>.95)

@@ -79,7 +79,7 @@ test('Babylon staging, cameras and animated joints remain finite through a deliv
     scene.draw(e,contact,'aerial')
     const blade=scene.batsman.blade
     const local=Vector3.TransformCoordinates(scene.ball.position,blade.computeWorldMatrix(true).clone().invert())
-    assert.ok(Math.abs(local.x)<.058&&Math.abs(local.z)<.031&&Math.abs(local.y)<.291,e.cue)
+    assert.ok(Math.abs(local.x)<.001&&Math.abs(local.z+.064)<.001&&Math.abs(local.y)<.26,e.cue)
   }
   const crowd=stands(scene.scene,'#004BA0','#FFCB05',true)
   crowd(pilot[5],.15)

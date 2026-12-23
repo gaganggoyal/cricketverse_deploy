@@ -1,6 +1,7 @@
 import { Vector3 as V } from '@babylonjs/core/Maths/math.vector'
 import type { Delivery } from '@/game/engine'
 import { actionTimes, contact, deliveryPhysics, finish, lerp, release, unit } from '@/game/flight'
+import { ballRadius } from './director'
 
 const ease=(n:number)=>unit(n)**2*(3-2*unit(n))
 
@@ -26,7 +27,6 @@ export function chargeStep(t:number,side:number,width:number){
 export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:number){
   const width=.18+.009*(shirt%5)
   const guard=.87+.035*(shirt%7)
-  const pickup=1.14+.083*(shirt%4)
   const tap=e?Math.sin(Math.PI*unit((t-.017)/.115))**2:0
   const check=e&&shirt%3===0?Math.sin(Math.PI*unit((t-.133)/.083))**2:0
   const mark=tap+check
@@ -36,6 +36,8 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
   const beaten=e?.wicket_type==='Bowled'||e?.wicket_type==='LBW'||e?.wicket_type==='Stumped'
   const defend=e?.outcome==='0'
   const loft=e?.outcome==='6'||e?.wicket_type==='Caught'
+  const drive=e?.outcome==='4'
+  const pickup=(defend?.67:loft?1.56:drive?1.31:1.14)+.083*(shirt%4)
   const back=e?.delivery_type==='Short'&&height>.84
   const low=height<.325
   // Measure the shot from the impact point in the striker's coordinates.
@@ -58,33 +60,41 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
   const front=back?0:step
   const rear=back?step:0
   const trigger=ease((t-.19)/.093)*(1-ease((t-.29)/.075))
-  const dip=load*(back?.035:low?.139:.085)+.016*trigger+.031*bowled
+  // Fold over the front pad for a block. Step through the line of a
+  // drive, but brace on a shorter base to hit up and over the infield.
+  const dip=load*(back?.035:low?.139:defend?.117:loft?.061:drive?.105:.085)+.016*trigger+.031*bowled
   const hipX=(.055+.031*side)*load+.022*trigger
-  const hipZ=(back?-.075:low?.148:.12)*load-.029*trigger
+  const hipZ=(back?-.075:loft?.071:drive?.194:low?.148:.12)*load-.029*trigger
   // The replay clock changes rate at contact. Use physical seconds on
   // both sides, so running three doesn't slow the swing to a crawl.
   const seconds=!e||!physics?-1:(t-contact)*(t<contact?
     physics.time/(contact-release):actionTimes(e).outfield/(finish-contact))
-  const open=ease((seconds+.16)/.34)*(1-recover)*(leave?.14:1)
+  const open=ease((seconds+(loft?.218:defend?.117:.16))/.34)*(1-recover)*(leave?.14:1)
   const turn=lerp(lerp(guard,defend?.43:.04+side*.22,open),.54,bowled)
   const look=.035+load*(back?.077:low?.50:.377)+.167*mark+.25*bowled*bowled
   const extension=beaten?.46:defend?.16:loft?1:.77
-  const swing=leave?0:unit(1+seconds/(back?.196:.151))
+  const swing=leave?0:unit(1+seconds/(back?.196:loft?.19:defend?.128:.151))
   const through=leave?0:unit(seconds/(defend?.114:loft?.253:.208))
   const follow=through*(2-through)*extension*set
   // The bat face bisects the incoming and outgoing lines on a drive.
   // Roll it further on a horizontal-bat cut or pull, then unwind.
   const cross=ease((height-.52)/.57)
-  const wrist=(.5*bearing+.68*side*cross)*ease((seconds+.15)/.15)
+  const face=.5*bearing+.68*side*cross
+  const wrist=face*ease((seconds+.15)/.15)
     *(1-ease((seconds-.019)/.23))*set
   // A batter reaching down for a yorker rises with the shot. Keep the
   // helmet behind the path of the handle as the wrists turn over.
-  const lean=.255+.087*mark+load*(back?-.105:low?.36-.22*follow:.164)+.28*bowled
+  const lean=.255+.087*mark+load*(back?-.105:low?.36-.22*follow:loft?-.025:drive?.212:defend?.266:.164)+.28*bowled
 
   function bat(waist:number){
-    const gripHeight=waist+.024+load*(back?.27+.17*cross*Math.abs(side):low?-.007:.108)
-    const reach=Math.min(.74,Math.max(.49,gripHeight-height+(low?.031:.018)))
-    const impact=Math.acos(Math.max(-1,Math.min(1,(gripHeight-height)/reach)))
+    const gripHeight=Math.max(.808,waist+.024+load*(back?.27+.17*cross*Math.abs(side):low?-.007:.108))
+    // Place the ball centre one radius beyond the 24–25 mm striking
+    // face. The bat leans through a loft and stays upright on a block.
+    const gap=ballRadius+.025
+    const depth=gap*Math.cos(face)
+    const extraReach=defend?.008:loft?(low?.071:.122):drive?.034:low?.031:.018
+    const reach=Math.min(.746,Math.max(.49,gripHeight-height+extraReach))
+    const impact=Math.acos(Math.max(-1,Math.min(1,(gripHeight-height)/Math.hypot(reach,depth))))-Math.atan2(depth,reach)
     // Check the bat on a defensive stroke. Roll the wrists across the
     // body for a pull or cut, and finish above the shoulder on a loft.
     const end=beaten?2.23:defend?impact+.29:loft?3.38:back?Math.max(impact+.18,2.04):2.55
@@ -100,7 +110,9 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
     if(!leave&&!beaten){
       // Solve the grip backwards from the ball in striker coordinates,
       // keeping both gloves and the blade on the same rigid handle.
-      const strike=new V(.22,height+reach*Math.cos(impact),.79-reach*Math.sin(impact))
+      const strike=new V(.22-gap*Math.sin(face),
+        height+reach*Math.cos(impact)-depth*Math.sin(impact),
+        .79-reach*Math.sin(impact)-depth*Math.cos(impact))
       hands.copyFrom(V.Lerp(hands,strike,ease(1-Math.abs(seconds)/.139)))
     }
     // The corners of the 96 mm toe descend below its centre when the
@@ -109,6 +121,6 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
     hands.y=Math.max(floor,lerp(hands.y,floor,mark))
     return {hands,dir}
   }
-  const advance=low?.31:.216+.034*side
+  const advance=(drive?.351:loft?.164:defend?.254:low?.31:.216)+.034*side
   return {width,load,front,rear,advance,dip,lean,hipX,hipZ,turn,look,follow,wrist,bat}
 }
