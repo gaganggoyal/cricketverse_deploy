@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { ArrowRight, ChevronRight, CircleUserRound, Gamepad2, History, MapPin, Moon, Play, Radio, SlidersHorizontal, Trophy, X } from 'lucide-react'
 import { Brand } from '@/components/arena/Brand'
+import { Captaincy } from '@/components/arena/Captaincy'
 import { InstallAppButton } from '@/components/ui/InstallAppButton'
 import { FRANCHISES, FRANCHISE_BY_ID } from '@/data/teams'
 import { FALLBACK_STADIUMS } from '@/data/stadiums'
@@ -15,7 +16,8 @@ import type { Format } from '@/types'
 export default function Home() {
   const router = useRouter()
   const [recent, setRecent] = useState<Game | null>(null)
-  const [config, setConfig] = useState({ a: 'MI', b: 'CSK', format: 'T5' as Format, ground: 4 })
+  const [config, setConfig] = useState({ a: 'MI', b: 'CSK', format: 'T5' as Format, ground: 4,
+    captaincy: {side:'A',difficulty:'Standard'} as Game['captaincy'] })
   const [draft, setDraft] = useState(config)
   const dialog = useRef<HTMLDialogElement>(null)
   const league = FRANCHISE_BY_ID[draft.a].league
@@ -23,7 +25,7 @@ export default function Home() {
   const ground = FALLBACK_STADIUMS[config.ground]
   useEffect(() => { setRecent(persisted()) }, [])
   function play() {
-    router.push(launch(quickSetup(config.a, config.b, config.format, config.ground)))
+    router.push(launch(quickSetup(config.a, config.b, config.format, config.ground),'match',undefined,config.captaincy))
   }
   return <div className="qc qc-home">
     <header className="qc-header"><div className="qc-wrap">
@@ -46,6 +48,9 @@ export default function Home() {
             return <span key={id}>{i === 1 && <small>vs</small>}<i style={{background:t.color}}/>{t.short_name}</span>
           })}<span className="qc-format">{config.format}</span></div>
           <div className="qc-place"><MapPin size={15}/>{ground.name}<span>·</span><Moon size={14}/>Night</div>
+          <div className="qc-place qc-opponent"><Gamepad2 size={15}/>{config.captaincy
+            ? 'You captain '+FRANCHISE_BY_ID[config.captaincy.side==='A'?config.a:config.b].short_name+' · Computer '+config.captaincy.difficulty
+            : 'You control both teams'}</div>
           <div className="qc-buttons">
             <button className="qc-action" onClick={play}><Play size={19} fill="currentColor"/>Play match</button>
             <button className="qc-ghost" onClick={() => {setDraft(config); dialog.current?.showModal()}}><SlidersHorizontal size={17}/>Match settings</button>
@@ -90,6 +95,8 @@ export default function Home() {
       {sameTeam&&<p className="qc-warning" id="team-error" role="alert">Choose two different teams.</p>}
       <label>Venue<select value={draft.ground} onChange={e=>setDraft({...draft,ground:+e.target.value})}>{FALLBACK_STADIUMS.map((s,i)=><option key={s.id} value={i}>{s.name} · {s.city}</option>)}</select></label>
       <div className="qc-options">{(Object.keys(formats) as Format[]).map(format=><button key={format} aria-pressed={draft.format===format} onClick={()=>setDraft({...draft,format})}>{format}</button>)}</div>
+      <Captaincy a={FRANCHISE_BY_ID[draft.a].name} b={FRANCHISE_BY_ID[draft.b].name} value={draft.captaincy}
+        onChange={captaincy=>setDraft({...draft,captaincy})}/>
       <button className="qc-action" disabled={sameTeam} onClick={()=>{
         if (sameTeam) return
         setConfig(draft)

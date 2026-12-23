@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react'
-import { chances, current, fieldFor, nextBowler, options, phaseOf, remaining, setBowler, tacticChoices, type Game, type Tactics } from '@/game/engine'
+import { chances, current, fieldFor, nameOf, nextBowler, options, phaseOf, remaining, setBowler, setCaptaincy, tacticChoices, type Game, type Tactics } from '@/game/engine'
 import { field } from '@/game/flight'
+import { Captaincy } from './Captaincy'
 
 type Props = {
   game: Game
@@ -51,7 +52,7 @@ function FieldPreview({game,children}: {game: Game;children:ReactNode}) {
     <div>
       <h3>{labels.field}</h3>
       <span>{deep} outside the circle · Max {preset.outsideLimit}</span>
-      {frame.freeHit&&<span role="status">{preset.field} stays for the free hit. Choose the field for after it.</span>}
+      {frame.freeHit&&<span role="status">{preset.field} stays for the free hit.{game.captaincy?.side!==frame.side&&' Choose the field for after it.'}</span>}
       {children}
     </div>
   </div>
@@ -72,8 +73,11 @@ function Forecast({game}: {game: Game}) {
 }
 
 export function Captain({game,change,locked,liveBall,pauseOvers,setPauseOvers}: Props) {
-  const available = locked?[]:options(game)
   const frame = current(game)
+  const human = game.captaincy?.side
+  const batting = !human || human===frame.side
+  const bowling = !human || human!==frame.side
+  const available = locked||!bowling?[]:options(game)
   const over = Math.floor(frame.balls/6)+1
   const balls = remaining(game)
   const bowler = nextBowler(game)
@@ -94,7 +98,11 @@ export function Captain({game,change,locked,liveBall,pauseOvers,setPauseOvers}: 
       {frame.target?`Need ${frame.target-frame.score} off ${balls}`:`${10-frame.wickets} wicket${frame.wickets===9?'':'s'} left · ${balls} ball${balls===1?'':'s'}`}
     </div>
 
-    <div className="qc-plan-row">
+    {!locked && game.innings.length===1 && !frame.events.length && !game.showcase
+      ? <Captaincy a={game.setup.team_a_name} b={game.setup.team_b_name} value={game.captaincy}
+          onChange={choice=>change(setCaptaincy(game,choice))}/>
+      : game.captaincy&&<p className="qc-plan-owner">You captain {nameOf(game.setup,game.captaincy.side)} · Computer {game.captaincy.difficulty}</p>}
+    {bowling?<><div className="qc-plan-row">
       <h3><label htmlFor="qc-bowler">Bowler</label></h3>
       <span>{liveBall?'Changes apply after this ball':locked?'Replay in progress':available.length?'Choose before the over':'Set for this over'}</span>
     </div>
@@ -109,15 +117,22 @@ export function Captain({game,change,locked,liveBall,pauseOvers,setPauseOvers}: 
     <FieldPreview game={game}>{buttons('field')}</FieldPreview>
     <h3>{labels.length}</h3>
     {buttons('length')}
-    <div className="qc-plan-row">
+    </>:<FieldPreview game={game}>
+      <span>Computer bowling · {bowler.name}</span>
+      <strong>{fieldFor(game).field} · {game.tactics.length}</strong>
+    </FieldPreview>}
+    {batting?<><div className="qc-plan-row">
       <h3>{labels.intent}</h3>
       <span>{batter.name} {batter.runs} ({batter.balls})</span>
     </div>
     {buttons('intent')}
+    </>:<div className="qc-plan-row">
+      <h3>Computer batting</h3><span>{batter.name} · {game.tactics.intent}</span>
+    </div>}
     <Forecast game={game}/>
     {game.setup.total_overs>1&&<label className="qc-plan-pause">
       <input type="checkbox" checked={pauseOvers} onChange={e=>setPauseOvers(e.target.checked)}/>
-      Pause after each over to choose a bowler
+      {bowling?'Pause after each over to choose a bowler':'Pause after each over'}
     </label>}
   </div>
 }

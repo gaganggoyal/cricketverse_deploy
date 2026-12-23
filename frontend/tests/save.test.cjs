@@ -338,3 +338,26 @@ test('all formats round-trip across the interval, chase and result with legacy d
     }
   }
 })
+
+test('resuming preserves the computer plan and rejects malformed captaincy while older games still load',()=>{
+  const {setCaptaincy,showcase}=require('../src/game/engine')
+  data.clear()
+  const original=game('cpu-resume')
+  const choice={side:'A',difficulty:'Standard'}
+  let active=setCaptaincy(original,choice)
+  for(let i=0;i<9;i++)active=bowl(active)
+  data.set(prefix+active.id,JSON.stringify(active))
+  const saved=persisted(active.id)
+  assert.deepEqual(saved.captaincy,choice)
+  assert.deepEqual(bowl(saved).tactics,bowl(active).tactics)
+  assert.deepEqual(current(bowl(saved)).events.at(-1),current(bowl(active)).events.at(-1))
+  for (const [i,captaincy] of [null,{},'A',{side:'C',difficulty:'Hard'},{side:'A',difficulty:'Auto'}].entries()){
+    const id='broken-captain-'+i
+    data.set(prefix+id,JSON.stringify({...active,id,captaincy}))
+    assert.equal(persisted(id),null)
+  }
+  data.set(prefix+'script-cpu',JSON.stringify({...showcase(),id:'script-cpu',captaincy:choice}))
+  assert.equal(persisted('script-cpu'),null)
+  data.set(prefix+'manual',JSON.stringify({...original,id:'manual'}))
+  assert.equal(persisted('manual').captaincy,undefined)
+})

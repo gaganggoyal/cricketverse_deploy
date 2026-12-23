@@ -143,6 +143,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
   const [wide,setWide]=useState(false)
   const panel=useRef<HTMLDivElement>(null)
   const expand=useRef<HTMLButtonElement>(null)
+  const tacticsTab=useRef<HTMLButtonElement>(null)
   const clock=useRef(0)
   const playlist=useRef<Clip[]>([])
   const booth=useRef<Booth>()
@@ -455,7 +456,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
               {busy||auto?<button className="qc-action" onClick={togglePlayback}>{paused?<Play size={17}/>:<Pause size={17}/>} {paused?'Resume':'Pause'}</button>
               :active?<button className="qc-action" disabled={!ready} onClick={()=>begin(true)}><Play size={17} fill="currentColor"/>{!ready?'Loading…':last?'Play':game.showcase?'Watch over':'Play live'}</button>
               :game.showcase?<button className="qc-action" onClick={()=>{cut();setGame(showcase(game.showcase));setTab('Live')}}><RotateCcw size={16}/>Restart</button>
-              :done?<button className="qc-action" onClick={()=>navigate(game.mode==='tournament'?'/tournament':launch(m,game.mode,game.mode==='daily'?game.initialSeed:undefined))}>
+              :done?<button className="qc-action" onClick={()=>navigate(game.mode==='tournament'?'/tournament':launch(m,game.mode,game.mode==='daily'?game.initialSeed:undefined,game.captaincy))}>
                 <RotateCcw size={17}/>{game.mode==='tournament'?'Cup':game.mode==='daily'?'Retry':'Rematch'}</button>
               :<button className="qc-action" onClick={()=>{setGame(startChase(game));setTab('Live')}}><Play size={16}/>Start chase</button>}
               {busy?<button className="qc-ghost" onClick={cut}><SkipForward size={16}/>Skip</button>:
@@ -471,6 +472,16 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
             {busy&&!announced?`${clip.e.bowler} to ${clip.e.batter}${clip.e.free_hit?' · Free hit':''}`:
               busy?clip.e.commentary:result(game)?.text??(last?`${last.label}  ·  ${last.bowler} to ${last.batter} — ${last.commentary}`:f.target&&game.mode!=='daily'?`Target ${f.target} from ${remaining(game)} balls.`:welcome)}
           </div>
+          {tabs.includes('Tactics')&&<button className="qc-open-tactics" onClick={()=>{
+            setTab('Tactics')
+            tacticsTab.current?.focus({preventScroll:true})
+            tacticsTab.current?.scrollIntoView({block:'start'})
+          }}>
+            <span>{game.captaincy
+              ? 'You captain '+short(nameOf(m,game.captaincy.side))+' · Computer '+game.captaincy.difficulty
+              : 'You control both teams'}</span>
+            <b>{!game.captaincy&&!busy&&game.innings.length===1&&!f.events.length?'Choose opponent':'Set tactics'}</b>
+          </button>}
           <div className="qc-producer">
             <div className="qc-options qc-cameras" role="group" aria-label="Camera angle">{(['TV','Player','Side','Stumps','Aerial','Field'] as const).map(c=><button key={c} aria-pressed={camera===c} onClick={()=>setCamera(c)}>{c}</button>)}</div>
             {camera==='TV'&&active&&<button className="qc-auto-replay" aria-pressed={instant} onClick={()=>setInstant(!instant)}
@@ -498,11 +509,17 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
             mix={(voice,stadium)=>booth.current?.levels(voice,stadium)} muted={!sound}/>
         </section>
         <aside className="qc-side">
-          <nav aria-label="Match details">{tabs.map(item=><button key={item} aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>)}</nav>
+          <nav aria-label="Match details">{tabs.map(item=><button key={item} ref={item==='Tactics'?tacticsTab:undefined} aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>)}</nav>
           {tab==='XI'?<Lineup game={game}/>:tab==='Stats'?<Analysis game={handoff} locked={!ready||busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{handoff.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={card}/>)}</div>
             :tab==='Tactics'?<Captain game={handoff} locked={busy} liveBall={!!clip?.next} pauseOvers={pauseOvers} setPauseOvers={setPauseOvers} change={next=>{
               if(clip?.next){
-                setClip({...clip,next:{...clip.next,tactics:next.tactics}})
+                // The computer has already planned its response in clip.next.
+                // Carry only the human captain's changes across the cut.
+                const planned=clip.next.tactics
+                const tactics=!next.captaincy?next.tactics:next.captaincy.side===current(next).side
+                  ? {...planned,intent:next.tactics.intent}
+                  : {...planned,field:next.tactics.field,length:next.tactics.length}
+                setClip({...clip,next:{...clip.next,tactics}})
                 // Keep the pre-delivery frame intact until the reaction ends.
                 if(announced)return
               }

@@ -1,6 +1,6 @@
 import { v4 as uuid } from 'uuid'
 import { computePlayerOfMatch, type InningsCard, type SavedMatch } from '@/lib/matchHistory'
-import { batting, createGame, current, formats, knownConditions, opposite, team, quickSetup, result, scoreDelivery, startChase, tacticChoices, type Delivery, type Frame, type Game, type Mode } from './engine'
+import { batting, createGame, current, formats, knownConditions, opposite, team, quickSetup, result, scoreDelivery, setCaptaincy, startChase, tacticChoices, type Delivery, type Frame, type Game, type Mode } from './engine'
 import { loadCup } from './cup'
 import type { MatchSetup, Player } from '@/types'
 import lines from '@/data/broadcast.json'
@@ -128,6 +128,8 @@ function decodeGame(id: string, raw: string): Game | null {
     if (!['match','tournament','daily'].includes(g.mode) || (g.showcase !== undefined && !takes.includes(g.showcase))
       || !tacticChoices.field.includes(g.tactics.field) || !tacticChoices.intent.includes(g.tactics.intent)
       || !tacticChoices.length.includes(g.tactics.length)) return null
+    if (g.captaincy !== undefined && (g.showcase || !g.captaincy || !['A','B'].includes(g.captaincy.side)
+      || !['Easy','Standard','Hard'].includes(g.captaincy.difficulty))) return null
     const m = g.setup, limit = m.total_overs
     if (typeof m.format !== 'string' || !Object.hasOwn(formats, m.format) || !knownConditions(m)
       || limit !== (g.mode === 'daily' ? 1 : formats[m.format])
@@ -246,15 +248,17 @@ export function saveGame(g: Game): 'saved' | 'conflict' | 'unavailable' {
 export function remember(g: Game) {
   return saveGame(g) === 'saved'
 }
-export function launch(setup: MatchSetup, mode: Mode = 'match', seed = Math.floor(Math.random() * 4294967296)) {
-  const g = createGame(setup, uuid(), seed, mode)
+export function launch(setup: MatchSetup, mode: Mode = 'match', seed = Math.floor(Math.random() * 4294967296), captaincy?: Game['captaincy']) {
+  const opening = createGame(setup, uuid(), seed, mode)
+  const g = captaincy ? setCaptaincy(opening, captaincy) : opening
   remember(g)
   return '/match/' + g.id
 }
 export function daily() {
   const day = Math.floor((Date.now() + 19800000) / 86400000)
   const teams = ['MI','CSK','RCB','KKR','DC','RR','LSG','GT','SRH','PBKS']
-  return launch(quickSetup(teams[day % 10], teams[(day + 3) % 10], 'T5', day % 6), 'daily', (day * 2654435761) >>> 0)
+  return launch(quickSetup(teams[day % 10], teams[(day + 3) % 10], 'T5', day % 6), 'daily', (day * 2654435761) >>> 0,
+    {side:'A',difficulty:'Standard'})
 }
 export function snapshot(g: Game): SavedMatch | null {
   const r = result(g), m = g.setup

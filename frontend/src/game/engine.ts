@@ -8,6 +8,7 @@ import type { InningsCard } from '@/lib/matchHistory'
 import type { BallEvent, Format, MatchSetup, Outcome, Player } from '@/types'
 import lines from '@/data/broadcast.json'
 import { script, take, type Cue, type Ending } from './showcase'
+import { battingIntent, bowlingTactics, selectBowler, type Situation } from './opponent'
 
 export type Side = 'A' | 'B'
 export type Mode = 'match' | 'daily' | 'tournament'
@@ -51,6 +52,8 @@ export type Game = {
   state: 'playing' | 'break' | 'complete'
   innings: Frame[]
   tactics: Tactics
+  /** The human captain. Older saves and two-team games omit this. */
+  captaincy?: { side: Side; difficulty: 'Easy' | 'Standard' | 'Hard' }
   finishedAt?: string
   showcase?: Ending
 }
@@ -163,7 +166,7 @@ export function createGame(input: MatchSetup, id: string, seed: number, mode: Mo
 export function startChase(g: Game): Game {
   if (g.state !== 'break') return g
   const f = current(g)
-  return { ...g, state: 'playing', tactics: defaults, innings: [...g.innings, begin(g.setup, opposite(f.side), f.score + 1)] }
+  return planOpponent({ ...g, state: 'playing', tactics: defaults, innings: [...g.innings, begin(g.setup, opposite(f.side), f.score + 1)] })
 }
 
 export function showcase(ending:Ending='win') {
@@ -201,7 +204,11 @@ export function options(g: Game) {
   return players.filter(p => g.mode === 'daily' ? p.bowl_type && p.id !== keeper.id : schedule(f.schedule.slice(index), f.schedule[index - 1], p.id))
 }
 export function setBowler(g: Game, id: string): Game {
+  if (g.captaincy?.side === current(g).side) return g
   if (!options(g).some(p => p.id === id)) return g
+  return scheduleBowler(g, id)
+}
+function scheduleBowler(g: Game, id: string): Game {
   const f = current(g), i = Math.floor(f.balls / 6)
   const tail = g.mode === 'daily' ? [id] : schedule(f.schedule.slice(i), f.schedule[i - 1], id)!
   return replaceFrame(g, { ...f, schedule: [...f.schedule.slice(0, i), ...tail] })
@@ -210,6 +217,46 @@ export function nextBowler(g: Game) {
   const f = current(g)
   const id = f.schedule[Math.min(f.schedule.length - 1, Math.floor(f.balls / 6))]
   return team(g.setup, opposite(f.side)).find(p => p.id === id)!
+}
+
+export function setCaptaincy(g: Game, captaincy?: Game['captaincy']): Game {
+  const f = current(g)
+  if (g.showcase || g.state !== 'playing' || g.innings.length !== 1 || f.events.length) return g
+  if (g.captaincy?.side === captaincy?.side && g.captaincy?.difficulty === captaincy?.difficulty) return g
+  // Changing difficulty or returning the attack to a human starts from the
+  // configured order, never the previous computer captain's reordering.
+  if (g.captaincy?.side === f.side) {
+    g = replaceFrame(g, { ...f, schedule: buildSchedule(g.setup, opposite(f.side)) })
+    g.tactics = { ...defaults, intent: g.tactics.intent }
+  } else if (g.captaincy) {
+    g = { ...g, tactics: { ...g.tactics, intent: defaults.intent } }
+  }
+  const next = { ...g }
+  if (captaincy) next.captaincy = captaincy
+  else delete next.captaincy
+  return planOpponent(next)
+}
+
+// Decide for the next delivery only once, as the previous one settles.
+// Forecasts, replays and edits to the human's tactics cannot reroll a plan.
+function planOpponent(g: Game): Game {
+  if (!g.captaincy || g.state !== 'playing' || g.showcase) return g
+  const f = current(g)
+  const situation: Situation = {
+    difficulty: g.captaincy.difficulty, frame: f, phase: phaseOf(g),
+    ballsLeft: remaining(g), rate: requiredRate(g), odi: g.setup.format === 'ODI',
+  }
+  if (g.captaincy.side !== f.side) {
+    return { ...g, tactics: { ...g.tactics, intent: battingIntent(situation) } }
+  }
+  const eligible = options(g)
+  let bowler = nextBowler(g)
+  if (eligible.length) {
+    const selected = selectBowler(situation, eligible, bowler, batting(g.setup, f.side)[f.striker], g.setup.pitch)
+    if (selected.id !== bowler.id) g = scheduleBowler(g, selected.id)
+    bowler = selected
+  }
+  return { ...g, tactics: { ...g.tactics, ...bowlingTactics(situation, bowler) } }
 }
 
 // Base weights before player, phase and venue adjustments. Keep these in
@@ -415,7 +462,7 @@ export function bowl(g: Game, draw?: () => number): Game {
     next.state = f.target ? 'complete' : 'break'
     if (f.target) next.finishedAt = new Date().toISOString()
   }
-  return next
+  return planOpponent(next)
 }
 
 export function advance(g: Game, unit: 'over' | 'innings') {

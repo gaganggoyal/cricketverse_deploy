@@ -39,6 +39,7 @@
 .qc-pair small {color:#b2c6e0;font-size:14px;margin-right:7px;font-weight:600}
 .qc-format {font-size:12px;background:#ffffff15;border:1px solid #ffffff40;border-radius:4px;padding:4px 7px}
 .qc-place {gap:7px;font-size:13px;font-weight:510;color:#d0dded;margin-top:13px}
+.qc-place.qc-opponent {margin-top:6px;color:var(--cream)}
 .qc-buttons {gap:12px;margin-top:28px}
 .qc-action,.qc-ghost,.qc-icon {justify-content:center;gap:10px;border-radius:9px;transition:background .18s,transform .18s;white-space:nowrap}
 .qc-action,.qc-ghost {padding:0 22px;min-height:48px;font-size:14px;font-weight:660}
@@ -442,6 +443,13 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-plan-title span {font:italic 800 25px/1 var(--display);color:var(--lime)}
 .qc-plan-pressure {font-size:12px;color:#c7d7ea}
 .qc-plan-pressure b {color:#ffc65c}
+.qc-captaincy {display:flex;flex-wrap:wrap;gap:6px 10px;margin:14px 0}
+.qc .qc-captaincy label {flex:1 1 145px;min-width:0;margin:0;grid-template-columns:minmax(0,1fr)}
+.qc .qc-captaincy label:first-child {flex-grow:2}
+.qc-plan-owner {margin-top:10px;color:#bbe5ff;font-size:13px}
+.qc-open-tactics {display:flex;justify-content:space-between;align-items:center;text-align:left;gap:10px;width:100%;min-height:44px;font-size:13px;color:#d0dded}
+.qc-open-tactics b {color:var(--lime);flex-shrink:0}
+.qc-side nav button {scroll-margin-top:10px}
 .qc-plan-row,.qc-plan-odds {margin-top:10px}
 .qc-plan h3 {margin:0 0 6px}
 .qc-plan>h3 {margin-top:10px}
