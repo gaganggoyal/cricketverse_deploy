@@ -116,3 +116,20 @@ test('a pressure dot gets a short response and a manual replay fades the previou
   playCrowdReaction('0',undefined,1,undefined,true)
   assert.equal(sources.length,2)
 })
+
+test('Punjabi distinguishes the three finishes and both languages use the recorded end-of-over score',t=>{
+  const {read}=device(t)
+  for(const [ending,phrase] of [['win',/ਛੱਕਾ/],['saved',/ਬਾਊਂਡਰੀ ਬਚਾ ਲਈ/],['catch',/ਕੈਚ/]]){
+    let game=showcase(ending)
+    for(let i=0;i<6;i++)game=bowl(game)
+    const event=current(game).events.at(-1)
+    assert.match(read('pa',event.call,event),phrase)
+  }
+  for(const lang of ['hi','pa']){
+    const event={ball:6,outcome:'1',score:94,wickets:3,variant:1}
+    assert.match(read(lang,'1',event),/94.*3/)
+    assert.doesNotMatch(read(lang,'fifty',event),/94/)
+    assert.doesNotMatch(read(lang,'1',{...event,ball:5}),/94/)
+    assert.match(read(lang,'0',{...event,outcome:'0',free_hit:true}),/फ्री हिट|ਫ੍ਰੀ ਹਿੱਟ/)
+  }
+})

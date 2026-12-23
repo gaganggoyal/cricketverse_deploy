@@ -37,7 +37,7 @@ type DeviceLang = Exclude<CommentaryLang,'en'>
 const phrases:Record<DeviceLang,Record<string,string>> = {
   hi: { '1':'एक रन।', '2':'दो रन।', '3':'तीन रन।', WD:'वाइड गेंद।', NB:'नो बॉल।', B:'एक बाई।', LB:'एक लेग बाई।',
     Bowled:'बोल्ड! गिल्लियाँ बिखर गईं!', Caught:'कैच लपका! आउट!', LBW:'ज़ोरदार अपील! एलबीडब्ल्यू!', Stumped:'तेज़ी से गिल्लियाँ उड़ाईं! स्टंप आउट!', 'Run out':'क्रीज़ से दूर! रन आउट!',
-    hat:'तीन गेंदों पर तीन विकेट! हैट्रिक!', first:'शुरुआत में ही विकेट!', maiden:'एक भी रन नहीं। मेडन ओवर!', expensive:'महँगा साबित हुआ ये ओवर।',
+    hat:'तीन गेंदों पर तीन विकेट! हैट्रिक!', first:'शुरुआत में ही विकेट!', maiden:'गेंदबाज़ के खाते में मेडन ओवर!', expensive:'महँगा साबित हुआ ये ओवर।',
     over:'ओवर समाप्त।', level:'स्कोर बराबर। बस एक रन चाहिए।', close:'तीन गेंदें बची हैं। दबाव बढ़ता हुआ।', partnership:'पचास रन की साझेदारी!',
     yorker:'पैरों पर यॉर्कर। कोई रन नहीं।', shortSix:'छोटी गेंद का फ़ायदा उठाया। छक्का!', fullFour:'फुल लेंथ गेंद और शानदार चौका!',
     'show-pressure':'नए बल्लेबाज़ पर दबाव।', 'show-last':'आखिरी गेंद पर छह रन चाहिए।',
@@ -50,6 +50,8 @@ const phrases:Record<DeviceLang,Record<string,string>> = {
     over:'ਓਵਰ ਸਮਾਪਤ।', level:'ਸਕੋਰ ਬਰਾਬਰ। ਸਿਰਫ਼ ਇੱਕ ਦੌੜ ਚਾਹੀਦੀ ਹੈ।', close:'ਤਿੰਨ ਗੇਂਦਾਂ ਬਾਕੀ। ਦਬਾਅ ਵਧ ਰਿਹਾ ਹੈ।', partnership:'ਪੰਜਾਹ ਦੌੜਾਂ ਦੀ ਸਾਂਝੇਦਾਰੀ!',
     yorker:'ਯਾਰਕਰ! ਕੋਈ ਦੌੜ ਨਹੀਂ।', shortSix:'ਛੋਟੀ ਗੇਂਦ ਤੇ ਛੱਕਾ!', fullFour:'ਅੱਗੇ ਗੇਂਦ ਤੇ ਚੌਕਾ!',
     'show-pressure':'ਨਵੇਂ ਬੱਲੇਬਾਜ਼ ਤੇ ਦਬਾਅ।', 'show-last':'ਆਖਰੀ ਗੇਂਦ ਤੇ ਛੇ ਦੌੜਾਂ ਚਾਹੀਦੀਆਂ ਹਨ।',
+    'show-drive':'ਐਕਸਟਰਾ ਕਵਰ ਤੋਂ ਪਾਰ! ਚੌਕਾ!', 'show-square':'ਸਕਵੇਅਰ ਲੈੱਗ ਤੇ ਇੱਕ ਦੌੜ।', 'show-single':'ਮਿਡ ਆਨ ਤੇ ਇੱਕ ਦੌੜ।',
+    'show-win':'ਛੱਕਾ! ਆਖਰੀ ਗੇਂਦ ਤੇ ਜਿੱਤ!', 'show-catch':'ਬਾਊਂਡਰੀ ਕੋਲ ਕੈਚ! ਮੈਚ ਖ਼ਤਮ!', 'show-saved':'ਬਾਊਂਡਰੀ ਬਚਾ ਲਈ! ਸਿਰਫ਼ ਦੋ ਦੌੜਾਂ।',
     open:'ਮੈਚ ਸ਼ੁਰੂ ਹੋਣ ਵਾਲਾ ਹੈ।', daily:'ਛੇ ਗੇਂਦਾਂ ਵਿੱਚ ਬਾਰਾਂ ਦੌੜਾਂ ਚਾਹੀਦੀਆਂ ਹਨ।', startChase:'ਟੀਚੇ ਦਾ ਪਿੱਛਾ ਸ਼ੁਰੂ।', tie:'ਮੈਚ ਬਰਾਬਰ।', finish:'ਟੀਚਾ ਹਾਸਲ ਕਰ ਲਿਆ।', defend:'ਟੀਚੇ ਦਾ ਸਫਲ ਬਚਾਅ।', innings:'ਪਾਰੀ ਸਮਾਪਤ।', free:'ਫ੍ਰੀ ਹਿੱਟ।', last:'ਆਖਰੀ ਗੇਂਦ।' },
 }
 
@@ -70,6 +72,12 @@ function deviceLine(lang:DeviceLang,call:Call,event?:Delivery) {
   if(event?.cue&&local['show-'+event.cue])return local['show-'+event.cue]
   // Match the scored call first. A single can bring up a hundred and a
   // run-out must never trigger a random caught or bowled exclamation.
+  if(event?.free_hit && (call==='0'||call==='yorker'))
+    return hindi?'फ्री हिट पर भी कोई रन नहीं।':'ਫ੍ਰੀ ਹਿੱਟ ਤੇ ਵੀ ਕੋਈ ਦੌੜ ਨਹੀਂ।'
+  if(event?.ball===6 && (call==='0'||call==='1') && Number.isInteger(event.score) && Number.isInteger(event.wickets)){
+    const shot=call==='1'?local['1']:(hindi?'कोई रन नहीं।':'ਕੋਈ ਦੌੜ ਨਹੀਂ।')
+    return hindi?`${shot} स्कोर ${event.score} पर ${event.wickets}।`:`${shot} ਸਕੋਰ ${event.score} ਤੇ ${event.wickets}।`
+  }
   if(call==='1'&&event){
     const singles=hindi?[local['1'],'स्कोर में एक और।','एक रन मिला।']:[local['1'],'ਸਕੋਰ ਵਿੱਚ ਇੱਕ ਹੋਰ।','ਇੱਕ ਦੌੜ ਮਿਲੀ।']
     return singles[event.variant%singles.length]

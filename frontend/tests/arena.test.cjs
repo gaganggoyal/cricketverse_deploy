@@ -109,6 +109,81 @@ test('TV introduces the venue, both ordered team sheets, and the chase without b
   unmount()
 })
 
+test('the interval reports the chasing side and rate, then the final recap matches both scorecards and award',t=>{
+  const {advance,startChase,result}=require('../src/game/engine')
+  const {snapshot}=require('../src/game/save')
+  const setup={...quickSetup('MIW','DCW'),toss_decision:'bowl'}
+  const interval=advance(createGame(setup,'recap',1),'innings')
+  const {view,click,unmount}=mount(interval)
+  t.after(unmount)
+  const first=current(interval)
+  const report=view.root.findByProps({'aria-label':'Innings summary'})
+  assert.equal(report.findByType('h2').children.join(''),setup.team_a_name+' need '+(first.score+1)+' off 30')
+  assert.equal(report.findByType('p').findByType('b').children.join(''),((first.score+1)/5).toFixed(2))
+  assert.equal(report.findAllByType('button').length,1) // Wicketless innings
+  click('Start chase')
+  assert.equal(view.root.findAllByProps({className:'qc-report'}).length,0)
+  click('Innings')
+  const finished=advance(startChase(interval),'innings')
+  const final=view.root.findByProps({'aria-label':'Match summary'})
+  assert.equal(final.findByType('h2').children.join(''),result(finished).text)
+  const award=final.findByProps({className:'qc-award'})
+  assert.equal(award.findByType('strong').children[0],snapshot(finished).potm.name)
+  assert.equal(award.findByType('b').children[0],snapshot(finished).potm.line)
+  const cards=final.findAllByProps({className:'qc-report-score'})
+  assert.deepEqual(cards.map(c=>c.findByType('strong').children[0]),finished.innings.map(f=>f.teamName))
+  assert.deepEqual(cards.map(c=>c.findByType('b').children.join('')),finished.innings.map(f=>f.score+'/'+f.wickets))
+})
+
+test('performer replays use only that innings, exclude run-outs from bowling figures and preserve the result',t=>{
+  const {advance,startChase}=require('../src/game/engine')
+  const {Telecast}=require('../src/components/arena/Telecast')
+  const setup={...quickSetup('MIW','DCW'),toss_decision:'bowl'}
+  const g=advance(startChase(advance(createGame(setup,'performers',11),'innings')),'innings')
+  const before=JSON.parse(JSON.stringify(g))
+  const {view,click,unmount}=mount(g)
+  t.after(unmount)
+  click('Mute audio')
+  for(const [i,card] of view.root.findAllByProps({className:'qc-report-innings'}).entries()){
+    const [bat,bowl]=card.findAllByType('button')
+    const f=g.innings[i]
+    const top=f.batting.slice().sort((a,b)=>b.runs-a.runs||a.balls-b.balls)[0]
+    const leader=f.bowling.find(b=>b.wickets>0)
+    assert.equal(bat.findByType('b').children[0],`${top.runs}${top.out?'':'*'} (${top.balls})`)
+    assert.equal(bowl.findByType('b').children[0],`${leader.wickets}/${leader.runs} (${leader.overs})`)
+    assert.ok(f.events.some(e=>e.bowler===leader.name&&e.wicket_type==='Run out'))
+    for(const [button,expected] of [
+      [bat,f.events.filter(e=>e.batter===top.name&&Number(e.outcome)>=4)],
+      [bowl,f.events.filter(e=>e.bowler===leader.name&&e.is_wicket&&e.wicket_type!=='Run out')]
+    ]){
+      assert.ok(expected.length)
+      act(()=>button.props.onClick())
+      for(const event of expected){
+        assert.equal(button.props.disabled,true)
+        assert.equal(view.root.findByType(Telecast).props.clip.e,event)
+        act(()=>tick(performance.now()+10000))
+      }
+      assert.equal(button.props.disabled,false)
+      assert.deepEqual(persisted(g.id),before)
+    }
+  }
+})
+
+test('a tied recap names no winner and a one-over showcase cannot invent a second innings or an award',()=>{
+  const {advance,startChase}=require('../src/game/engine')
+  const setup={...quickSetup('MIW','DCW'),toss_decision:'bowl'}
+  const tie=advance(startChase(advance(createGame(setup,'draw',3),'innings')),'innings')
+  for(const g of [tie,advance(showcase(),'innings')]){
+    const {view,unmount}=mount(g)
+    try{
+      const report=view.root.findByProps({'aria-label':'Match summary'})
+      if(g===tie)assert.equal(report.findByType('h2').children.join(''),'Match tied')
+      else assert.equal(report.findAllByProps({className:'qc-award'}).length,0)
+      assert.equal(report.findAllByProps({className:'qc-report-innings'}).length,g.innings.length)
+    }finally{unmount()}
+  }
+})
+
 test('WebGL loss during startup keeps the field tracker available and cleans up its listener',async()=>{
   const {Telecast}=require('../src/components/arena/Telecast')
   const {FrameMeter}=require('../src/components/arena/Picture')

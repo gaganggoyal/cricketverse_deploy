@@ -198,6 +198,25 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-side nav button[aria-pressed=true] {color:var(--lime);border-color:currentColor}
 .qc-captain,.qc-cards,.qc-rail {overflow:auto;padding:14px 17px}
 .qc-situation {padding:16px 18px;border-bottom:1px solid var(--border)}
+.qc-report {overflow:auto;padding:15px 16px;border-bottom:1px solid var(--border);background:linear-gradient(150deg,#18283e,#101926 55%);overflow-wrap:anywhere}
+.qc-report h2 {font-size:24px;line-height:1.05;text-wrap:balance}
+.qc-report small {display:block;text-transform:uppercase;color:var(--muted);font-size:10px;letter-spacing:1px;font-weight:700}
+.qc-report>small,.qc-award small {color:var(--lime);margin-bottom:3px}
+.qc-report p {font-size:13px;color:var(--muted);margin-top:6px}
+.qc-report p b {color:var(--lime)}
+.qc-award,.qc-report-score,.qc-performer {display:flex;align-items:center;gap:9px}
+.qc-award {border-top:1px solid var(--border);margin-top:12px;padding-top:10px;font-size:14px;line-height:1.25}
+.qc-award svg,.qc-performer svg {color:var(--lime);flex:none}
+.qc-award b {margin-left:auto;max-width:40%;text-align:right;color:var(--lime);font-size:13px}
+.qc-report-innings {border-top:1px solid var(--border);margin-top:10px;padding-top:10px}
+.qc-report-score {border-left:5px solid;padding-left:9px;line-height:1.15;font-size:14px}
+.qc-report-score b {margin-left:auto;font:italic 800 29px/1 var(--display);white-space:nowrap}
+.qc-report-score span {color:var(--muted);font-size:11px;text-align:right;white-space:nowrap}
+.qc-performer {width:100%;text-align:left;font-size:13px;min-height:44px;line-height:1.3}
+.qc-performer small {width:36px;flex:none}
+.qc-performer b {margin-left:auto;white-space:nowrap}
+.qc-performer:not(:disabled):hover {color:var(--lime)}
+.qc-report .qc-over {margin-top:6px}
 .qc-matchline,.qc-stat,.qc-metrics,.qc-over,.qc-rail>button:not(.qc-action) {display:flex;gap:10px;align-items:center}
 .qc-matchline {font-size:16px;font-weight:700;line-height:1.14}
 .qc-matchline strong {font:italic 800 37px/1 var(--display);margin-left:auto;color:var(--lime)}

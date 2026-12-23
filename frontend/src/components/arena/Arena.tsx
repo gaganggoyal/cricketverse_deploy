@@ -3,6 +3,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type Keyb
 import Link from 'next/link'
 import { ArrowLeft, FastForward, Maximize, Minimize, Pause, Play, RotateCcw, SkipForward, StepForward, Volume2, VolumeX } from 'lucide-react'
 import { Lineup } from './Lineup'
+import { InningsReport } from './InningsReport'
 import { Analysis } from './Analysis'
 import { Brand } from './Brand'
 import { Captain } from './Captain'
@@ -28,12 +29,19 @@ function Pip({e}:{e?:Delivery}) {
   return <span className={'qc-pip p'+(e?.outcome??'empty')} title={e?.commentary}>{e&&(labels[e.outcome]??e.outcome)}</span>
 }
 
+function LastOver({frame}:{frame:Frame}) {
+  const over=frame.events.at(-1)?.over??0
+  const balls=frame.events.filter(e=>e.over===over)
+  return <div className="qc-over"><span>Over {over+1}</span>
+    {balls.map((e,i)=><Pip key={i} e={e}/>)}
+    {Array.from({length:6-balls.filter(e=>legal(e.outcome)).length},(_,i)=><Pip key={'empty'+i}/>)}
+  </div>
+}
+
 function Situation({game}:{game:Game}) {
-  const f=current(game), last=f.events.at(-1), next=nextBowler(game)
-  const thisOver=f.events.filter(e=>e.over===last?.over)
+  const f=current(game), next=nextBowler(game)
   const rate=requiredRate(game)
   const figures=f.bowling.find(b=>b.name===next.name)
-  const saved=snapshot(game)
   const wicket=f.events.slice().reverse().find(e=>e.is_wicket)
   const standBalls=f.balls-(wicket?wicket.over*6+wicket.ball:0)
   return <div className="qc-situation">
@@ -43,15 +51,13 @@ function Situation({game}:{game:Game}) {
       <span>Run rate<b>{f.balls?(6*f.score/f.balls).toFixed(2):'0.00'}</b></span>
       <span>{rate?'Required':'Partnership'}<b>{rate?rate.toFixed(2):f.partnership+' ('+standBalls+')'}</b></span>
     </div>
-    {game.state==='playing'?<>
-      {[f.striker,f.partner].map((idx,i)=>{
-        const p=f.batting[idx]
-        return <div className="qc-stat" key={idx}><b>{p.name}{i===0&&<em> *</em>}</b><span>{p.runs} <small>({p.balls})</small></span></div>
-      })}
-      {rate&&<div className="qc-stand"><span>Partnership</span><b>{f.partnership} ({standBalls})</b></div>}
-      <div className="qc-stat bowler"><b>{next.name}<small> {next.bowl_type}</small></b><span>{figures?.wickets??0}/{figures?.runs??0} <small>({figures?.overs??'0.0'})</small></span></div>
-    </>:<div className="qc-stat">{saved?.potm?`Player of the match · ${saved.potm.name} ${saved.potm.line}`:result(game)?.text??`Target ${f.score+1}`}</div>}
-    <div className="qc-over"><span>Over {(last?.over??0)+1}</span>{thisOver.map((e,i)=><Pip key={i} e={e}/>)}{Array.from({length:6-thisOver.filter(e=>legal(e.outcome)).length},(_,i)=><Pip key={'empty'+i}/>)}</div>
+    {[f.striker,f.partner].map((idx,i)=>{
+      const p=f.batting[idx]
+      return <div className="qc-stat" key={idx}><b>{p.name}{i===0&&<em> *</em>}</b><span>{p.runs} <small>({p.balls})</small></span></div>
+    })}
+    {rate&&<div className="qc-stand"><span>Partnership</span><b>{f.partnership} ({standBalls})</b></div>}
+    <div className="qc-stat bowler"><b>{next.name}<small> {next.bowl_type}</small></b><span>{figures?.wickets??0}/{figures?.runs??0} <small>({figures?.overs??'0.0'})</small></span></div>
+    <LastOver frame={f}/>
   </div>
 }
 
@@ -408,7 +414,8 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
               setGame(next)
             }}/>
             :<>
-              {tab==='Live'&&<Situation game={handoff}/>}
+              {tab==='Live'&&(handoff.state==='playing'?<Situation game={handoff}/>:
+                <InningsReport game={handoff} locked={busy} watch={replay}><LastOver frame={current(handoff)}/></InningsReport>)}
               <div className="qc-rail">
                 {tab==='Highlights'&&<button className="qc-action" disabled={busy||!highlights.length} onClick={()=>replay(highlights)}><Play size={16}/>Play highlights</button>}
                 <h3>{tab==='Live'?'Ball by ball':'Key moments'}</h3>
