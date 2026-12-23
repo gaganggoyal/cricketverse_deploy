@@ -342,7 +342,7 @@ export function collar(scene:Scene,body:TransformNode,kit:string){
   mesh.parent=body
 }
 
-function print(scene:Scene,kit:string,skin:string,trousers:string,size:number){
+function print(scene:Scene,kit:string,skin:string,trousers:string,size:number,official:boolean){
   const texture=new DynamicTexture('uniform print',size,scene,true)
   const mat=new StandardMaterial('technical fabric',scene)
   mat.diffuseTexture=texture
@@ -373,6 +373,23 @@ function print(scene:Scene,kit:string,skin:string,trousers:string,size:number){
     // End the hem above the hip pivot. The trouser print occupies fewer
     // texels per metre, so a seam across that break would stretch on a run.
     rect(kit===trousers?Color3.Lerp(primary,Color3.FromHexString('#102139'),.10).toHexString():trousers,0,498,1024,270)
+    if(official){
+      // A plain umpire's polo, with a button placket, chest pocket and
+      // narrow navy cuffs. Keep the same bare forearm UV strips.
+      for(const x of [0,496,512,1008]){
+        rect(trousers,x,331,16,10)
+        rect(complexion,x,376,16,123)
+      }
+      rect('#a2b1bf',246,57,20,113)
+      rect('#d9e2ea',249,57,15,110)
+      for(const y of [89,123,157])rect(trousers,253,y,7,7)
+      rect('#abbac8',319,155,87,93)
+      rect(kit,322,160,81,85)
+      rect(trousers,319,155,87,6)
+      rect('#07111a60',0,498,1024,5)
+      texture.update()
+      return
+    }
     for(const left of [0,512]){
       if(c.createLinearGradient){
         const tonal=c.createLinearGradient(0,18,0,500)
@@ -538,7 +555,7 @@ function print(scene:Scene,kit:string,skin:string,trousers:string,size:number){
   return {mat,identify}
 }
 
-export function makeUniform(scene:Scene,node:TransformNode,kit:string,skin:string,trousers:string,defaultBuild:number,size=512,compact=false){
+export function makeUniform(scene:Scene,node:TransformNode,kit:string,skin:string,trousers:string,defaultBuild:number,size=512,compact=false,official=false){
   const {vertices,indices,colors,uvs,seams,sleeves,offsets}=compact
     ?compactCut??(compactCut=pattern(true)):cut??(cut=pattern())
   const drape=new Float32Array(sleeves.length*3)
@@ -551,7 +568,7 @@ export function makeUniform(scene:Scene,node:TransformNode,kit:string,skin:strin
   data.colors=colors
   data.applyToMesh(mesh,true)
   mesh.parent=node
-  const {mat,identify}=print(scene,kit,skin,trousers,size)
+  const {mat,identify}=print(scene,kit,skin,trousers,size,official)
   mesh.material=mat
   let build=defaultBuild
   const frames:Frame[]=[]

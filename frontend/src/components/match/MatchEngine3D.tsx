@@ -28,6 +28,7 @@ import { blinkAt, matchPortrait, playerNeck, portraitId, portraitSkin } from './
 import { collar, makeUniform, playerBuild, shirtNumber, type Limb } from './uniform'
 import { makeCap, makeHelmet, makePad, makeBlade, makeGrip } from './equipment'
 import { bowlingGrip, glove, shoe, soleDrop } from './extremities'
+import { outFinger, sunHat, umpireArm } from './umpire'
 import { contactShadows, passiveShadows } from './contactShadows'
 import { innerRing, playingSurface } from './pitch'
 import { scoreboard } from './scoreboard'
@@ -163,7 +164,7 @@ export class CricketEngine {
         this.players.push(merged)
       }
       passiveShadows(s,this.players.slice(1),night)
-      this.umpire=this.person('umpire','#d92947',10)
+      this.umpire=this.person('umpire','#e4ebef',10)
       if(cast)this.lineup(cast)
       this.umpire.node.position.set(.16,0,-11.55)
       this.ball = this.oval('#fffdf3',ballRadius,ballRadius,ballRadius)
@@ -325,8 +326,8 @@ export class CricketEngine {
       return shape
     }
     let build=(women?.92:1)*[1,.975,.95,1.025,1.06][index%5]
-    const uniform=makeUniform(this.scene,node,kit,skin,ump?navy:kit,build,passive?256:named?1024:512,this.compact)
-    collar(this.scene,body,kit)
+    const uniform=makeUniform(this.scene,node,kit,skin,ump?navy:kit,build,passive?256:named?1024:512,this.compact,ump)
+    collar(this.scene,body,ump?navy:kit)
     const updateShadow=passive?undefined:contactShadows(this.scene,node,this.night,isBat)
     const headCentre=V.Zero()
     const neck=detailed?attach(playerNeck(this.scene),body):oval(skin,0,.564,.008,.069,.103,.074)
@@ -367,15 +368,7 @@ export class CricketEngine {
       if(!detailed)attach(shortHair(this.scene,index),head)
     }
     else if(ump){
-      const crown=attach(M.CreateCylinder('hat crown',{diameterTop:.191,diameterBottom:.226,height:.089,tessellation:28},this.scene),head)
-      crown.position.set(0,.106,.022)
-      crown.scaling.z=1.16
-      crown.material=this.mat(white)
-      const band=attach(M.CreateCylinder('hat band',{diameterTop:.22,diameterBottom:.229,height:.023,tessellation:28},this.scene),head)
-      band.position.set(0,.078,.022)
-      band.scaling.z=1.16
-      band.material=this.mat(navy)
-      oval(white,0,.064,.018,.195,.009,.221,head)
+      attach(sunHat(this.scene),head)
     }else {
       oval(kit,0,.103,0,.106,.068,.125,head)
       oval(kit,0,.068,.085,.105,.008,.128,head)
@@ -429,6 +422,11 @@ export class CricketEngine {
         }else if(keeper){
           const x=V.Cross(wrist,v(0,0,-1)).normalize()
           hand.rotationQuaternion=Quaternion.RotationQuaternionFromAxis(x,wrist,V.Cross(x,wrist))
+        }else if(ump){
+          // Transport the palm from the forward reach so it doesn't flip
+          // through the middle of the wide and boundary signals.
+          hand.rotationQuaternion=Quaternion.FromUnitVectorsToRef(v(0,0,-1),wrist,new Quaternion())
+            .multiply(Quaternion.FromEulerAngles(-pi/2,0,0))
         }else{
           const axis=V.Cross(wrist,bowling?v(.72,0,-.85):v(0,0,1))
           if(axis.lengthSquared()>.00001){
@@ -439,6 +437,7 @@ export class CricketEngine {
         if(kind==='bowler'&&i===1)bowlingHand.copyFrom(grip)
       }
     })
+    const point=ump?outFinger(handsOnBall[1]):undefined
     let activeName=''
     // Striker and non-striker trade places. Their complexion, facial
     // proportions and kit lettering must travel with them on the next ball.
@@ -696,19 +695,11 @@ export class CricketEngine {
             pole.copyFrom(V.Lerp(pole,loose,carry))
           }
           bend=elbowAt(shoulder,grip,pole)
-        } else if (ump && e) {
-          const signal=unit((t-.855)*15)
-          let end:V|undefined
-          if(e.outcome==='6'||(e.wicket_type==='LBW' && i===1))end=shoulder.add(v(i*.07,.65,.09))
-          if(e.outcome==='WD'||(e.outcome==='NB' && i===1))end=shoulder.add(v(i*.66,0,0))
-          if(e.outcome==='4'&&i===1){
-            const a=(t-.90)*42
-            end=shoulder.add(v(.56*Math.sin(a),-.1,.56*Math.cos(a)))
-          }
-          if(end) {
-            grip=V.Lerp(grip,end,signal)
-            bend=V.Center(shoulder,grip).add(v(i*.02,0,-.035))
-          }
+        } else if (ump) {
+          const signal=umpireArm(e,t,i,shoulder)
+          grip=signal.grip
+          bend=elbowAt(shoulder,grip,signal.pole)
+          if(i>0)point?.(signal.point)
         } else if (kind==='fielder') {
           grip=shoulder.add(v(i*(.075-.28*crouch),-.48,.14+.12*crouch-advance*.36))
           if(fielding)grip=V.Lerp(grip,i<0?fielding.left:fielding.right,gather)
