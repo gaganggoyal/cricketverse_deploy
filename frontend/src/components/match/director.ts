@@ -9,6 +9,19 @@ export type CameraPosition = boolean | 'opening' | 'aerial' | 'stumps' | 'player
 const smooth=(n:number)=>unit(n)**2*(3-2*unit(n))
 const shot=(name:string,eye:Point,focus:Point,fov:number,scale=1)=>({name,eye,focus,fov,scale})
 
+export const ballRadius=.039
+
+// A wide view can otherwise project the ball to less than one pixel on a
+// phone. Keep the close lens unchanged and only enlarge the visible mesh.
+// The same recorded position still determines contacts, catches and runs.
+export function ballScale({eye,focus,fov,scale}:ReturnType<typeof shot>,ball:Point,height:number){
+  if(!(height>0))return scale
+  const dx=focus[0]-eye[0],dy=focus[1]-eye[1],dz=focus[2]-eye[2]
+  const depth=((ball[0]-eye[0])*dx+(ball[1]-eye[1])*dy+(ball[2]-eye[2])*dz)/Math.hypot(dx,dy,dz)
+  const minimum=2.4*depth*Math.tan(fov/2)/(height*ballRadius)
+  return Math.max(scale,Math.min(12,minimum))
+}
+
 // Each camera is fixed in the stadium. Pan and zoom are functions of the
 // recorded action, so a backwards seek gets the same framing as live play.
 export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:Point,

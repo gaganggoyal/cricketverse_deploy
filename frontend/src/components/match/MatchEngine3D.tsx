@@ -1,4 +1,4 @@
-import { direct, type CameraPosition } from './director'
+import { ballRadius, ballScale, direct, type CameraPosition } from './director'
 import { playerLens } from './playerLens'
 import { RenderDensity } from './renderDensity'
 import type { Quality } from '../arena/Picture'
@@ -67,6 +67,7 @@ export class CricketEngine {
   private power = false
   private stopped = false
   private density:RenderDensity
+  private pictureHeight=0
 
   constructor(canvas: HTMLCanvasElement, bat: string, bowl: string, private night: boolean, renderer?: Engine, private women=false, private quality:Quality='Auto', cast?: Cast, private onFailure?:()=>void) {
     this.engine = renderer ?? new Engine(canvas, quality!=='Compact', { stencil:false, preserveDrawingBuffer:false })
@@ -122,7 +123,7 @@ export class CricketEngine {
       this.umpire=this.person('umpire','#d92947',10)
       if(cast)this.lineup(cast)
       this.umpire.node.position.set(.16,0,-11.55)
-      this.ball = this.oval('#fffdf3',.039,.039,.039)
+      this.ball = this.oval('#fffdf3',ballRadius,ballRadius,ballRadius)
       const leather=this.mat('#fffdf3')
       leather.emissiveColor=new Color3(.21,.21,.18)
       leather.specularColor=new Color3(.19,.19,.18)
@@ -156,6 +157,10 @@ export class CricketEngine {
     const ratio=this.density.ratio(window.devicePixelRatio||1,canvas?.clientWidth||0,canvas?.clientHeight||0)
     if(this.engine.getHardwareScalingLevel()!==1/ratio)this.engine.setHardwareScalingLevel(1/ratio)
     else this.engine.resize()
+    // Honour both the CSS footprint on high-DPI screens and the smaller
+    // drawing buffer when Auto reduces resolution. Avoid layout reads in draw.
+    const height=this.engine.getRenderHeight(true)
+    this.pictureHeight=Math.min(height,canvas?.clientHeight||height)
   }
   frameInterval(ms:number){
     if(!this.stopped&&this.density.sample(ms))this.resizeBuffer()
@@ -810,7 +815,7 @@ export class CricketEngine {
     this.camera.setTarget(V.FromArray(lens.focus))
     this.camera.fov=lens.fov
     this.focus?.(lens,t)
-    this.ball.scaling.setAll(lens.scale)
+    this.ball.scaling.setAll(ballScale(lens,pos,this.pictureHeight))
     if (e?.outcome==='6' && Math.hypot(pos[0],pos[2])>71) {
       this.ball.setEnabled(false)
       for(const dot of this.trail)dot.setEnabled(false)

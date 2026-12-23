@@ -140,6 +140,41 @@ test('Player cuts to the right participant only after the decision and leaves ru
   }
 })
 
+test('wide angles keep the ball visible on a small display without moving it or inflating close-ups',t=>{
+  global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
+  let resize
+  global.ResizeObserver=class {constructor(callback){resize=callback} observe(){} disconnect(){}}
+  const options={renderWidth:640,renderHeight:360,textureSize:2048}
+  const engine=new NullEngine(options)
+  engine.createCanvas=(width,height)=>({width,height,getContext:()=>({clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}})})
+  const canvas={clientWidth:320,clientHeight:180}
+  engine.getRenderingCanvas=()=>canvas
+  const tv=new CricketEngine(canvas,'#004BA0','#FFCB05',true,engine)
+  t.after(()=>tv.dispose())
+  for(const [width,buffer] of [[320,640],[640,512],[960,960],[320,320]]){
+    canvas.clientWidth=width
+    canvas.clientHeight=width*9/16
+    options.renderWidth=buffer
+    options.renderHeight=buffer*9/16
+    resize()
+    const w=Math.min(width,buffer)
+    const viewport=new Viewport(0,0,w,w*9/16)
+    for(const angle of ['aerial','stumps',true,'player',false]){
+      for(const time of [release,deliveryPhysics(drive).landAt,contact,decisionTime(drive)]){
+        tv.draw(drive,time,angle)
+        const centre=tv.ball.position
+        assert.ok(V.Distance(centre,V.FromArray(trajectory(drive,time)))<.001)
+        // Measure against the actual camera transform, along its vertical axis.
+        const up=tv.camera.getDirection(V.Up()).scale(.039*tv.ball.scaling.y)
+        const project=point=>V.Project(point,Matrix.Identity(),tv.scene.getTransformMatrix(),viewport).y
+        const diameter=project(centre.subtract(up))-project(centre.add(up))
+        assert.ok(diameter>2.39,[angle,time,width,buffer,diameter].join(' '))
+        if(angle==='player'&&time===contact)assert.equal(tv.ball.scaling.y,1)
+      }
+    }
+  }
+})
+
 test('the ball clears the score strip at release, bounce, impact and every decisive play in 16:9',t=>{
   global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
   global.ResizeObserver=class {observe(){} disconnect(){}}
