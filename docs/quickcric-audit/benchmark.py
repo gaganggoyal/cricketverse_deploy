@@ -29,7 +29,7 @@ require.extensions['.ts'] = (mod, file) => {
 const {FRANCHISES} = require('./src/data/teams.ts')
 const {PLAYER_BY_ID} = require('./src/data/players.ts')
 const teams = FRANCHISES.map(f => ({
-  league: f.league, xi: f.playerIds.slice(0, 11).map(id => PLAYER_BY_ID[id])
+  id: f.id, name: f.name, league: f.league, xi: f.playerIds.slice(0, 11).map(id => PLAYER_BY_ID[id])
 }))
 console.log(JSON.stringify(teams))
 """
@@ -44,18 +44,22 @@ class Innings:
     illegal: int
 
 
-def fixtures():
+def read_squads():
     raw = subprocess.check_output(
         ["node", "-e", READ_SQUADS], cwd=ROOT / "frontend", text=True
     )
     squads = json.loads(raw)
     stats = {f.name for f in fields(PlayerStats)}
+    for squad in squads:
+        squad["xi"] = [PlayerStats(**{k: v for k, v in p.items() if k in stats}) for p in squad["xi"]]
+    return squads
+
+
+def fixtures():
+    squads = read_squads()
     seeds = itertools.count(20261222)
     for league in ("IPL", "WPL"):
-        teams = [
-            [PlayerStats(**{k: v for k, v in p.items() if k in stats}) for p in s["xi"]]
-            for s in squads if s["league"] == league
-        ]
+        teams = [s["xi"] for s in squads if s["league"] == league]
         if len(teams) < 2 or any(len(xi) != 11 for xi in teams):
             raise ValueError(f"Check {league} squad data before comparing runs")
         for batting, bowling in itertools.permutations(teams, 2):

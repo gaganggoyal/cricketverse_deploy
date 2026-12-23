@@ -22,6 +22,9 @@ class Match:
     chased: int
     lost: int
     balls: int
+    defending: str = ""
+    chasing: str = ""
+    fixture: str = ""
 
 
 def innings(card):
@@ -55,7 +58,8 @@ def historical(archive, years=REFERENCE_YEARS):
                 continue
             if balls != 120 and lost != 10 and chased <= runs:
                 continue
-            yield Match(runs, wickets, scores, illegal, chased, lost, balls)
+            yield Match(runs, wickets, scores, illegal, chased, lost, balls,
+                        first["team"], second["team"], filename)
 
 
 def models():
