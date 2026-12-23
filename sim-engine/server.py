@@ -44,6 +44,7 @@ active_sessions: dict[str, dict] = {}
 
 class PlayerInput(BaseModel):
     id: str
+    roster_league: Optional[str] = None
     name: str
     country: str
     role: str
@@ -85,7 +86,7 @@ class SimulateBallRequest(BaseModel):
 
 def player_input_to_stats(p: PlayerInput) -> PlayerStats:
     return PlayerStats(
-        id=p.id, name=p.name, country=p.country, role=p.role,
+        id=p.id, name=p.name, country=p.country, role=p.role, roster_league=p.roster_league,
         bat_avg=p.bat_avg, bat_sr=p.bat_sr, bat_style=p.bat_style,
         bat_vs_spin=p.bat_vs_spin, bat_vs_pace=p.bat_vs_pace,
         bat_weakness=p.bat_weakness,

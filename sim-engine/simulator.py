@@ -16,6 +16,23 @@ from enum import Enum
 # ENUMS
 # ─────────────────────────────────────────────
 
+@dataclass(frozen=True)
+class DeliveryWeights:
+    wicket: float
+    six: float
+    four: float
+    single: float
+    two: float = .064
+    wide: float = .032
+    no_ball: float = .008
+
+
+# Base weights before player, phase and venue adjustments, as in game/engine.ts.
+LIMITED = DeliveryWeights(.042, .073, .131, .393)
+WPL = DeliveryWeights(.045, .045, .188, .362, .048, .026, .006)
+ODI = DeliveryWeights(.023, .021, .079, .358)
+
+
 class Outcome(str, Enum):
     DOT   = "0"
     ONE   = "1"
@@ -71,6 +88,7 @@ class PlayerStats:
     form: int = 75                     # 0–100
     pressure_handling: int = 75        # 0–100
     fitness: int = 85
+    roster_league: Optional[str] = None
 
 @dataclass
 class BatterState:
@@ -239,6 +257,11 @@ class CricketSimulator:
         bowling_schedules: Optional[dict] = None,
     ):
         self.teams = {"A": team_a_players, "B": team_b_players}
+        wpl = total_overs == 20 and all(
+            len(xi) == 11 and all(p.roster_league == "WPL" for p in xi)
+            for xi in self.teams.values()
+        )
+        self.weights = WPL if wpl else ODI if total_overs > 20 else LIMITED
         self.total_overs = total_overs
         self.pitch = pitch
         self.time_of_play = time_of_play
@@ -361,6 +384,7 @@ class CricketSimulator:
         a, b = batter.player, bowler.player
         bowl_type = b.bowl_type or "Medium"
         spin = bowl_type == "Spin"
+        base = self.weights
         odi = self.total_overs > 20
         phase = over / self.total_overs
         end = phase >= (0.8 if odi else 0.75)
@@ -383,21 +407,21 @@ class CricketSimulator:
         pace = clamp(1+attack+skill*0.5+((b.bowl_economy or 8)-7.5)/20, 0.5, 1.48)
         pace *= venue * dew * self.time_mod["batting"] ** 0.55
         pace *= 1.6 if free_hit else 1
-        risk = (0.023 if odi else 0.042) * (1+threat-skill+attack*0.2)
+        risk = base.wicket * (1+threat-skill+attack*0.2)
         # Lower order protects the last wickets, especially after a collapse.
         if wickets >= 6 and pressure < .7:
             risk *= .80
         risk *= self.pitch_mod["wicket"] ** 0.6 * turn * swing / dew
         risk *= (1.55 if end else 1.02 if power else 0.87)
         risk *= 1 + (100-batter.stamina)/500 - (100-bowler.stamina)/600
-        p6 = (0.021 if odi else 0.073) * pace * self.pitch_mod["six"] * (1.43 if end else 0.96 if power else 0.81)
-        p4 = (0.079 if odi else 0.131) * pace * self.pitch_mod["four"] * (1.18 if power else 1.08 if end else 0.94)
+        p6 = base.six * pace * self.pitch_mod["six"] * (1.43 if end else 0.96 if power else 0.81)
+        p4 = base.four * pace * self.pitch_mod["four"] * (1.18 if power else 1.08 if end else 0.94)
         probabilities = [
-            (Outcome.WIDE, .032), (Outcome.NO_BALL, .008),
+            (Outcome.WIDE, base.wide), (Outcome.NO_BALL, base.no_ball),
             (Outcome.BYE, .004), (Outcome.LEG_BYE, .011),
             (Outcome.WICKET, 0 if free_hit else risk),
             (Outcome.SIX, p6), (Outcome.FOUR, p4), (Outcome.THREE, .0025),
-            (Outcome.TWO, .064), (Outcome.ONE, .358 if odi else .393),
+            (Outcome.TWO, base.two), (Outcome.ONE, base.single),
         ]
         draw = random.random()
         outcome = Outcome.DOT

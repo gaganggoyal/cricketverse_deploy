@@ -124,3 +124,24 @@ def test_winning_run_limits_running_but_preserves_boundaries(monkeypatch, draw, 
     assert event.runs == chase["total"] == expected
     assert chase["batting_scorecard"][0]["runs"] == expected
     assert chase["bowling_figures"][0]["runs"] == expected
+
+
+def test_wpl_rates_require_two_complete_tagged_t20_teams(monkeypatch):
+    raw = dict(id="1", name="Player", role="Batter", country="X", roster_league="WPL")
+    assert server.player_input_to_stats(server.PlayerInput(**raw)).roster_league == "WPL"
+    assert rooms._build_player_stats(raw).roster_league == "WPL"
+    a, b = squad(), squad()
+    for p in a + b:
+        p.roster_league = "WPL"
+    monkeypatch.setattr(random, "random", lambda: .028)
+
+    def first(overs):
+        sim = CricketSimulator(a, b, total_overs=overs)
+        return sim.simulate_innings("B", target=1)["ball_events"][0].outcome
+
+    assert first(20) == Outcome.NO_BALL
+    for overs in (5, 10, 50):
+        assert first(overs) == Outcome.WIDE
+    for league in ("IPL", None):
+        a[-1].roster_league = league
+        assert first(20) == Outcome.WIDE

@@ -257,6 +257,7 @@ async def _handle_message(room: Room, player: Player, msg: dict):
 def _build_player_stats(raw: dict) -> PlayerStats:
     return PlayerStats(
         id=raw.get("id","?"),
+        roster_league=raw.get("roster_league"),
         name=raw.get("name","Unknown"),
         country=raw.get("country","?"),
         role=raw.get("role","Batter"),

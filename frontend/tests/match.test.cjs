@@ -366,3 +366,27 @@ test('release speed, bounce, bat and crossing the rope agree with the sampled pa
     }
   }
 })
+
+test('WPL weights apply only to two tagged XIs in a full T20 and respect the winning run',()=>{
+  for(const format of ['T5','T10','T20','ODI']){
+    const game=createGame(quickSetup('MIW','DCW',format),'weights',71)
+    const legacy=structuredClone(game)
+    for(const p of [...legacy.setup.team_a,...legacy.setup.team_b])delete p.roster_league
+    const mixed=structuredClone(game)
+    mixed.setup.team_b[10].roster_league='IPL'
+    assert.deepEqual(chances(mixed),chances(legacy))
+    if(format!=='T20'){
+      assert.deepEqual(chances(game),chances(legacy))
+      continue
+    }
+    const w=Object.fromEntries(chances(game)), old=Object.fromEntries(chances(legacy))
+    assert.ok(w['4']>old['4']&&w['6']<old['6']&&w['2']<old['2']&&w.WD<old.WD)
+    const chase=startChase(advance(game,'innings'))
+    current(chase).target=1
+    const last=Object.fromEntries(chances(chase))
+    assert.equal(last['2']+last['3'],0)
+    assert.ok(Math.abs(Object.values(last).reduce((s,p)=>s+p,0)-1)<1e-10)
+    assert.equal(current(roll(chase,'1')).score,1)
+    assert.equal(current(roll(chase,'4')).score,4)
+  }
+})

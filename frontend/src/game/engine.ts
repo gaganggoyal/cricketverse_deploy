@@ -210,6 +210,14 @@ export function nextBowler(g: Game) {
   return team(g.setup, opposite(f.side)).find(p => p.id === id)!
 }
 
+// Base weights before player, phase and venue adjustments. Keep these in
+// sync with simulator.py and compare complete matches with calibrate.py.
+const deliveryWeights = {
+  limited: {wicket:.042, six:.073, four:.131, single:.393, two:.064, wide:.032, noBall:.008},
+  wpl:     {wicket:.045, six:.045, four:.188, single:.362, two:.048, wide:.026, noBall:.006},
+  odi:     {wicket:.023, six:.021, four:.079, single:.358, two:.064, wide:.032, noBall:.008},
+}
+
 const pitch = {
   flat: [1.15, 1.10, .88], spin: [.90, .92, 1.12], seam: [.88, .95, 1.15],
   dusty: [.85, .90, 1.20], damp: [.82, .88, 1.25], bouncy: [1.05, 1.02, 1.08], neutral: [1, 1, 1],
@@ -244,6 +252,12 @@ export function chances(g: Game): [Outcome, number][] {
   const [six, four, wicket] = pitch[m.pitch] ?? pitch.neutral
   const [swing, light] = weather[m.time_of_play] ?? weather.afternoon
   const spin = b.bowl_type === 'Spin', odi = m.format === 'ODI'
+  // The WPL sample has more fours and fewer sixes and running twos.
+  // Use the measured mix only for full league T20s with two tagged XIs.
+  const wpl = m.format === 'T20' && m.total_overs === 20 &&
+    m.team_a.length === 11 && m.team_b.length === 11 &&
+    m.team_a.every(p => p.roster_league === 'WPL') && m.team_b.every(p => p.roster_league === 'WPL')
+  const base = deliveryWeights[odi ? 'odi' : wpl ? 'wpl' : 'limited']
   const power = phaseOf(g) === 'Powerplay', end = g.mode === 'daily' || phaseOf(g) === 'Death overs'
   const chase = (requiredRate(g) ?? 0) > (odi ? 8 : 10)
   const dew = f.target && m.stadium?.dew_factor && ['night','evening'].includes(m.time_of_play) ? 1.06 : 1
@@ -258,24 +272,24 @@ export function chances(g: Game): [Outcome, number][] {
   const pace = clamp(1 + attack + skill * .5 + ((b.bowl_economy || 8) - 7.5) / 20, .5, 1.48)
     * venue * dew * light ** .55 * (f.freeHit ? 1.60 : 1) * (1 + .31 * intent)
   const fatigue = f.batting[f.striker].balls / (a.stamina * 6) - f.events.filter(e => e.bowler === b.name).length / (b.stamina * 7)
-  let risk = (odi ? .023 : .042) * (1 + threat - skill + attack * .2) * (f.wickets >= 6 && !chase ? .8 : 1)
+  let risk = base.wicket * (1 + threat - skill + attack * .2) * (f.wickets >= 6 && !chase ? .8 : 1)
     * wicket ** .6 * (spin ? (['spin','dusty'].includes(m.pitch) ? 1.1 : 1) : swing ** (power ? .7 : .25))
     / dew * (end ? 1.55 : power ? 1.02 : .87) * (1 + fatigue) * (1 + .43 * intent + .18 * field)
-  let p6 = (odi ? .021 : .073) * pace * six * (end ? 1.43 : power ? .96 : .81)
-  let p4 = (odi ? .079 : .131) * pace * four * (power ? 1.18 : end ? 1.08 : .94) * (1 + .2 * field)
+  let p6 = base.six * pace * six * (end ? 1.43 : power ? .96 : .81)
+  let p4 = base.four * pace * four * (power ? 1.18 : end ? 1.08 : .94) * (1 + .2 * field)
   const len = t.length
   if (len === 'Yorker') { p6 *= .74; risk *= 1.15; p4 *= 1.08 }
   if (len === 'Short') { p6 *= 1.3; risk *= 1.18; p4 *= .9 }
   if (len === 'Full') { p4 *= 1.22; risk *= 1.22 }
   if (len === 'Change-up') { p4 *= .9; risk *= intent === 1 ? 1.2 : .82 }
-  const singles = (odi ? .358 : .393) - field * .044 - intent * .036 + (len === 'Change-up' ? .04 : 0)
+  const singles = base.single - field * .044 - intent * .036 + (len === 'Change-up' ? .04 : 0)
   // A running chase ends with the winning run. Fold longer runs into that
   // outcome before sampling so forecasts, commentary and replays agree.
   // Boundaries are credited in full.
   const need = f.target ? f.target - f.score : Infinity
-  const twos = .064, threes = .0025
+  const twos = base.two, threes = .0025
   const weights: [Outcome, number][] = [
-    ['WD', len === 'Yorker' ? .072 : .032], ['NB', .008], ['B', .004], ['LB', .011],
+    ['WD', len === 'Yorker' ? .072 : base.wide], ['NB', base.noBall], ['B', .004], ['LB', .011],
     ['W', f.freeHit ? .003 : risk], ['6', p6], ['4', p4], ['3', need < 3 ? 0 : threes],
     ['2', need === 1 ? 0 : need === 2 ? twos + threes : twos],
     ['1', need === 1 ? singles + twos + threes : singles],

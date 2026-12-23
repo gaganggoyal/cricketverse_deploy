@@ -38,6 +38,7 @@ function mk(row: Row): Player {
 
   return {
     id, name, country, country_code, flag_emoji,
+    roster_league: gender === 'W' ? 'WPL' : 'IPL',
     formats: ['T20', 'ODI'],
     role,
     bat_avg, bat_sr,

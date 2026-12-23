@@ -44,7 +44,7 @@ class Innings:
     illegal: int
 
 
-def simulations():
+def fixtures():
     raw = subprocess.check_output(
         ["node", "-e", READ_SQUADS], cwd=ROOT / "frontend", text=True
     )
@@ -66,12 +66,17 @@ def simulations():
                     random.seed(next(seeds))
                     sim = CricketSimulator(batting, bowling, total_overs=20,
                                            pitch=pitch, time_of_play=time)
-                    inn = sim.simulate_innings("A")
-                    events = inn["ball_events"]
-                    illegal = sum(e.outcome.value in ("WD", "NB") for e in events)
-                    yield league, pitch.value, Innings(
-                        inn["total"], inn["wickets"], inn["balls"], len(events), illegal
-                    )
+                    yield league, pitch.value, sim
+
+
+def simulations():
+    for league, pitch, sim in fixtures():
+        inn = sim.simulate_innings("A")
+        events = inn["ball_events"]
+        illegal = sum(e.outcome.value in ("WD", "NB") for e in events)
+        yield league, pitch, Innings(
+            inn["total"], inn["wickets"], inn["balls"], len(events), illegal
+        )
 
 
 def historical(archive):

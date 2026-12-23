@@ -13,6 +13,7 @@ export type Outcome = '0' | '1' | '2' | '3' | '4' | '6' | 'W' | 'WD' | 'NB' | 'B
 // ── PLAYER ────────────────────────────────────────────────────────
 export interface Player {
   id: string
+  roster_league?: League
   name: string
   country: string
   country_code: string
