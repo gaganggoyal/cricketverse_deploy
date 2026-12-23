@@ -18,7 +18,7 @@ from urllib.request import Request
 import websockets
 
 import check_room
-from check_preview import LIVE, client
+from check_preview import DEFAULT_PORT, LIVE, add_preview_port, client
 
 ROOT = Path(__file__).resolve().parents[2]
 CADDYFILE = ROOT / "deployment/vps/Caddyfile"
@@ -42,7 +42,7 @@ def free_port():
 
 
 @contextmanager
-def local_stack():
+def local_stack(frontend_port=DEFAULT_PORT):
     with tempfile.TemporaryDirectory() as tmp, ExitStack() as stack:
         env = {"PATH": os.environ["PATH"], "HOME": tmp, "PYTHONUSERBASE": site.getuserbase(),
                "PYTHONDONTWRITEBYTECODE": "1"}
@@ -52,7 +52,7 @@ def local_stack():
             stack.callback(process.terminate)
             return process
 
-        upstreams = {"frontend:3000": 3617}
+        upstreams = {"frontend:3000": frontend_port}
         services = {}
         for target, app in [("sim-engine:8000", "server:app"), ("multiplayer:8001", "multiplayer.server:app")]:
             port = upstreams[target] = free_port()
@@ -139,6 +139,7 @@ async def check(port=None, *, live=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
+    add_preview_port(mode)
     mode.add_argument("--container-config", action="store_true", help="print Caddy config for isolated CI")
     mode.add_argument("--containers", action="store_true", help="probe the isolated CI stack on port 18080")
     mode.add_argument("--live", action="store_true",
@@ -151,5 +152,5 @@ if __name__ == "__main__":
     elif options.containers:
         asyncio.run(check(18080))
     else:
-        with local_stack() as proxy_port:
+        with local_stack(options.port) as proxy_port:
             asyncio.run(check(proxy_port))

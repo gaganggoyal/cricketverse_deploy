@@ -11,7 +11,7 @@ from urllib.parse import parse_qs, quote, unquote, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
-ORIGIN = "http://127.0.0.1:3617"
+DEFAULT_PORT = 3617
 LIVE = "https://quickcric.online"
 PAGES = [
     "/", "/setup", "/setup/teams", "/setup/captain", "/setup/batting-order",
@@ -40,7 +40,17 @@ class Assets(HTMLParser):
 client = build_opener(ProxyHandler({}), NoRedirect())
 
 
-def check(live=False):
+def add_preview_port(group):
+    def port_number(value):
+        if not (value.isascii() and value.isdecimal() and 1 <= int(value) <= 65535):
+            raise argparse.ArgumentTypeError("expected a port from 1 to 65535")
+        return int(value)
+
+    group.add_argument("--port", type=port_number, default=DEFAULT_PORT,
+                       help="local frontend port on 127.0.0.1 (default: %(default)s)")
+
+
+def check(live=False, *, port=DEFAULT_PORT):
     # Reuse a single TLS connection for the hundreds of sequential asset checks.
     connection = HTTPSConnection(urlsplit(LIVE).hostname, timeout=15) if live else None
 
@@ -51,7 +61,7 @@ def check(live=False):
             connection.request("GET", path, headers=headers)
             response = connection.getresponse()
         else:
-            response = client.open(Request(ORIGIN + path, headers=headers), timeout=10)
+            response = client.open(Request(f"http://127.0.0.1:{port}{path}", headers=headers), timeout=10)
         with response:
             body = response.read()
             if response.status >= 300:
@@ -139,5 +149,8 @@ def check_routes(get, live):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", action="store_true", help="check quickcric.online against this release's audio files")
-    check(parser.parse_args().live)
+    mode = parser.add_mutually_exclusive_group()
+    add_preview_port(mode)
+    mode.add_argument("--live", action="store_true", help="check quickcric.online against this release's audio files")
+    options = parser.parse_args()
+    check(options.live, port=options.port)
