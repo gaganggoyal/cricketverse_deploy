@@ -208,6 +208,14 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-picture .qc-metrics {flex-wrap:wrap;margin:10px 0}
 .qc-picture .qc-metrics b {text-transform:none}
 .qc-picture p button {padding:4px;text-decoration:underline}
+.qc-comparison {max-width:480px;margin-top:10px;font-variant-numeric:tabular-nums}
+.qc-comparison table,.qc-comparison textarea {width:100%}
+.qc-comparison caption {text-align:left;padding-bottom:4px;color:#daebff;font-weight:650}
+.qc-comparison :is(th,td) {text-align:right;padding:4px 0;border-bottom:1px solid var(--border)}
+.qc-comparison th:first-child {text-align:left}
+.qc-comparison tbody {color:white}
+.qc-comparison p button {min-height:44px;margin-right:10px}
+.qc-comparison textarea {border-radius:6px;padding:8px;background:#0b1425;color:white}
 .qc-mix {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(245px,100%),1fr));gap:6px 22px;max-width:640px;margin:8px 0 12px}
 .qc-mix label {display:grid;grid-template-columns:84px 1fr 36px;align-items:center;gap:8px}
 .qc-mix span {text-align:right;color:white}

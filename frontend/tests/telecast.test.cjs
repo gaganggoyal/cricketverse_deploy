@@ -139,6 +139,18 @@ test('context recovery keeps the tracker visible while the replacement renderer 
   assert.equal(restored.event,clip.e)
   assert.equal(restored.progress,.99)
   assert.deepEqual(restored.score,[short(clip.frame.teamName),6,0,1])
+  assert.equal(meter.comparison().fallbacks,1)
+})
+
+test('a quality change in the broadcast starts a new sample and retains the earlier mode',async t=>{
+  const {ready,update,meter}=mount(t)
+  await ready()
+  update({t:1})
+  update({paused:true,quality:'Full'})
+  await ready()
+  update({paused:false,t:.1})
+  update({t:.2})
+  assert.deepEqual(meter.comparison().rows.map(r=>[r.quality,r.frames]),[['Auto',1],['Full',1]])
 })
 
 test('a failed draw still allows manual retry if the damaged renderer also throws on disposal',async t=>{

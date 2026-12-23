@@ -142,7 +142,7 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
       const engine=new CricketEngine(el,bat,bowl,night,undefined,fieldingWomen,quality,startingCast.current,fallback)
       if(!active){releaseEngine(engine);return}
       scene.current=engine
-      meter.setup('3D',engine.spectators)
+      meter.setup('3D',engine.spectators,quality)
       setFailed(false)
       setReady(true)
     }).catch(fallback)
