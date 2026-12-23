@@ -68,8 +68,14 @@ test('the opening render waits for stadium and face maps and paints after failur
   global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
   global.ResizeObserver=class {observe(){} disconnect(){}}
   const engine=new NullEngine({renderWidth:960,renderHeight:540,textureSize:2048})
-  // NullEngine skips canvas uploads, including the browser's ready flag.
+  // NullEngine skips both canvas uploads and the synchronous raw lamp
+  // upload. Only network image callbacks below should hold readiness.
   engine.updateDynamicTexture=texture=>{texture.isReady=true}
+  const raw=engine.createRawTexture.bind(engine)
+  engine.createRawTexture=(pixels,...options)=>{
+    assert.ok(pixels?.byteLength)
+    return Object.assign(raw(pixels,...options),{isReady:true})
+  }
   engine.createCanvas=(width,height)=>({width,height,getContext:()=>({
     clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}
   })})

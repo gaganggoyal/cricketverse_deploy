@@ -1,6 +1,7 @@
 import { Color3 } from '@babylonjs/core/Maths/math.color'
 import type { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
+import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { broadcastTexture } from './broadcastTexture'
 
 // Nine sections around the ground give each seat roughly the same width
@@ -62,6 +63,7 @@ export function upperStand(material:StandardMaterial,night:boolean,bat:string,bo
     }
   }
   sheet.update()
+  sheet.wrapU=Texture.WRAP_ADDRESSMODE
   sheet.uScale=9
   sheet.vScale=120/1024
   sheet.vOffset=(7*128+4)/1024

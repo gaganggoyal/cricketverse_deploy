@@ -4,6 +4,9 @@ import { Vector3, type Quaternion } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder'
+import '@babylonjs/core/Meshes/instancedMesh'
+import '@babylonjs/core/Shaders/ShadersInclude/instancesDeclaration'
+import '@babylonjs/core/Shaders/ShadersInclude/instancesVertex'
 
 interface Joints {
   knee:Vector3
@@ -12,6 +15,55 @@ interface Joints {
   grip:Vector3
 }
 interface Boot { position:Vector3; rotationQuaternion:Quaternion|null }
+
+// The nine background fielders have identical, stationary foot placements.
+// Keep contact under the boots in local space and the diffuse body shadow
+// aligned to the key in stadium space, regardless of each fielder's yaw.
+// Instances share a single quad and material, with no per-frame pose work.
+export function passiveShadows(scene:Scene,fielders:readonly TransformNode[],night:boolean){
+  const ray=(scene.getLightByName('key') as DirectionalLight|null)?.direction
+  const axis=new Vector3(ray?.x??-.5,0,ray?.z??.55).normalize()
+  const material=new ShaderMaterial('fielder shadow',scene,{
+    vertexSource:`
+      attribute vec3 position;
+      #include<instancesDeclaration>
+      uniform mat4 viewProjection;
+      uniform vec3 axis;
+      varying vec2 ground, body;
+      void main() {
+        #include<instancesVertex>
+        ground = position.xz;
+        vec2 p = (finalWorld * vec4(position, 0.)).xz;
+        body = vec2(dot(p, vec2(-axis.z,axis.x)) / .36, (dot(p,axis.xz) - .54) / .80);
+        gl_Position = viewProjection * finalWorld * vec4(position, 1.);
+      }`,
+    fragmentSource:`
+      precision mediump float;
+      varying vec2 ground, body;
+      uniform float density;
+      void main() {
+        vec2 boot = (vec2(abs(ground.x),ground.y) - vec2(.13,.067)) / vec2(.16,.27);
+        float contact = .49 * (1. - smoothstep(.04,1.,dot(boot,boot)));
+        float shade = density * (1. - smoothstep(.04,1.,dot(body,body)));
+        gl_FragColor = vec4(.035,.047,.078,contact + (1. - contact) * shade);
+      }`
+  },{
+    attributes:['position'],uniforms:['world','viewProjection','axis','density'],needAlphaBlending:true
+  })
+  material.disableDepthWrite=true
+  material.setVector3('axis',axis).setFloat('density',axis.lengthSquared()===0?0:night?.16:.29)
+  const quad=CreateGround('fielder shadows',{width:2.7,height:2.7},scene)
+  quad.material=material
+  quad.isPickable=quad.isVisible=false
+  // The WebGL 1 fallback cannot count on an instance matrix attribute.
+  const hardware=scene.getEngine().getCaps().instancedArrays
+  for(const player of fielders){
+    const shadow=hardware?quad.createInstance('fielder shadow'):quad.clone('fielder shadow')
+    shadow.parent=player
+    shadow.isVisible=true
+    shadow.isPickable=false
+  }
+}
 
 // One translucent surface per moving player. Computing the union in the
 // fragment shader avoids dark bands where the projected limbs overlap.

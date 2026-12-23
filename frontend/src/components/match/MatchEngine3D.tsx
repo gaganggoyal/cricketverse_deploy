@@ -14,7 +14,8 @@ import { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { MeshBuilder as M } from '@babylonjs/core/Meshes/meshBuilder'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { upperStand } from './upperStand'
-import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
+import { boards } from './boards'
+import { sky, floodlights } from './lighting'
 import { actionTimes, contact, decisionTime, deliveryPhysics, field, finish, keeperBall, keeperStation, lerp, release, secondsAt, stumping, trajectory, unit, type Point } from '@/game/flight'
 import { brokenWicket, stumpWidth, wicketZ } from '@/game/bowled'
 import { keeperRead, keeperTake } from '@/game/keeper'
@@ -27,7 +28,7 @@ import { blinkAt, matchPortrait, playerNeck, portraitId, portraitSkin } from './
 import { collar, makeUniform, playerBuild, shirtNumber, type Limb } from './uniform'
 import { makeCap, makeHelmet, makePad, makeBlade, makeGrip } from './equipment'
 import { bowlingGrip, glove, shoe, soleDrop } from './extremities'
-import { contactShadows } from './contactShadows'
+import { contactShadows, passiveShadows } from './contactShadows'
 import { innerRing, playingSurface } from './pitch'
 import { scoreboard } from './scoreboard'
 import { fieldingPlan, throwStep, type FieldingPlay } from './fielding'
@@ -91,6 +92,7 @@ export class CricketEngine {
   private angle:CameraPosition = false
   private supporters?:ReturnType<typeof stands>
   private upper?:ReturnType<typeof upperStand>
+  private ribbons?:ReturnType<typeof boards>
   private power = false
   private stopped = false
   private density:RenderDensity
@@ -142,6 +144,8 @@ export class CricketEngine {
       for (let i = 1; i < 10; i++) {
         const rig = this.person('fielder',bowl,i,true)
         rig.pose(0)
+        // Bake boots onto the outfield, two centimetres below the strip.
+        rig.node.position.y=-.02
         rig.node.computeWorldMatrix(true)
         // The fielders share a material palette and move as units in wide shots.
         const parts=rig.node.getChildMeshes() as Mesh[]
@@ -153,6 +157,7 @@ export class CricketEngine {
         rig.node.dispose()
         this.players.push(merged)
       }
+      passiveShadows(s,this.players.slice(1),night)
       this.umpire=this.person('umpire','#d92947',10)
       if(cast)this.lineup(cast)
       this.umpire.node.position.set(.16,0,-11.55)
@@ -239,6 +244,7 @@ export class CricketEngine {
   }
   private ground(night:boolean,bat:string,bowl:string) {
     const s = this.scene
+    sky(s,night)
     this.setPitch=playingSurface(s,night)
     this.setScore=scoreboard(s,night)
     for (const side of [-1,1]) {
@@ -270,14 +276,7 @@ export class CricketEngine {
       bank.rotation.y=tier*.408
       bank.material=terrace
     }
-    const board = new DynamicTexture('advert',{width:1024,height:64},s,true)
-    board.drawText('QUICKCRIC      ///      PLAY THE GAME      ///',28,48,'italic bold 43px Arial','#c4ff56','#101c40',true)
-    board.uScale=20
-    board.level=night?.68:.8
-    const ad = this.mat('#f9fafa',true)
-    ad.emissiveTexture=board
-    ad.emissiveColor=Color3.Black()
-    for(const y of [.83,9.6,19.3]) ring(y===.83?69:74+y*.3,1.55,y).material=ad
+    this.ribbons=boards(s,night)
     for(const y of [5.05,14.55])ring(73.8+y*.3,.3,y).material=this.mat(navy)
     if (night) {
       // Short, sparse camera flashes on the terraces during big shots.
@@ -288,12 +287,10 @@ export class CricketEngine {
         flash.material=this.mat(white,true)
         this.flashes.push(flash)
       }
+      floodlights(s)
       for (let i=0;i<8;i++) {
         const a = i*pi/4
         this.box(navy,1,32,1,81*Math.sin(a),16,81*Math.cos(a))
-        const light = this.box(white,13,5,.7,81*Math.sin(a),34,81*Math.cos(a))
-        light.rotation.y=a
-        light.material=this.mat(white,true)
       }
     }
   }
@@ -798,9 +795,11 @@ export class CricketEngine {
   // Keep the last delivery, score, camera and player poses exactly where
   // they stopped. Only advance spectator movement between deliveries.
   idle(seconds:number){
-    if(this.stopped||(!this.supporters&&!this.upper))return
+    if(this.stopped)return
     this.supporters?.(this.last,this.progress,seconds)
-    this.upper?.((this.last?secondsAt(this.last,this.progress):0)+seconds)
+    const clock=(this.last?secondsAt(this.last,this.progress):0)+seconds
+    this.upper?.(clock)
+    this.ribbons?.(clock)
     this.scene.render()
   }
 
@@ -812,7 +811,9 @@ export class CricketEngine {
     const cameraTime=t
     if(reverse==='opening')t=0 // Fly the camera over a stationary pre-match field.
     this.supporters?.(e,reverse==='opening'?cameraTime:t)
-    this.upper?.(e?secondsAt(e,t):reverse==='opening'?cameraTime*4:0)
+    const clock=e?secondsAt(e,t):reverse==='opening'?cameraTime*4:0
+    this.upper?.(clock)
+    this.ribbons?.(clock)
     const b = this.bowler.node, a=this.batsman.node
     const startZ=e?.spin?-12.6:-19
     // Run through the crease, decelerating from approach speed. A slower

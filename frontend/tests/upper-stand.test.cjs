@@ -3,6 +3,7 @@ const assert=require('node:assert/strict')
 const {NullEngine}=require('@babylonjs/core/Engines/nullEngine')
 const {Scene}=require('@babylonjs/core/scene')
 const {StandardMaterial}=require('@babylonjs/core/Materials/standardMaterial')
+const {Texture}=require('@babylonjs/core/Materials/Textures/texture')
 const {upperStand}=require('../src/components/match/upperStand')
 
 test('upper seats keep their kits, change pose and rewind without another texture upload',t=>{
@@ -24,6 +25,7 @@ test('upper seats keep their kits, change pose and rewind without another textur
   engine.updateDynamicTexture=()=>{uploads++}
   const draw=upperStand(material,true,'#004BA0','#FFCB05')
   const sheet=material.emissiveTexture
+  assert.equal(sheet.wrapU,Texture.WRAP_ADDRESSMODE)
   assert.equal(sheet.uScale,9)
   const offsets=new Set()
   for(const [frame,poses] of crowds.entries()){
