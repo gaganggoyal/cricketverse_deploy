@@ -69,6 +69,39 @@ class TargetChecks(unittest.TestCase):
         self.assertEqual(xi.bowlers, ["id-A5", "id-A4", "id-A0", "id-A1", "id-A2"])
         self.assertEqual([p.id for p in xi.chasing[:3]], ["id-B8", "id-B4", "id-B0"])
 
+    def test_neutral_rates_keep_the_same_players_roles_and_fixed_rotation(self):
+        old = game(1, [ball(bowler=f"A{i}", runs=6) for i in range(6)])
+        xi = lineups_for(archive(old=old, new=game(2)), "WPL", [match("new.json")], {})["new.json"]
+        neutral = xi.neutral_rates()
+        self.assertEqual(xi.bowlers, neutral.bowlers)
+        self.assertFalse(neutral.auto_plan)
+        for original, control in zip(xi.defending + xi.chasing, neutral.defending + neutral.chasing):
+            bowling = original.bowl_avg is not None
+            self.assertEqual(control, replace(original, bat_avg=30, bat_sr=120,
+                                              bowl_avg=28 if bowling else None,
+                                              bowl_economy=8 if bowling else None))
+        self.assertNotEqual(xi.defending[0].bowl_avg, neutral.defending[0].bowl_avg)
+        self.assertNotEqual(xi.chasing[0].bat_sr, neutral.chasing[0].bat_sr)
+
+    def test_auto_plan_uses_the_same_xi_and_can_select_a_sixth_bowler(self):
+        old = game(1, [ball(bowler=f"A{i}") for i in range(6)])
+        xi = lineups_for(archive(old=old, new=game(2)), "IPL", [match("new.json")], {})["new.json"]
+        self.assertNotIn(xi.defending[5].id, xi.bowlers)
+        altered = replace(xi, defending=[*xi.defending[:5],
+                                        replace(xi.defending[5], bowl_economy=14, bowl_avg=55),
+                                        *xi.defending[6:]])
+        sides = {"fixed": xi, "fixed2": altered, "auto": replace(xi, auto_plan=True),
+                 "auto2": replace(altered, auto_plan=True)}
+        payload = {key: side.payload() for key, side in sides.items()}
+        self.assertEqual(dict(payload["fixed"], auto_plan=True), payload["auto"])
+        draws = list(scenarios("IPL", [match("new.json")], self.squads))
+        cases = [dict(c, fixture=key, target=1000) for key in sides for c in draws]
+        for results in (frontend_chases(cases, payload),
+                        [python_chase(c, {}, sides[c["fixture"]]) for c in cases]):
+            n = len(draws)
+            self.assertEqual(results[:n], results[n:2*n])
+            self.assertNotEqual(results[2*n:3*n], results[3*n:])
+
     def test_both_engines_use_fixture_batting_rates_on_identical_draws(self):
         data = archive(old=game(1, [ball(bowler=f"A{i}", runs=1) for i in range(5)]), new=game(2))
         xi = lineups_for(data, "IPL", [match("new.json")], {})["new.json"]

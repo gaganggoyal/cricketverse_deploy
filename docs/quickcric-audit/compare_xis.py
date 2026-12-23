@@ -2,7 +2,7 @@
 import argparse
 import json
 from collections import Counter
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from benchmark import PlayerStats, read_squads
@@ -16,11 +16,23 @@ class Lineup:
     defending: list
     chasing: list
     bowlers: list
+    auto_plan: bool = False
 
     def payload(self):
         def rows(xi):
             return [{k: v for k, v in asdict(p).items() if v is not None} for p in xi]
-        return dict(defending=rows(self.defending), chasing=rows(self.chasing), bowlers=self.bowlers)
+        return dict(defending=rows(self.defending), chasing=rows(self.chasing), bowlers=self.bowlers,
+                    auto_plan=self.auto_plan)
+
+    def neutral_rates(self):
+        # Keep roles, identities, entry order and the same 20-over plan.
+        # These are the priors in player(), before adding any observations.
+        def neutral(p):
+            bowler = p.bowl_avg is not None
+            return replace(p, bat_avg=30, bat_sr=120, bowl_avg=28 if bowler else None,
+                           bowl_economy=8 if bowler else None)
+        return replace(self, defending=list(map(neutral, self.defending)),
+                       chasing=list(map(neutral, self.chasing)), auto_plan=False)
 
 
 def player(record, league):
@@ -71,9 +83,14 @@ def compare(archive, league, years, squads):
     cases = [dict(case, fixture=m.fixture) for m in matches for case in scenarios(league, [m], squads)]
     current = [{k: v for k, v in case.items() if k != "fixture"} for case in cases]
     report("Frontend current", frontend_chases(current))
-    report("Frontend historical", frontend_chases(cases, {k: v.payload() for k, v in lineups.items()}))
     report("Python current", [python_chase(case, teams) for case in current])
-    report("Python historical", [python_chase(case, teams, lineups[case["fixture"]]) for case in cases])
+    for name, group in [
+        ("historical", lineups),
+        ("historical auto plan", {k: replace(v, auto_plan=True) for k, v in lineups.items()}),
+        ("historical neutral rates", {k: v.neutral_rates() for k, v in lineups.items()}),
+    ]:
+        report("Frontend " + name, frontend_chases(cases, {k: v.payload() for k, v in group.items()}))
+        report("Python " + name, [python_chase(case, teams, group[case["fixture"]]) for case in cases])
 
 
 def main():

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { pitchNames, timeNames } from '../src/components/setup/plan'
 import { FRANCHISE_BY_ID } from '../src/data/teams'
 import { advance, createGame, current, quickSetup, startChase } from '../src/game/engine'
+import { teamRoles } from '../src/game/roles'
 import type { League, PitchType, Player, Stadium, TimeOfPlay } from '../src/types'
 
 type Fixture = {
@@ -22,7 +23,7 @@ type PriorPlayer = Pick<Player, 'id' | 'name' | 'country' | 'roster_league' | 'r
   'bat_avg' | 'bat_sr' | 'bat_style' | 'bat_vs_spin' | 'bat_vs_pace' | 'bat_weakness' |
   'bowl_avg' | 'bowl_economy' | 'bowl_type' | 'bowl_variations' | 'stamina' |
   'form' | 'pressure_handling' | 'fitness'>
-type Lineup = { defending: PriorPlayer[], chasing: PriorPlayer[], bowlers: string[] }
+type Lineup = { defending: PriorPlayer[], chasing: PriorPlayer[], bowlers: string[], auto_plan?: boolean }
 
 function archiveSetup(lineup: Lineup, league: League) {
   const player = (p: PriorPlayer): Player => {
@@ -35,14 +36,17 @@ function archiveSetup(lineup: Lineup, league: League) {
   assert(team_a.length === 11 && team_b.length === 11, 'Expected two complete XIs')
   assert(new Set([...team_a, ...team_b].map(p => p.id)).size === 22, 'Duplicate historical player')
   assert(lineup.bowlers.length === 5 && new Set(lineup.bowlers).size === 5, 'Expected five bowlers')
+  assert(lineup.auto_plan === undefined || typeof lineup.auto_plan === 'boolean', 'Invalid plan flag')
   const bowling_plan_a = lineup.bowlers.map(player_id => {
     const p = team_a.find(p => p.id === player_id)
     assert(p && [p.bowl_avg, p.bowl_economy].every(rate =>
       typeof rate === 'number' && Number.isFinite(rate) && rate > 0), 'Missing defending bowler or rates')
     return { player_id, overs: 4 }
   })
-  return { team_a, team_b, batting_order_a: team_a, batting_order_b: team_b,
-    captain_a: team_a[0], captain_b: team_b[0], bowling_plan_a }
+  // Keep the keeper fixed even when every player has previously bowled.
+  const keeper_a = teamRoles({team_a, bowling_plan_a}, 'A').keeper
+  return { team_a, team_b, batting_order_a: team_a, batting_order_b: team_b, keeper_a,
+    captain_a: team_a[0], captain_b: team_b[0], bowling_plan_a: lineup.auto_plan ? [] : bowling_plan_a }
 }
 
 function replay(row: Fixture, index: number) {
@@ -76,8 +80,11 @@ function replay(row: Fixture, index: number) {
   const chase = startChase({ ...game, state: 'break', innings: [opening] })
   assert(current(chase).side === 'B' && current(chase).target === target, `${id}: invalid chase`)
   if (lineups && row.fixture) {
-    const { bowlers } = lineups[row.fixture]
-    assert.deepEqual(current(chase).schedule, Array(4).fill(bowlers).flat())
+    const { bowlers, auto_plan } = lineups[row.fixture]
+    const { schedule } = current(chase)
+    if (!auto_plan) assert.deepEqual(schedule, Array(4).fill(bowlers).flat())
+    assert(schedule.length === 20 && schedule.every((id, i) => id !== schedule[i - 1] &&
+      id !== chase.setup.keeper_a?.id && schedule.filter(b => b === id).length <= 4), 'Invalid rotation')
   }
   const { score, wickets, balls } = current(advance(chase, 'innings'))
   assert(score >= target || wickets === 10 || balls === 120, `${id}: incomplete chase`)

@@ -28,8 +28,9 @@ def python_chase(case, teams, lineup=None):
     random.seed(case["seed"])
     defending, chasing = ((lineup.defending, lineup.chasing) if lineup else
                           (teams[case["defending"]], teams[case["chasing"]]))
+    fixed = lineup and not lineup.auto_plan
     sim = CricketSimulator(defending, chasing, total_overs=20,
-                           bowling_schedules={"A": lineup.bowlers * 4} if lineup else None,
+                           bowling_schedules={"A": lineup.bowlers * 4} if fixed else None,
                            pitch=PitchType(case["pitch"]), time_of_play=TimeOfPlay(case["time"]))
     end = sim.simulate_innings("B", target=case["target"])
     return dict(runs=end["total"], wickets=end["wickets"], balls=end["balls"])
