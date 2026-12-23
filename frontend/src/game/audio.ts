@@ -2,7 +2,7 @@ import type { CommentaryLang } from '@/types'
 import { batting, current, nextBowler, remaining, result, type Delivery, type Game } from './engine'
 import { PLAYER_BY_ID } from '@/data/players'
 import { SIGNATURE_LINES } from '@/data/commentary'
-import { quietCrowd, setGroundLevel, unlockCrowd } from '@/lib/crowdSound'
+import { duckCrowd, quietCrowd, setGroundLevel, unlockCrowd } from '@/lib/crowdSound'
 import lines from '@/data/broadcast.json'
 import type { Cue } from './showcase'
 import { recordingId, recordingKeys, readVoice } from './recordings'
@@ -154,9 +154,21 @@ function deviceLine(lang:DeviceLang,call:Call,event?:Delivery) {
   return bank[(event?.variant??0)%bank.length]
 }
 
+function deliveryMix(call:Call,event?:Delivery) {
+  const major=event?.is_wicket||event?.outcome==='W'||event?.outcome==='6'||event?.winningBoundary||event?.cue==='saved'||
+    ['Bowled','LBW','Caught','Run out','Stumped','first','hat','6','shortSix','fifty','hundred','finish','defend','tie',
+      'show-bowled','show-win','show-catch','show-saved'].includes(call)
+  if(major)return {gain:1,rate:1.04}
+  if(['4','fullFour','show-drive'].includes(call))return {gain:.88,rate:1}
+  if(['0','1','2','3','WD','NB','B','LB','yorker','show-single','show-square','show-yorker'].includes(call))return {gain:.68,rate:1}
+  return {gain:1,rate:1}
+}
+
 export class Booth {
   private audio?: HTMLAudioElement
-  private spoken = false
+  private spoken?: SpeechSynthesisUtterance
+  private restoreCrowd?: ()=>void
+  private callGain=1
   private pending = false
   private generation = 0
   private loadId=0
@@ -213,7 +225,8 @@ export class Booth {
     this.commentary=Math.max(0,Math.min(1,voice))
     this.ground=Math.max(0,Math.min(1,ground))
     setGroundLevel(this.ground)
-    if(this.audio)this.audio.volume=this.commentary
+    if(this.audio)this.audio.volume=this.commentary*this.callGain
+    if(this.spoken)this.spoken.volume=this.commentary*this.callGain
     if(!this.commentary)this.stopCall()
   }
   // The next ball can have no lead-in. Discard an old call still waiting
@@ -221,29 +234,44 @@ export class Booth {
   dropPending() {
     if(this.pending)this.stopCall()
   }
+  private voiceStarted() {
+    this.pending=false
+    this.restoreCrowd??=duckCrowd()
+  }
+  private voiceStopped() {
+    this.restoreCrowd?.()
+    this.restoreCrowd=undefined
+  }
   stopCall() {
     this.generation++
     this.pending=false
-    this.audio?.pause()
+    this.voiceStopped()
+    if(this.audio){
+      this.audio.onended=this.audio.onpause=this.audio.onwaiting=this.audio.onplaying=this.audio.onerror=null
+      this.audio.pause()
+    }
     if(this.objectURL)URL.revokeObjectURL(this.objectURL)
     this.objectURL=undefined
     if(this.spoken){
       try { window.speechSynthesis?.cancel() } catch { /* Device speech service disconnected. */ }
     }
-    this.spoken=false
+    this.spoken=undefined
   }
   mute() {
     this.stopCall()
     quietCrowd()
   }
-  say(lang: CommentaryLang, call: Call, context?:Delivery|Game, speed=1) {
+  say(lang: CommentaryLang, call: Call, context?:Delivery|Game, speed=1, onEnd?:()=>void) {
     if(this.disposed||!this.commentary)return
     this.stopCall()
     const generation=this.generation
+    const event=context&&'innings' in context?undefined:context
+    const mix=deliveryMix(call,event)
+    this.callGain=mix.gain
     if(lang==='en'){
       // Only a delivery chooses the saved variant on the scorecard. Lead-ins
       // and results retain their seeded English recordings.
-      const stem=this.stem(call,context&&'innings' in context?undefined:context)
+      const stem=this.stem(call,event)
       const id=recordingId(stem)
       this.pending=true
       const play=async(blob?:Blob)=>{
@@ -252,10 +280,36 @@ export class Booth {
           const audio=this.audio ??= new Audio()
           if(blob)this.objectURL=URL.createObjectURL(blob)
           audio.src=this.objectURL??'/commentary/'+stem+'.mp3'
-          audio.volume=this.commentary
-          audio.playbackRate=speed>1?1.22:1
+          audio.volume=this.commentary*this.callGain
+          // Let pitch rise with the small pace lift on big English calls.
+          // Preserve studio performances and keep fast playback intelligible.
+          const fast=speed>1
+          audio.preservesPitch=fast||!!blob||mix.rate===1
+          audio.playbackRate=fast?1.22:blob?1:mix.rate
           await audio.play()
-          if(generation===this.generation)this.pending=false
+          if(generation!==this.generation)return
+          if(!audio.paused)this.voiceStarted()
+          audio.onpause=()=>{
+            if(generation===this.generation&&audio.paused!==false)this.voiceStopped()
+          }
+          audio.onwaiting=()=>{
+            if(generation!==this.generation||audio.readyState>=audio.HAVE_FUTURE_DATA)return
+            this.voiceStopped()
+            this.pending=true
+          }
+          audio.onplaying=()=>{
+            if(generation===this.generation&&!audio.paused)this.voiceStarted()
+          }
+          audio.onended=()=>{
+            if(generation!==this.generation||audio.ended===false)return
+            this.stopCall()
+            onEnd?.()
+          }
+          audio.onerror=()=>{
+            if(generation!==this.generation)return
+            this.stopCall()
+            this.error('Audio unavailable. Tap the speaker to retry.')
+          }
         } catch {
           if(generation!==this.generation)return
           if(blob){
@@ -264,7 +318,7 @@ export class Booth {
             this.objectURL=undefined
             void play()
           } else {
-            this.pending=false
+            this.stopCall()
             this.error('Audio unavailable. Tap the speaker to retry.')
           }
         }
@@ -286,8 +340,8 @@ export class Booth {
     if(!text) return
     const failed=()=>{
       if(generation!==this.generation)return
-      this.spoken=false
-      this.pending=false
+      this.spoken=undefined
+      this.stopCall()
       this.error('Check the '+(lang==='hi'?'Hindi':'Punjabi')+' voice on this device. English audio is built in.')
     }
     try {
@@ -297,8 +351,8 @@ export class Booth {
         return
       }
       const utterance=new SpeechSynthesisUtterance(text)
-      utterance.volume=this.commentary
-      utterance.rate=speed>1?1.22:1
+      utterance.volume=this.commentary*this.callGain
+      utterance.rate=speed>1?1.22:mix.rate
       utterance.lang=lang+'-IN'
       // Some engines read an unsupported script with their default voice.
       // An empty list is normal while the device is discovering voices.
@@ -309,15 +363,16 @@ export class Booth {
         if(!voice)return failed()
         utterance.voice=voice
       }
-      utterance.onstart=()=>{if(generation===this.generation)this.pending=false}
+      utterance.onstart=utterance.onresume=()=>{if(generation===this.generation)this.voiceStarted()}
+      utterance.onpause=()=>{if(generation===this.generation)this.voiceStopped()}
       utterance.onend=()=>{
         if(generation!==this.generation)return
-        this.pending=false
-        this.spoken=false
+        this.spoken=undefined
+        this.stopCall()
       }
       utterance.onerror=failed
       this.pending=true
-      this.spoken=true
+      this.spoken=utterance
       synth.speak(utterance)
     } catch { failed() }
   }

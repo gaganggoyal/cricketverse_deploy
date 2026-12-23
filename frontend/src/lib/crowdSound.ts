@@ -3,6 +3,8 @@ type Track = {source: AudioBufferSourceNode; level: GainNode}
 type Mix = {
   ctx: AudioContext
   output: GainNode
+  recordings: GainNode
+  voice?: symbol
   bed?: Track
   swell?: Track
   stopBed?: ReturnType<typeof setTimeout>
@@ -41,7 +43,7 @@ function track(bus:Mix,buffer:AudioBuffer) {
   const source=bus.ctx.createBufferSource(),level=bus.ctx.createGain()
   source.buffer=buffer
   source.connect(level)
-  level.connect(bus.output)
+  level.connect(bus.recordings)
   level.gain.value=0
   source.onended=()=>{
     source.disconnect()
@@ -81,6 +83,21 @@ export function setGroundLevel(volume:number) {
   if(mix)fade(mix.output,Math.max(0,Math.min(1,volume)),.055)
 }
 
+// Lower only the recorded terraces and cheers while a voice is audible.
+// Bat and stump sounds keep their transients. The user's stadium slider
+// remains upstream of the speakers and never needs to be restored.
+export function duckCrowd() {
+  const bus=mix
+  if(!bus)return
+  const voice=bus.voice=Symbol()
+  fade(bus.recordings,.54,.065)
+  return ()=>{
+    if(bus!==mix||bus.voice!==voice)return
+    bus.voice=undefined
+    fade(bus.recordings,1,.26)
+  }
+}
+
 export function unlockCrowd(volume=1) {
   try {
     if(!mix||mix.ctx.state==='closed'){
@@ -88,7 +105,9 @@ export function unlockCrowd(volume=1) {
       const output=ctx.createGain()
       output.gain.value=volume
       output.connect(ctx.destination)
-      mix={ctx,output,active:false,take:0}
+      const recordings=ctx.createGain()
+      recordings.connect(output)
+      mix={ctx,output,recordings,active:false,take:0}
     }
     const bus=mix
     // Let a big finish ring out until the next manual ball or replay.
