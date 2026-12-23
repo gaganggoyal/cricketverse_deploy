@@ -41,10 +41,53 @@ function sameXI(order: Player[] = [], ids: string[]) {
     order.every(p => ids.includes(p.id))
 }
 
-function validPlan(plan: BowlerAllocation[] = [], team: Player[], overs: number, cap: number) {
-  return plan.every(x => team.some(p => p.id === x.player_id) && Number.isInteger(x.overs) && x.overs > 0 && x.overs <= cap) &&
-    new Set(plan.map(x => x.player_id)).size === plan.length &&
-    plan.reduce((total, x) => total + x.overs, 0) === overs
+// A substitution only invalidates the departing player's assignments. Keep
+// the other batters in order and place new players at the end for review.
+export function editXI(s: Draft, side: 'a' | 'b', players: Player[], name: string): Draft {
+  const selected = (p?: Player | null) => players.find(x => x.id === p?.id) ?? null
+  const batting = (s[`batting_order_${side}`] ?? []).filter(selected)
+  if (batting.length) batting.push(...players.filter(p => !batting.some(b => b.id === p.id)))
+  return {
+    ...s,
+    [`team_${side}`]: players,
+    [`team_${side}_name`]: name,
+    [`captain_${side}`]: selected(s[`captain_${side}`]),
+    [`vice_captain_${side}`]: selected(s[`vice_captain_${side}`]),
+    [`keeper_${side}`]: selected(s[`keeper_${side}`]),
+    [`batting_order_${side}`]: batting,
+    [`bowling_order_${side}`]: s[`bowling_order_${side}`]?.filter(selected),
+    [`bowling_plan_${side}`]: s[`bowling_plan_${side}`]?.filter(x => players.some(p => p.id === x.player_id)),
+    toss_winner: null, toss_decision: null,
+  }
+}
+
+// The roles and overs screens both read the saved allocations. Discard only
+// rows the controls cannot edit and keep partial, legal assignments intact.
+export function recoverAllocations(s: Draft): Draft {
+  const cap = s.format && MAX_OVERS_PER_BOWLER[s.format]
+  const total = s.total_overs
+  if (!cap || !total) return s
+  const recover = (plan: BowlerAllocation[] | undefined, team: Player[] = []) => {
+    if (plan === undefined) return plan
+    if (!Array.isArray(plan) || !Array.isArray(team)) return []
+    if (!plan.length) return plan
+    let remaining = total
+    const unused = new Set(team.map(p => p.id))
+    const kept = plan.filter(row => {
+      if (!row || !Number.isInteger(row.overs) || row.overs <= 0 || row.overs > cap ||
+        row.overs > remaining || !unused.has(row.player_id)) return false
+      unused.delete(row.player_id)
+      remaining -= row.overs
+      return true
+    })
+    return kept.length === plan.length ? plan : kept
+  }
+  const a = recover(s.bowling_plan_a, s.team_a), b = recover(s.bowling_plan_b, s.team_b)
+  return a === s.bowling_plan_a && b === s.bowling_plan_b ? s : {...s, bowling_plan_a: a, bowling_plan_b: b}
+}
+
+function completePlan(plan: BowlerAllocation[] = [], keeper: Player, overs: number) {
+  return !plan.some(x => x.player_id === keeper.id) && plan.reduce((total, x) => total + x.overs, 0) === overs
 }
 
 function validRoles(roles: TeamRoles, captain?: Player | null, vice?: Player | null, keeper?: Player | null) {
@@ -59,7 +102,6 @@ function fillOvers(plan: BowlerAllocation[] = [], bowlers: Player[], overs: numb
   const kept = plan.filter(x => bowlers.some(p => x.player_id === p.id))
   let left = overs - kept.reduce((sum, x) => sum + x.overs, 0)
   const defaults = autoAssignOvers(bowlers, cap, overs)
-  if (left < 0 || !validPlan(kept, bowlers, overs - left, cap)) return defaults
   const totals = new Map(kept.map(x => [x.player_id, x.overs]))
   for (const x of defaults) {
     if (!left) break
@@ -78,19 +120,20 @@ export function availableStage(s: Draft) {
       !s.pitch || !pitchNames[s.pitch] || !s.time_of_play || !timeNames[s.time_of_play]) return 0
   if (squadIssue(s)) return 1
   const a = s.team_a!, b = s.team_b!
-  const rolesA = teamRoles(s, 'A'), rolesB = teamRoles(s, 'B')
+  const draft = recoverAllocations(s)
+  const rolesA = teamRoles(draft, 'A'), rolesB = teamRoles(draft, 'B')
   if (!validRoles(rolesA, s.captain_a, s.vice_captain_a, s.keeper_a) ||
       !validRoles(rolesB, s.captain_b, s.vice_captain_b, s.keeper_b)) return 2
   if (!sameXI(s.batting_order_a, a.map(p => p.id)) || !sameXI(s.batting_order_b, b.map(p => p.id))) return 3
-  const cap = MAX_OVERS_PER_BOWLER[s.format]
-  if (!validPlan(s.bowling_plan_a, a.filter(p => p !== rolesA.keeper), s.total_overs, cap) ||
-      !validPlan(s.bowling_plan_b, b.filter(p => p !== rolesB.keeper), s.total_overs, cap)) return 4
+  if (draft !== s || !completePlan(s.bowling_plan_a, rolesA.keeper, s.total_overs) ||
+      !completePlan(s.bowling_plan_b, rolesB.keeper, s.total_overs)) return 4
   if (!sameXI(s.bowling_order_a, s.bowling_plan_a!.map(x => x.player_id)) ||
       !sameXI(s.bowling_order_b, s.bowling_plan_b!.map(x => x.player_id))) return 5
   return 7
 }
 
-export function fillLineups(s: Draft): MatchSetup {
+export function fillLineups(input: Draft): MatchSetup {
+  const s = recoverAllocations(input)
   if (availableStage(s) < 2) throw Error('Complete match conditions and teams first.')
   const overs = s.total_overs!, cap = MAX_OVERS_PER_BOWLER[s.format!]
   function fill(side: 'A' | 'B', team: Player[], batting?: Player[], plan?: BowlerAllocation[], order?: Player[]) {
@@ -116,6 +159,6 @@ export function fillLineups(s: Draft): MatchSetup {
     captain_a: a.captain, captain_b: b.captain, vice_captain_a: a.viceCaptain, vice_captain_b: b.viceCaptain,
     keeper_a: a.keeper, keeper_b: b.keeper, batting_order_a: a.batting, batting_order_b: b.batting,
     bowling_plan_a: a.allocations, bowling_plan_b: b.allocations, bowling_order_a: a.bowling, bowling_order_b: b.bowling,
-    toss_winner: null, toss_decision: null,
+    toss_winner: s.toss_winner ?? null, toss_decision: s.toss_decision ?? null,
   }
 }

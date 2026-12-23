@@ -126,12 +126,21 @@ function wizard(t){
   const change=(element,value)=>act(()=>element.props.onChange({target:{value,checked:value}}))
   const find=props=>view.root.findByProps(props)
   const next=(label,step)=>{ click(label); render(step) }
-  const flip=async(wins)=>{
+  const reload=async step=>{
+    act(()=>view.unmount())
+    view=undefined
+    const saved=memory.get('quickcric-setup')
+    store.getState().reset()
+    memory.set('quickcric-setup',saved)
+    await store.persist.rehydrate()
+    render(step)
+  }
+  const flip=async(wins,finish=true)=>{
     const rng=Math.random
     Math.random=()=>wins?.1:.9
     try {
       click('Heads')
-      await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10))})
+      if(finish)await act(async()=>{await new Promise(resolve=>setTimeout(resolve,10))})
     } finally {Math.random=rng}
   }
   const launch=()=>{
@@ -143,7 +152,7 @@ function wizard(t){
   render(7)
   assert.equal(route,'/setup')
   render(0)
-  return {render,find,button,click,change,next,flip,launch,root:()=>view.root}
+  return {render,find,button,click,change,next,reload,flip,launch,root:()=>view.root}
 }
 
 test('offline fixture to review, camera, winning toss, launch and first over',async t=>{
@@ -286,6 +295,111 @@ test('keyboard team search blocks overlapping squads and supports replacing a si
   assert.equal(button('Choose roles').props.disabled,false)
 })
 
+test('a substitution survives Back and reload with the remaining roles, orders and quotas intact',async t=>{
+  const {next,click,find,change,reload,button}=wizard(t)
+  next('Build teams',1)
+  click('IPL · MI vs CSK')
+  next('Auto-fill & review',6)
+  next('Roles',2)
+  const xi=draft().team_a
+  change(find({id:'captain-A'}),xi[3].id)
+  next('Batting order',3)
+  change(find({'aria-label':xi[3].name+' position'}),'0')
+  next('Bowling',5)
+  const opener=draft().bowling_order_a[1]
+  change(find({'aria-label':opener.name+' position'}),'0')
+  next('Review match',6)
+  const before=draft()
+  const removed=before.bowling_order_a.at(-1)
+  next('Teams',1)
+  click('Remove '+removed.name)
+  next('Back',0)
+  next('Build teams',1)
+  await reload(1)
+  assert.equal(button('Choose roles').props.disabled,true)
+  const search=find({'aria-label':'Your XI player search'})
+  change(search,'Sunil Narine')
+  act(()=>search.props.onKeyDown({key:'Enter',preventDefault(){}}))
+  const after=draft()
+  assert.equal(after.team_a.at(-1).name,'Sunil Narine')
+  assert.equal(after.captain_a.id,xi[3].id)
+  assert.equal(after.keeper_a.id,before.keeper_a.id)
+  assert.equal(after.vice_captain_a.id,before.vice_captain_a.id)
+  assert.deepEqual(after.batting_order_a.map(p=>p.id),
+    [...before.batting_order_a.filter(p=>p.id!==removed.id).map(p=>p.id),after.team_a.at(-1).id])
+  assert.deepEqual(after.bowling_order_a.map(p=>p.id),before.bowling_order_a.slice(0,-1).map(p=>p.id))
+  assert.deepEqual(after.bowling_plan_a,before.bowling_plan_a.filter(x=>x.player_id!==removed.id))
+  assert.equal(availableStage(after),4)
+  next('Auto-fill & review',6)
+  assert.equal(draft().bowling_order_a[0].id,opener.id)
+  assert.equal(availableStage(draft()),7)
+})
+
+test('a damaged saved allocation keeps valid quotas and lets the player finish assigning overs',async t=>{
+  const {next,click,reload,button}=wizard(t)
+  next('Build teams',1)
+  click('IPL · MI vs CSK')
+  next('Auto-fill & review',6)
+  next('Overs',4)
+  const saved=JSON.parse(memory.get('quickcric-setup'))
+  const setup=saved.state.setup
+  const [first,...rest]=setup.bowling_plan_a
+  setup.bowling_plan_a=[...rest,null,rest[0],{...first,player_id:'gone'},{...first,overs:1.5},{...first,overs:5}]
+  setup.bowling_plan_b={invalid:true}
+  memory.set('quickcric-setup',JSON.stringify(saved))
+  await reload(4)
+  assert.deepEqual(draft().bowling_plan_a,rest)
+  assert.equal(button('Bowling order').props.disabled,true)
+  const name=setup.team_a.find(p=>p.id===first.player_id).name
+  for(let n=0;n<first.overs;n++)click('Add over to '+name)
+  next('Bowling order',5)
+  next('Review match',6)
+  assert.equal(availableStage(draft()),7)
+})
+
+test('the toss survives refresh before and after a decision and a return to review',async t=>{
+  const {next,click,flip,reload,button,launch}=wizard(t)
+  next('Build teams',1)
+  click('IPL · MI vs CSK')
+  next('Auto-fill & review',6)
+  next('Go to toss',7)
+  await flip(true,false)
+  assert.equal(button('Bowl first'),undefined)
+  await reload(7)
+  assert.equal(button('Heads'),undefined)
+  click('Bowl first')
+  next('Review',6)
+  click('Field')
+  next('Go to toss',7)
+  await reload(7)
+  assert.equal(button('Heads'),undefined)
+  const game=launch()
+  assert.equal(game.setup.toss_winner,'A')
+  assert.equal(game.setup.toss_decision,'bowl')
+  assert.equal(game.setup.opening_camera,'Field')
+})
+
+test('a lost toss stays decided on refresh and a changed XI gets a new toss',async t=>{
+  const {next,click,flip,reload,button,find,change}=wizard(t)
+  next('Build teams',1)
+  click('WPL · MI-W vs DC-W')
+  next('Auto-fill & review',6)
+  next('Go to toss',7)
+  await flip(false)
+  await reload(7)
+  assert.equal(button('Heads'),undefined)
+  assert.ok(button('Start match'))
+  assert.equal(draft().toss_winner,'B')
+  next('Teams',1)
+  const search=find({'aria-label':'Opposition team search'})
+  change(search,'Gujarat Giants')
+  act(()=>search.props.onKeyDown({key:'Enter',preventDefault(){}}))
+  next('Auto-fill & review',6)
+  next('Go to toss',7)
+  assert.ok(button('Heads'))
+  assert.equal(button('Start match'),undefined)
+})
+
 test('phone Enter selects an unambiguous team and respects overlapping squads and composition',t=>{
   const {next,find,change}=wizard(t)
   next('Build teams',1)
@@ -306,4 +420,39 @@ test('phone Enter selects an unambiguous team and respects overlapping squads an
   change(away,'Kolkata')
   enter(away)
   assert.equal(draft().team_b.length,11)
+})
+
+test('revisiting match conditions keeps the toss until the venue, pitch, time or format changes',async t=>{
+  const {next,click,find,change,flip,button,reload}=wizard(t)
+  next('Build teams',1)
+  click('IPL · MI vs CSK')
+  next('Auto-fill & review',6)
+  next('Go to toss',7)
+  await flip(false)
+  next('Match',0)
+  await reload(0)
+  act(()=>store.getState().setStadium({...draft().stadium}))
+  next('Build teams',1)
+  next('Auto-fill & review',6)
+  next('Go to toss',7)
+  assert.ok(button('Start match'))
+  assert.equal(draft().toss_winner,'B')
+  assert.equal(draft().toss_decision,'bowl')
+  for (const edit of [
+    () => change(find({id:'setup-ground'}),'s1'), // Same pitch as the default ground.
+    () => change(find({id:'setup-pitch'}),'spin'),
+    () => click('Afternoon'),
+    () => act(()=>find({children:'T5'}).parent.props.onClick()),
+  ]) {
+    next('Match',0)
+    edit()
+    next('Build teams',1)
+    next('Auto-fill & review',6)
+    next('Go to toss',7)
+    await reload(7)
+    assert.ok(button('Heads'))
+    assert.equal(button('Start match'),undefined)
+    await flip(true)
+    click('Bat first')
+  }
 })

@@ -50,6 +50,10 @@ const draftStorage = createJSONStorage<SetupStore>(() => ({
   },
 }))
 
+// The Match screen saves every field again on Next. A toss decision depends
+// on the playing conditions, so clear it only when one actually changes.
+const clearedToss = { toss_winner: undefined, toss_decision: undefined }
+
 // Keep drafts in this tab across reloads and sign-in round trips.
 export const useSetupStore = create<SetupStore>()(persist((set) => ({
   step: 0,
@@ -57,13 +61,17 @@ export const useSetupStore = create<SetupStore>()(persist((set) => ({
   setStep: (step) => set({ step }),
   setFormat: (format, total_overs) =>
     set((s) => ({ setup: { ...s.setup, format: format as MatchSetup['format'], total_overs,
+      ...(format === s.setup.format && total_overs === s.setup.total_overs ? {} : clearedToss),
       ...(total_overs === s.setup.total_overs ? {} : {bowling_plan_a:[],bowling_plan_b:[],bowling_order_a:[],bowling_order_b:[]}) } })),
   setStadium: (stadium) =>
-    set((s) => ({ setup: { ...s.setup, stadium } })),
+    set(({ setup }) => ({ setup: { ...setup, stadium,
+      ...(stadium.id === setup.stadium?.id && stadium.dew_factor === setup.stadium?.dew_factor ? {} : clearedToss) } })),
   setPitch: (pitch) =>
-    set((s) => ({ setup: { ...s.setup, pitch: pitch as any } })),
+    set(({ setup }) => ({ setup: { ...setup, pitch: pitch as MatchSetup['pitch'],
+      ...(pitch === setup.pitch ? {} : clearedToss) } })),
   setTimeOfPlay: (time_of_play) =>
-    set((s) => ({ setup: { ...s.setup, time_of_play: time_of_play as any } })),
+    set(({ setup }) => ({ setup: { ...setup, time_of_play: time_of_play as MatchSetup['time_of_play'],
+      ...(time_of_play === setup.time_of_play ? {} : clearedToss) } })),
   setTeamA: (team_a, team_a_name) =>
     set((s) => ({ setup: { ...s.setup, team_a, captain_a:null, vice_captain_a:null, keeper_a:null,
       batting_order_a:[], bowling_plan_a:[], bowling_order_a:[], ...(team_a_name !== undefined ? { team_a_name } : {}) } })),
@@ -86,7 +94,7 @@ export const useSetupStore = create<SetupStore>()(persist((set) => ({
   setBowlingOrderA: (bowling_order_a) => set((s) => ({ setup: { ...s.setup, bowling_order_a } })),
   setBowlingOrderB: (bowling_order_b) => set((s) => ({ setup: { ...s.setup, bowling_order_b } })),
   setToss: (toss_winner, toss_decision) => set((s) => ({ setup: { ...s.setup, toss_winner, toss_decision } })),
-  clearToss: () => set((s) => ({ setup: { ...s.setup, toss_winner: undefined, toss_decision: undefined } })),
+  clearToss: () => set((s) => ({ setup: { ...s.setup, ...clearedToss } })),
   // "Build a new match" after a finished game: keep the match conditions
   // (format/stadium/pitch/time) so the user lands straight on team
   // selection, but clear every team-specific choice — stale teams, orders

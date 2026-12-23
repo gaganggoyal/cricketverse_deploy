@@ -4,16 +4,19 @@ import { usePathname, useRouter } from 'next/navigation'
 import { ArrowLeft, ArrowRight, Check, LoaderCircle } from 'lucide-react'
 import { useSetupStore, useSetupUnsaved } from '@/lib/store'
 import { Brand } from '@/components/arena/Brand'
-import { availableStage, stages } from './plan'
+import { availableStage, recoverAllocations, stages } from './plan'
 
 export function SetupGate({ children }: { children: React.ReactNode }) {
   const router = useRouter()
   const path = usePathname()
   const index = stages.findIndex(([, href]) => href === path)
-  const allowed = useSetupStore(s => availableStage(s.setup))
+  const allowed = useSetupStore(({ setup }) => recoverAllocations(setup) === setup ? availableStage(setup) : -1)
   useEffect(() => {
     // Read again after session hydration to avoid redirecting a restored draft.
-    const latest = availableStage(useSetupStore.getState().setup)
+    const draft = useSetupStore.getState().setup
+    const setup = recoverAllocations(draft)
+    if (setup !== draft) useSetupStore.setState({ setup })
+    const latest = availableStage(setup)
     if (index > latest) router.replace(stages[latest][1])
   }, [index, allowed, router])
   return index > allowed ? <p className="setup-wrap py-12" role="status">Checking your match…</p> : children

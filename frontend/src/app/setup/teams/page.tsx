@@ -7,7 +7,7 @@ import { WizardHeader, WizardFooter } from '@/components/setup/WizardShell'
 import { SearchDropdown } from '@/components/setup/SearchDropdown'
 import { TeamShirt } from '@/components/setup/TeamShirt'
 import { kits, matchKits } from '@/game/kits'
-import { fillLineups, squadIssue } from '@/components/setup/plan'
+import { editXI, fillLineups, squadIssue } from '@/components/setup/plan'
 import { ALL_PLAYERS, PLAYER_BY_ID } from '@/data/players'
 import { FRANCHISES, FRANCHISE_BY_ID } from '@/data/teams'
 import type { Player, Franchise } from '@/types'
@@ -30,7 +30,7 @@ function PlayerProfile({ player }: { player: Player }) {
 }
 
 function TeamPicker({ side }: { side: 'a' | 'b' }) {
-  const { setup, setTeamA, setTeamB, setKit } = useSetupStore()
+  const { setup, setTeamA, setTeamB, setKit, clearToss } = useSetupStore()
   const players = (side === 'a' ? setup.team_a : setup.team_b) ?? []
   const strip = matchKits(setup)
   const colour = side === 'a' ? strip.A : strip.B
@@ -38,10 +38,19 @@ function TeamPicker({ side }: { side: 'a' | 'b' }) {
   const teamName = (side === 'a' ? setup.team_a_name : setup.team_b_name) ?? ''
   const setTeam = side === 'a' ? setTeamA : setTeamB
   const label = side === 'a' ? 'Your XI' : 'Opposition'
-  const [custom, setCustom] = useState(!!players.length && !FRANCHISES.some(f => franchiseName(f) === teamName))
+  const [custom, setCustom] = useState(() => !!(players.length || teamName) && !FRANCHISES.some(f =>
+    franchiseName(f) === teamName && players.length === 11 && players.every((p, i) => f.playerIds[i] === p.id)))
   const unavailable = (p: Player) => opponents.some(x => p.name === x.name || p.id === x.id)
   const disabled = (p: Player) => unavailable(p) || players.some(x => x.name === p.name || x.id === p.id)
   const bowling = players.filter(p => p.role === 'Bowler' || p.role === 'All-rounder').length
+
+  function replaceTeam(next: Player[], name: string) {
+    const unchanged = next.length === players.length && next.every(p => players.some(x => x.id === p.id))
+    if (unchanged && name === teamName) return
+    if (!unchanged && setup.toss_winner) clearToss()
+    setTeam(next, name)
+    setKit(side)
+  }
 
   return <section className="setup-card">
     <h2>{label}<span>{players.length} / 11</span></h2>
@@ -58,7 +67,7 @@ function TeamPicker({ side }: { side: 'a' | 'b' }) {
         items={ALL_PLAYERS} getKey={p => p.id} getLabel={p => p.name}
         getSubLabel={p => p.role + ' · ' + p.country} label={label + ' player search'} placeholder="Search by player, role or country"
         renderIcon={p => <span>{p.flag_emoji}</span>}
-        onSelect={p => setTeam([...players, p], teamName || label)}
+        onSelect={p => useSetupStore.setState({setup: editXI(setup, side, [...players, p], teamName || label)})}
         isDisabled={disabled} /> :
         <p className="setup-hint">Remove a player to make a substitution.</p>}
     </> : <SearchDropdown
@@ -66,13 +75,13 @@ function TeamPicker({ side }: { side: 'a' | 'b' }) {
       getSubLabel={f => f.league + ' · ' + f.short_name}
       label={label + ' team search'} placeholder="Select an IPL or WPL team"
       renderIcon={f => <span className="setup-colour" style={{ background: f.color }} />}
-      onSelect={f => { setTeam(roster(f), franchiseName(f)); setKit(side) }}
+      onSelect={f => replaceTeam(roster(f), franchiseName(f))}
       isDisabled={f => roster(f).some(unavailable)}
       disabledLabel="Player overlap" />}
     {players.length > 0 && <>
       <div className="setup-roster">
         <strong>{teamName || label}</strong>
-        <button onClick={() => { setTeam([], ''); setKit(side) }}>Clear XI</button>
+        <button onClick={() => replaceTeam([], '')}>Clear XI</button>
       </div>
       <div className="setup-kit">
         <TeamShirt colour={colour} />
@@ -96,7 +105,7 @@ function TeamPicker({ side }: { side: 'a' | 'b' }) {
           <span>{i + 1}</span>
           <PlayerProfile player={p} />
           <button aria-label={'Remove ' + p.name} onClick={() => {
-            setTeam(players.filter(x => x.id !== p.id))
+            useSetupStore.setState({setup: editXI(setup, side, players.filter(x => x.id !== p.id), teamName)})
             setCustom(true)
           }}><X size={16} /></button>
         </li>)}
