@@ -1,17 +1,18 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { createGame, quickSetup, advance, bowl, current, startChase, options, setBowler } = require('../src/game/engine')
-const { persisted, remember } = require('../src/game/save')
+const { persisted, remember, saveGame } = require('../src/game/save')
 const data = new Map()
 const prefix = 'quickcric.tv.'
 const index = prefix+'recent'
 const game = id => createGame(quickSetup(),id,83)
 let blocked=false
+test.beforeEach(()=>{blocked=false})
 global.localStorage = {
   get length(){return data.size},
   key:i=>[...data.keys()][i],
   getItem:key=>data.get(key)??null,
-  setItem(key,value){if(blocked)throw Error('Quota exceeded');data.set(key,value)},
+  setItem(key,value){if(blocked===true||blocked===key)throw Error('Quota exceeded');data.set(key,value)},
   removeItem:key=>data.delete(key),
 }
 test('malformed JSON and incomplete games cannot hide an older match',()=>{
@@ -59,6 +60,155 @@ test('renewed and completed saves from another tab take precedence over a stale 
   data.set(prefix+g.id,JSON.stringify(end))
   assert.equal(persisted(g.id).state,'complete')
   assert.equal(persisted(),null)
+})
+
+test('a stale tab cannot rewrite extras, the interval, a new chase or a result even after skipping ahead',()=>{
+  data.clear()
+  const first=game('stale')
+  assert.ok(remember(first))
+  const finish=g=>advance(g,'innings')
+  for(const play of [g=>bowl(g,()=>.001),finish,startChase,bowl,finish]){
+    const stale=persisted(first.id)
+    const next=play(persisted(first.id))
+    assert.equal(saveGame(next),'saved')
+    const before=new Map(data)
+    assert.equal(saveGame(stale),'conflict')
+    assert.equal(remember(stale),false)
+    assert.equal(saveGame(finish(startChase(finish(stale)))),'conflict')
+    assert.deepEqual(data,before)
+    assert.deepEqual(persisted(first.id),JSON.parse(JSON.stringify(next)))
+  }
+  assert.equal(persisted(),null)
+})
+
+test('tactics and opening bowler changes persist between deliveries and defeat stale play',()=>{
+  data.clear()
+  const opening=game('captain')
+  assert.ok(remember(opening))
+  const stale=persisted(opening.id)
+  const attacking={...opening,tactics:{...opening.tactics,intent:'Attack'}}
+  assert.ok(remember(attacking))
+  const alternative=options(attacking).find(p=>p.id!==current(attacking).schedule[0])
+  const switched=setBowler(attacking,alternative.id)
+  assert.ok(remember(switched))
+  assert.equal(saveGame(bowl(stale)),'conflict')
+  const loaded=persisted(opening.id)
+  assert.equal(loaded.tactics.intent,'Attack')
+  assert.equal(current(loaded).schedule[0],alternative.id)
+  const over=advance(loaded,'over')
+  assert.ok(remember(over))
+  assert.equal(remember(loaded),false)
+  assert.ok(remember(over))
+  assert.ok(remember(advance(over,'innings')))
+  assert.equal(persisted(opening.id).state,'break')
+})
+
+test('an unsaved score stays playable until the saved match changes in another tab',()=>{
+  data.clear()
+  const other=game('earlier')
+  assert.ok(remember(other))
+  const first=game('quota')
+  assert.ok(remember(first))
+  const pending=bowl(first)
+  blocked=true
+  assert.equal(saveGame(pending),'unavailable')
+  assert.deepEqual(persisted(),pending)
+  assert.deepEqual(persisted(first.id),pending)
+  const end=advance(startChase(advance(first,'innings')),'innings')
+  data.set(prefix+first.id,JSON.stringify(end))
+  assert.equal(persisted().id,other.id)
+  assert.equal(persisted(first.id).state,'complete')
+  blocked=false
+  assert.equal(saveGame(bowl(pending)),'conflict')
+  assert.equal(persisted(first.id).state,'complete')
+})
+
+test('a pending result hides its own older score from Resume while storage is full',()=>{
+  data.clear()
+  const other=game('older')
+  const chase=startChase(advance(game('unfinished'),'innings'))
+  assert.ok(remember(other))
+  assert.ok(remember(chase))
+  blocked=true
+  assert.equal(remember(advance(chase,'innings')),false)
+  assert.equal(persisted().id,other.id)
+  assert.equal(persisted(chase.id).state,'complete')
+  blocked=false
+  assert.ok(remember(persisted(chase.id)))
+})
+
+test('an index failure leaves no orphan or eviction, reports failure and permits retry',()=>{
+  data.clear()
+  for(let i=0;i<8;i++)assert.ok(remember(game('g'+i)))
+  const before=new Map(data)
+  const ninth=bowl(game('ninth'))
+  blocked=index
+  assert.equal(saveGame(ninth),'unavailable')
+  assert.deepEqual(data,before)
+  assert.deepEqual(persisted(),ninth)
+  blocked=false
+  assert.ok(remember(persisted(ninth.id)))
+  assert.equal(JSON.parse(data.get(index))[0],ninth.id)
+  assert.equal(persisted('g0'),null)
+
+  // This game is already in the index. Keep the new delivery even if
+  // moving the match to the top of the list fails.
+  const updated=bowl(persisted('g1'))
+  blocked=index
+  assert.equal(remember(updated),false)
+  assert.equal(JSON.parse(data.get(prefix+'g1')).innings[0].events.length,1)
+  assert.deepEqual(persisted(),updated)
+  blocked=false
+  assert.ok(remember(persisted('g1')))
+  assert.equal(JSON.parse(data.get(index))[0],'g1')
+})
+
+test('an overlapping save cannot evict a match just promoted in another tab',t=>{
+  data.clear()
+  for(let i=0;i<8;i++)assert.ok(remember(game('g'+i)))
+  const promoted=bowl(persisted('g0'))
+  const setItem=localStorage.setItem
+  t.mock.method(localStorage,'setItem',(key,value)=>{
+    setItem(key,value)
+    if(key===prefix+'ninth')assert.ok(remember(promoted))
+  })
+  assert.ok(remember(game('ninth')))
+  assert.deepEqual(JSON.parse(data.get(index)),['ninth','g0','g7','g6','g5','g4','g3','g2'])
+  assert.equal(current(persisted('g0')).events.length,1)
+  assert.equal(persisted('g1'),null)
+})
+
+test('a dropped index write cannot report success or leave an orphan',t=>{
+  data.clear()
+  const first=game('dropped')
+  const setItem=localStorage.setItem
+  const writer=t.mock.method(localStorage,'setItem',(key,value)=>{
+    if(key!==index)setItem(key,value)
+  })
+  assert.equal(saveGame(first),'unavailable')
+  assert.equal(data.size,0)
+  assert.equal(persisted(),first)
+  writer.mock.restore()
+  assert.ok(remember(first))
+})
+
+test('a replacement during the index write is reported as a conflict even if the index write fails',t=>{
+  data.clear()
+  const first=game('race')
+  const end=advance(startChase(advance(first,'innings')),'innings')
+  const setItem=localStorage.setItem
+  t.mock.method(localStorage,'setItem',(key,value)=>{
+    if(key===index)data.set(prefix+first.id,JSON.stringify(end))
+    setItem(key,value)
+  })
+  for(const failure of [false,index]){
+    data.clear()
+    blocked=failure
+    assert.equal(saveGame(first),'conflict')
+    assert.equal(saveGame(bowl(first)),'conflict')
+    assert.equal(persisted(first.id).state,'complete')
+    assert.equal(persisted(),null)
+  }
 })
 
 test('a broken replay, target or score is ignored without deleting the underlying record',()=>{

@@ -9,6 +9,7 @@ const {fieldingPlan}=require('../src/components/match/fielding')
 const {field}=require('../src/game/flight')
 const {persisted}=require('../src/game/save')
 const memory=new Map()
+test.beforeEach(()=>memory.clear())
 let tick
 global.requestAnimationFrame=fn=>{tick=fn;return 1}
 global.cancelAnimationFrame=()=>{tick=null}

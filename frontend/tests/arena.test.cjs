@@ -8,6 +8,7 @@ const {createGame,quickSetup,current,bowl,showcase}=require('../src/game/engine'
 const {timing}=require('../src/game/flight')
 const {persisted}=require('../src/game/save')
 const memory=new Map()
+test.beforeEach(()=>memory.clear())
 const sound=[]
 let tick
 global.requestAnimationFrame=fn=>{tick=fn;return 1}
@@ -78,6 +79,81 @@ test('playback, pause, tactics, replay, mute, skipping and restart use a single 
   unmount()
   await new Promise(r=>setImmediate(r))
   assert.equal(JSON.parse(memory.get('quickcric_matches'))[0].id,g.id)
+})
+
+test('a newer interval stops stale autoplay and reloads without carrying a queued delivery into the chase',t=>{
+  const {advance}=require('../src/game/engine')
+  const g=createGame(quickSetup(),'shared-tab',287)
+  const {view,click,unmount}=mount(g)
+  t.after(unmount)
+  click('Play live')
+  const saved=advance(g,'innings')
+  memory.set('quickcric.tv.'+g.id,JSON.stringify(saved))
+  act(()=>tick(performance.now()+9000))
+  assert.equal(tick,null)
+  assert.match(view.root.findByProps({role:'alert'}).findByType('h1').children.join(''),/another tab/)
+  assert.deepEqual(persisted(g.id),JSON.parse(JSON.stringify(saved)))
+  click('Load saved match')
+  click('Start chase')
+  const chase=current(persisted(g.id))
+  assert.equal(chase.balls,0)
+  assert.equal(chase.target,current(saved).score+1)
+})
+
+test('a conflicting finish cannot publish another score to match history or the cup',async t=>{
+  const {advance,startChase}=require('../src/game/engine')
+  const {gameFor,newCup,storeCup,loadCup}=require('../src/game/cup')
+  const cup=newCup('Test','T5','League',['MI','CSK','DC','GT'])
+  const fixture=cup.fixtures[0]
+  fixture.seed=123
+  storeCup(cup)
+  const chase=startChase(advance(gameFor(cup,fixture),'innings'))
+  const {view,click,unmount}=mount(chase)
+  t.after(unmount)
+  const saved=advance(bowl(chase,()=>.999),'innings')
+  assert.notDeepEqual(current(saved).events,current(advance(chase,'innings')).events)
+  memory.set('quickcric.tv.'+chase.id,JSON.stringify(saved))
+  click('Innings')
+  await new Promise(r=>setImmediate(r))
+  assert.equal(memory.has('quickcric_matches'),false)
+  assert.deepEqual(loadCup(),cup)
+  assert.deepEqual(persisted(chase.id),JSON.parse(JSON.stringify(saved)))
+  click('Load saved match')
+  assert.ok(view.root.findByProps({'aria-label':'Match summary'}))
+  assert.equal(memory.has('quickcric_matches'),false)
+})
+
+test('retrying a tournament finish saves the replay before the result and publishes the scorecard only once',t=>{
+  const {advance,startChase}=require('../src/game/engine')
+  const {gameFor,newCup,storeCup,loadCup}=require('../src/game/cup')
+  const cup=newCup('Retry','T5','League',['MI','CSK','DC','GT'])
+  const fixture=cup.fixtures[0]
+  storeCup(cup)
+  const {view,click,unmount}=mount(startChase(advance(gameFor(cup,fixture),'innings')))
+  t.after(unmount)
+  const write=localStorage.setItem
+  t.after(()=>{localStorage.setItem=write})
+  const key='quickcric.tv.'+fixture.id
+  let denied=key,historyWrites=0
+  localStorage.setItem=(k,value)=>{
+    if(k===denied)throw Error('Quota exceeded')
+    if(k==='quickcric_matches')historyWrites++
+    write(k,value)
+  }
+  click('Innings')
+  assert.equal(JSON.parse(memory.get(key)).state,'playing')
+  assert.deepEqual(loadCup(),cup)
+  assert.equal(historyWrites,0)
+  denied='quickcric.cup.v1'
+  click('Retry save')
+  assert.equal(JSON.parse(memory.get(key)).state,'complete')
+  assert.deepEqual(loadCup(),cup)
+  assert.equal(historyWrites,1)
+  denied=null
+  click('Retry save')
+  assert.ok(loadCup().fixtures[0].score)
+  assert.equal(historyWrites,1)
+  assert.equal(view.root.findAllByProps({className:'qc-warning'}).length,0)
 })
 
 test('TV introduces the venue, both ordered team sheets, and the chase without bowling a ball',()=>{
@@ -442,7 +518,7 @@ test('live and skipped finishes describe the deciding shot and preserve the seed
     ['en','Next ball',/\/commentary\/finish-1\.mp3$/],
     ['en','Over',/\/commentary\/finish-1\.mp3$/]
   ]){
-    const {click,view,unmount}=mount(game)
+    const {click,view,unmount}=mount({...game,id:game.id+lang+action,setup:{...game.setup}})
     try{
       act(()=>view.root.findByProps({'aria-label':'Commentary language'}).props.onChange({target:{value:lang}}))
       const start=lang==='en'?sound.length:spoken.length

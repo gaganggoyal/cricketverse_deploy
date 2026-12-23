@@ -7,10 +7,12 @@ import type { MatchSetup } from '@/types'
 const prefix = 'quickcric.tv.'
 const index = prefix + 'recent'
 let memory: Game | undefined
+// A play session keeps the same setup across tactics, deliveries and the
+// innings break. Each reload gets a new one, even for the same match ID.
+const sessions = new WeakMap<MatchSetup, { game: Game; raw: string | null }>()
 
 // A malformed index should not hide every other match on this device.
-function recentIds(): string[] {
-  const raw = localStorage.getItem(index)
+function recentIds(raw = localStorage.getItem(index)): string[] {
   if (raw) {
     try {
       const ids = JSON.parse(raw)
@@ -24,6 +26,20 @@ function recentIds(): string[] {
     if (key?.startsWith(prefix) && key !== index) ids.push(key.slice(prefix.length))
   }
   return ids
+}
+
+function promote(id: string) {
+  // Read the list after writing the score. Another tab could just have
+  // resumed the oldest replay, moving it out of the eviction slot.
+  const old = localStorage.getItem(index)
+  const keys = [id, ...recentIds(old).filter(key => key !== id)]
+  const raw = JSON.stringify(keys.slice(0, 8))
+  if (raw !== old) {
+    localStorage.setItem(index, raw)
+    const saved = localStorage.getItem(index)
+    if (saved === old || (saved !== raw && !recentIds(saved).includes(id))) throw Error('Recent match was not indexed')
+  }
+  return { raw, expired: keys.slice(8) }
 }
 
 function sameStats<T extends object>(expected: T, saved: T) {
@@ -79,9 +95,9 @@ function consistentFrame(m: MatchSetup, opening: Frame, saved: Frame) {
 
 // Only restore games that can supply a valid next bowler, batting pair and
 // replay stream. Keep older v1 records that predate optional visual fields.
-function readGame(id: string): Game | null {
+function decodeGame(id: string, raw: string): Game | null {
   try {
-    const g: Game = JSON.parse(localStorage.getItem(prefix + id) || 'null')
+    const g: Game = JSON.parse(raw)
     if (g?.version !== 1 || g.id !== id || !g.tactics || !Number.isFinite(g.seed) || !Number.isFinite(g.initialSeed)
       || !['playing','break','complete'].includes(g.state)
       || !Array.isArray(g.innings) || ![1,2].includes(g.innings.length)) return null
@@ -114,10 +130,26 @@ function resumable(g: Game) {
   return g.state !== 'complete' && (g.mode !== 'tournament' || loadCup()?.fixtures.some(f => f.id === g.id && !f.score))
 }
 
+function readGame(id: string): Game | null {
+  const pending = memory?.id === id ? memory : undefined
+  try {
+    const raw = localStorage.getItem(prefix + id)
+    if (!raw || (pending && sessions.get(pending.setup)?.raw === raw)) return pending ?? null
+    const game = decodeGame(id, raw)
+    if (!game) return pending ?? null
+    // A different, valid saved game supersedes this tab's failed write.
+    if (pending) memory = undefined
+    sessions.set(game.setup, { game, raw })
+    return game
+  } catch { return pending ?? null }
+}
+
 export function persisted(id?: string): Game | null {
-  // Only prefer memory if saving failed. A second tab may have advanced play.
-  if (memory && (id ? memory.id === id : resumable(memory))) return memory
   if (id) return readGame(id)
+  if (memory) {
+    const game = readGame(memory.id)
+    if (game && resumable(game)) return game
+  }
   try {
     for (const key of recentIds()) {
       const g = readGame(key)
@@ -126,19 +158,62 @@ export function persisted(id?: string): Game | null {
   } catch { /* Private browsing can deny storage. */ }
   return null
 }
-export function remember(g: Game) {
-  memory = g
+
+// The engine appends immutable events. Even within one session never let an
+// older frame replace a delivery (including wides), a chase or a final result.
+function continues(previous: Game, next: Game) {
+  if (previous.state === 'complete') return previous === next || JSON.stringify(previous) === JSON.stringify(next)
+  return previous.innings.length <= next.innings.length && previous.innings.every((frame, i) =>
+    frame.events.every((event, j) => event === next.innings[i].events[j]))
+}
+
+export function saveGame(g: Game): 'saved' | 'conflict' | 'unavailable' {
+  const session = sessions.get(g.setup)
+  const previous = session?.game.id === g.id ? session : undefined
+  if (previous && !continues(previous.game, g)) return 'conflict'
+  const pending = memory
+  if (pending?.id === g.id && pending.setup !== g.setup && readGame(g.id) === pending) return 'conflict'
+  let baseline = previous?.raw ?? null
   try {
-    const old = recentIds()
-    const keys = [g.id, ...old.filter(id => id !== g.id)]
-    // Keep the previous set intact if quota or privacy settings block a write.
-    localStorage.setItem(prefix + g.id, JSON.stringify(g))
-    const next = JSON.stringify(keys.slice(0, 8))
-    if (next !== localStorage.getItem(index)) localStorage.setItem(index, next)
+    const key = prefix + g.id
+    const value = JSON.stringify(g)
+    const raw = localStorage.getItem(key) ?? null
+    // Compare against what this session actually loaded or saved. A stale
+    // tab can skip a whole innings and still have the wrong delivery history.
+    if (raw && raw !== baseline && (previous || raw !== value) && decodeGame(g.id, raw)) return 'conflict'
+    if (raw !== value) localStorage.setItem(key, value)
+    baseline = value
+    let recent
+    try {
+      recent = promote(g.id)
+    } catch (error) {
+      // Undo a new, unindexed record without removing an existing score or
+      // a replacement from another tab. No older replay has been evicted yet.
+      const saved = localStorage.getItem(key)
+      if (saved && saved !== value) return 'conflict'
+      if (raw === null && saved === value) {
+        localStorage.removeItem(key)
+        baseline = null
+      }
+      throw error
+    }
+    const saved = localStorage.getItem(key)
+    if (!saved) throw Error('Match was not saved')
+    if (saved !== value) return 'conflict'
+    if (recent.expired.length && localStorage.getItem(index) === recent.raw) {
+      for (const id of recent.expired) localStorage.removeItem(prefix + id)
+    }
+    sessions.set(g.setup, { game: g, raw: value })
     memory = undefined
-    for (const key of keys.slice(8)) localStorage.removeItem(prefix + key)
-    return true
-  } catch { return false }
+    return 'saved'
+  } catch {
+    sessions.set(g.setup, { game: g, raw: baseline })
+    memory = g
+    return 'unavailable'
+  }
+}
+export function remember(g: Game) {
+  return saveGame(g) === 'saved'
 }
 export function launch(setup: MatchSetup, mode: Mode = 'match', seed = Math.floor(Math.random() * 4294967296)) {
   const g = createGame(setup, uuid(), seed, mode)

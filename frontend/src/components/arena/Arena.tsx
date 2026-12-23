@@ -1,5 +1,5 @@
 'use client'
-import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import Link from 'next/link'
 import { ArrowLeft, FastForward, Maximize, Minimize, Pause, Play, RotateCcw, SkipForward, StepForward, Volume2, VolumeX } from 'lucide-react'
 import { Lineup } from './Lineup'
@@ -11,7 +11,7 @@ import { Picture, FrameMeter, type Quality } from './Picture'
 import { Telecast, short, type Camera, type Clip } from './Telecast'
 import { reactionActor, reactionPoint } from '@/components/match/reactions'
 import { advance, bowl, current, legal, nameOf, nextBowler, phaseOf, remaining, requiredRate, result, showcase, startChase, type Delivery, type Frame, type Game } from '@/game/engine'
-import { launch, remember, snapshot } from '@/game/save'
+import { launch, persisted, remember, saveGame, snapshot } from '@/game/save'
 import { loadCup, record, storeCup } from '@/game/cup'
 import { Booth, leadIn, resultCall } from '@/game/audio'
 import { callTime, contact, loftCall, playback, timing, decisionTime, release, deliveryPhysics } from '@/game/flight'
@@ -84,7 +84,32 @@ const Screen = forwardRef<ScreenRef,{game:Game;clip?:Clip;camera:Camera;paused:b
   </>
 })
 
-export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>void}) {
+type ArenaProps = {initial:Game;navigate:(url:string)=>void}
+
+export function Arena({initial,navigate}:ArenaProps) {
+  const [source,setSource]=useState<Game|null>(initial)
+  const [missing,setMissing]=useState(false)
+  const conflict=useCallback(()=>setSource(null),[])
+  // Unmount playback on a conflict so no timers, pending deliveries or
+  // commentary from the old match can carry over to the saved one.
+  if(source)return <Broadcast initial={source} navigate={navigate} conflict={conflict}/>
+  return <main className="qc grid place-items-center">
+    <section className="text-center p-6 max-w-md" role="alert">
+      <h1 className="text-3xl mb-3">Match updated in another tab</h1>
+      <p className="mb-5">{missing?'The saved match is no longer available on this device.':'Playback stopped to protect the saved score. Continue in one tab to keep your progress together.'}</p>
+      <div className="flex flex-wrap gap-3 justify-center">
+        <button className="qc-action" onClick={()=>{
+          const saved=persisted(initial.id)
+          setMissing(!saved)
+          setSource(saved)
+        }}>Load saved match</button>
+        <Link className="qc-ghost" href="/">Back to play</Link>
+      </div>
+    </section>
+  </main>
+}
+
+function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void}) {
   const [game, setGame]=useState(initial)
   // A shareable close-up preview. The match mounts after the route loads
   // its game on the client. Read the preset once, before creating WebGL.
@@ -107,6 +132,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   const [lang,setLang]=useState<CommentaryLang>('en')
   const [issue,setIssue]=useState('')
   const [unsaved,setUnsaved]=useState(false)
+  const [saveAttempt,retrySave]=useState(0)
   const screen=useRef<ScreenRef>(null)
   const [announced,setAnnounced]=useState(false)
   // The score strip announces a delivery before its reaction shot ends.
@@ -141,6 +167,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
     document.addEventListener('keydown',exit)
     return ()=>{
       booth.current?.dispose()
+      endCrowd()
       document.removeEventListener('visibilitychange',pause)
       document.removeEventListener('fullscreenchange',resize)
       document.removeEventListener('keydown',exit)
@@ -148,15 +175,26 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   },[initial])
   useEffect(()=>{
     if(handoff.showcase)return
-    setUnsaved(!remember(handoff))
-    if(handoff.state==='complete'&&!completed.current){
+    const status=saveGame(handoff)
+    if(status==='conflict')return conflict()
+    setUnsaved(status==='unavailable')
+    if(handoff.state!=='complete')return
+    if(handoff.mode==='tournament'){
+      // Only update the bracket after the replay is durable. Reopening a
+      // saved finish can also repair an interrupted bracket write.
+      if(status!=='saved')return
+      const cup=loadCup()
+      if(cup){
+        const next=record(cup,handoff)
+        if(next!==cup&&!storeCup(next))setUnsaved(true)
+      } else if(initial.state!=='complete')setUnsaved(true)
+    }
+    if(!completed.current){
       completed.current=true
-      const cup=handoff.mode==='tournament'&&loadCup()
-      if(cup&&!storeCup(record(cup,handoff)))setUnsaved(true)
       const scorecard=snapshot(handoff)
       if(scorecard)void saveMatch(scorecard)
     }
-  },[handoff])
+  },[handoff,conflict,saveAttempt,initial.state])
 
   useEffect(()=>{
     if(!busy&&!auto)endCrowd()
@@ -412,7 +450,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
             <button disabled={playing} className="qc-action" onClick={takeControl}>{playing?'Pause to take control':handoff.state==='complete'?'Play your chase':'Take control'}</button>
             <Link href="/studio">Commentary studio</Link>
           </div>}
-          {(issue||unsaved)&&<p className="qc-warning" role="status">{issue} {unsaved&&'Browser storage unavailable. Progress will be lost on refresh.'}</p>}
+          {(issue||unsaved)&&<p className="qc-warning" role="status">{issue} {unsaved&&<>Browser storage unavailable. Progress may be lost on refresh. <button className="underline" onClick={()=>retrySave(n=>n+1)}>Retry save</button></>}</p>}
           <div className="qc-ground">{m.stadium?.name} · {m.pitch} pitch · {m.time_of_play} · {phaseOf(handoff)} · <a className="underline" target="_blank" rel="noreferrer" href="/arena/credits.txt">Production credits</a></div>
           <Picture meter={meter} quality={quality} change={setQuality} locked={playing}
             mix={(voice,stadium)=>booth.current?.levels(voice,stadium)} muted={!sound}/>
