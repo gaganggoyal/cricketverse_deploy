@@ -89,6 +89,7 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
     const row=Math.floor(i/seats)
     const a=2*Math.PI*(i%seats+.5*(row%2)+.27*(random()-.5))/seats
     const sin=Math.sin(a),cos=Math.cos(a),r=70.3+row*.68
+    const x=r*sin,z=r*cos
     // Neighbouring sections favour one team without wearing identical kits.
     const side=Number(random()>.5+.31*Math.cos(a*9))
     const build=.84+.32*random(),width=.84+.29*random()
@@ -105,8 +106,9 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
     const style=random(),hairLength=cap?1:.86+random()**3*1.2
     // Leave gaps between poles and keep the sightlines of lower rows clear.
     const flag=i>=count-seats&&i%2===0&&card<0&&style>.87?flagCount++:-1
+    shirts.place(i,x,seat,z,sin,cos,width,build,1)
     // Keep one object shape for every seat in the animation loop.
-    return {sin,cos,x:r*sin,z:r*cos,y:seat,side,build,width,cap,card,
+    return {sin,cos,x,z,y:seat,side,build,width,cap,card,
       delay,phase,pace,style,hairLength,flag}
   })
   const flags=batch(scene,material,'flag',flagCount)
@@ -128,8 +130,9 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
     previous=e;last=now
     const boundary=e?.outcome==='4'||e?.outcome==='6'
     const fielding=e?.is_wicket||e?.cue==='saved'
-    const decisive=fielding||boundary
+    const cheeringSide=Number(fielding)
     const after=e?now-secondsAt(e,decisionTime(e)):-1
+    const reacting=after>0&&(fielding||boundary)
     const card=after<=0?undefined:e?.outcome==='4'?four:e?.outcome==='6'?six:undefined
     four.mesh.setEnabled(card===four);six.mesh.setEnabled(card===six)
     const airTime=e&&(e.outcome==='6'||e.wicket_type==='Caught')?now-secondsAt(e,contact):-1
@@ -140,22 +143,29 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
     const angle=e?Math.atan2(e.landing.x,-e.landing.z):0
     const sx=Math.sin(angle),sz=Math.cos(angle)
     const time=now+((e?.over??0)*6+(e?.ball??0))*7
-    fans.forEach(({sin,cos,x,y,z,phase,pace,delay,side,build,width,cap,hairLength,style,card:slot,flag},i)=>{
-      const wave=.19*(1-sx*sin-sz*cos)
-      const age=after-delay-wave
-      const support=side===Number(fielding)
-      const react=decisive?smooth(age/.36):0
+    for(let i=0;i<count;i++){
+      const {sin,cos,x,y,z,phase,pace,delay,side,build,width,cap,hairLength,style,card:slot,flag}=fans[i]
+      // No seat can react before the decision. The sway and the airborne
+      // anticipation still run independently while the ball is in flight.
+      const age=reacting?after-delay-.19*(1-sx*sin-sz*cos):0
+      const support=side===cheeringSide
+      const react=age>0?smooth(age/.36):0
       const cheer=support?react:0, slump=support?0:react
       const anticipation=airTime<0?0:smooth((airTime-delay)/.69)*(1-smooth(age/.4))
       const beat=phase+time*(e?pace:pace<2.4?Math.PI*.5:Math.PI)
       const sway=Math.sin(beat)
-      const jump=cheer*(.045+.051*Math.sin(beat*4))
+      const jump=cheer?cheer*(.045+.051*Math.sin(beat*4)):0
       const height=y+.019+.011*sway+.126*anticipation+cheer*(style<.23?.11:.339)+jump-.018*slump
-      const lean=.061*sway+.12*cheer*Math.sin(beat*1.7)
+      const lean=.061*sway+(cheer?.12*cheer*Math.sin(beat*1.7):0)
       const forward=.028+.045*style+.063*anticipation+.079*slump
       const hx=x-forward*sin+lean*.58*cos,hz=z-forward*cos-lean*.58*sin
       const hy=height+.619*build-.07*slump
-      shirts.place(i,x,height,z,sin,cos,width,build,1,lean)
+      // Jersey size, facing and seat position stay fixed. Only the lean
+      // (local Y axis) and the vertical offset change between samples.
+      const index=i*16
+      shirts.matrices[index+4]=lean*cos
+      shirts.matrices[index+6]=-lean*sin
+      shirts.matrices[index+13]=height
       // Turn toward the ball as it travels. Blending some of the pitch into
       // the sightline avoids a sudden neck flip as a six passes overhead.
       const focus=track*(.45+.28*style)
@@ -224,7 +234,7 @@ export function stands(scene:Scene,bat:string,bowl:string,compact:boolean) {
         arm(arms.matrices,(i*2+j)*16,shoulderX+offset*cos,shoulderY,shoulderZ-offset*sin,
           sin,cos,sign,sign*dx,dy,dz)
       }
-    })
+    }
     shirts.flush();heads.flush();arms.flush();hair.flush();flags.flush();card?.flush()
   }
 }

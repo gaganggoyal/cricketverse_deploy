@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const { NullEngine }=require('@babylonjs/core/Engines/nullEngine')
 const { Scene }=require('@babylonjs/core/scene')
 const { advance, current, showcase }=require('../src/game/engine')
-const { decisionTime, secondsAt, playback }=require('../src/game/flight')
+const { contact, decisionTime, secondsAt, playback }=require('../src/game/flight')
 const { stands }=require('../src/components/match/stands')
 
 const over=ending=>current(advance(showcase(ending),'innings')).events
@@ -147,6 +147,25 @@ for(const [mode,compact,count] of [['compact',true,1296],['full',false,3312]]){
       }
       assert.ok(batting>count*.2&&bowling>count*.2)
     }
+  })
+
+  test(mode+' fans lean with the same beat and rise in anticipation before a six is decided',t=>{
+    const {draw,part}=setup(t,compact)
+    const shirts=transforms(part('jersey'))
+    // Compare the same seat and clock on a ground shot and a lofted one,
+    // after all rows have noticed the ball but before either hits the rope.
+    const ground={...six,outcome:'4',runs:4}
+    const atFlight=e=>playback(e,(secondsAt(e,contact)+1.25)/secondsAt(e,1))
+    draw(ground,atFlight(ground))
+    const seated=shirts.slice()
+    draw(six,atFlight(six))
+    const airborne=shirts.slice()
+    assert.ok(airborne.every((value,i)=>i%16===13?
+      Math.abs(value-seated[i]-.126)<1e-6:value===seated[i]))
+    draw(six,1)
+    assert.ok(shirts.some((value,i)=>i%16===4&&value!==airborne[i]),'supporters sway as they cheer')
+    draw(six,atFlight(six))
+    assert.deepEqual(shirts,airborne)
   })
 
   test(mode+' spectators follow the lofted ball and the section near the shot reacts first',t=>{
