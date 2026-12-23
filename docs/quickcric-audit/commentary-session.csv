@@ -17,14 +17,22 @@ last-0.wav,caller,,The final delivery. Everything comes down to this!
 last-1.wav,analyst,,One ball left. Listen to that crowd!
 finish-0.wav,caller,,They've done it! The chase is complete!
 finish-1.wav,analyst,,They've got there! A wonderful finish.
+finish-2.wav,caller,,They've chased it down! Victory!
+finish-3.wav,analyst,,There's the win! What a chase!
 defend-0.wav,caller,,They've defended it! What a spell under pressure!
 defend-1.wav,analyst,,It's all over! The bowling side takes the win.
+defend-2.wav,caller,,They've held on! That score was enough!
+defend-3.wav,analyst,,The defence holds! They've won it!
 tie-0.wav,caller,,They finish absolutely level! It's a tie!
 startChase-0.wav,caller,,The target is set. Let's see how they go about this chase.
 startChase-1.wav,analyst,,Take a breath. The chase is about to begin.
 fifty-0.wav,caller,,Fifty! And a lovely reception from the crowd.
 fifty-1.wav,analyst,,There's the half century! Beautifully paced.
+fifty-2.wav,caller,,That's fifty! Raise the bat!
+fifty-3.wav,analyst,,A half century! Listen to the applause!
 hundred-0.wav,caller,,A hundred! Take a bow. A magnificent innings!
+hundred-1.wav,analyst,,Three figures! What an innings!
+hundred-2.wav,caller,,There's the century! A day to remember!
 0-0.wav,caller,,Right on the money. No run.
 0-1.wav,analyst,,Can't beat the field this time.
 0-2.wav,caller,,No room at all. That's a dot.
@@ -33,6 +41,30 @@ hundred-0.wav,caller,,A hundred! Take a bow. A magnificent innings!
 0-5.wav,analyst,,Well bowled. Kept very quiet.
 0-6.wav,caller,,All the pressure back on the batter.
 0-7.wav,analyst,,A dot to add to the tally.
+0-8.wav,caller,,No way through. No run.
+0-9.wav,analyst,,The field holds firm.
+0-10.wav,caller,,That one's going nowhere.
+0-11.wav,analyst,,A dot for the bowler.
+0-12.wav,caller,,No single on offer.
+0-13.wav,analyst,,They stay put.
+0-14.wav,caller,,Watchful stuff. No run.
+0-15.wav,analyst,,And the score stays where it is.
+0-16.wav,caller,,Nicely contained.
+0-17.wav,analyst,,The bowler wins that one.
+0-18.wav,caller,,Nothing doing there.
+0-19.wav,analyst,,Kept inside the ring. No run.
+0-20.wav,caller,,No chance of a single.
+0-21.wav,analyst,,The field's in the right place.
+0-22.wav,caller,,That's a useful dot.
+0-23.wav,analyst,,They won't run for that.
+0-24.wav,caller,,Nothing to add this time.
+0-25.wav,analyst,,One ball gone. No run.
+0-26.wav,caller,,That's tidy. No run.
+0-27.wav,analyst,,No gap to work with.
+0-28.wav,caller,,The field cuts that off.
+0-29.wav,analyst,,No damage done.
+0-30.wav,caller,,No need to risk a run there.
+0-31.wav,analyst,,The batters hold their ground.
 1-0.wav,caller,,Just a single.
 1-1.wav,analyst,,They'll get one there.
 1-2.wav,caller,,A quick single there.
@@ -41,12 +73,48 @@ hundred-0.wav,caller,,A hundred! Take a bow. A magnificent innings!
 1-5.wav,analyst,,There's the gap. One more.
 1-6.wav,caller,,Another run to the total.
 1-7.wav,analyst,,They'll settle for one.
+1-8.wav,caller,,Across they go for one.
+1-9.wav,analyst,,"One run, safely taken."
+1-10.wav,caller,,They pick up a single.
+1-11.wav,analyst,,That's a run well taken.
+1-12.wav,caller,,A little nudge for one.
+1-13.wav,analyst,,They get through comfortably.
+1-14.wav,caller,,One to the batter.
+1-15.wav,analyst,,Off they go. Just the one.
+1-16.wav,caller,,Smart cricket. A single.
+1-17.wav,analyst,,There's a run in that.
+1-18.wav,caller,,Well judged. Through for one.
+1-19.wav,analyst,,The score ticks up by one.
+1-20.wav,caller,,They take the single on offer.
+1-21.wav,analyst,,Worked away for a run.
+1-22.wav,caller,,One more on the board.
+1-23.wav,analyst,,They cross for a single.
+1-24.wav,caller,,Just enough time for one.
+1-25.wav,analyst,,They've taken one there.
+1-26.wav,caller,,That's a neat little single.
+1-27.wav,analyst,,Easy as you like. One run.
+1-28.wav,caller,,They get a run out of that.
+1-29.wav,analyst,,A safe single.
+1-30.wav,caller,,One run from that ball.
+1-31.wav,analyst,,They make their ground. One more.
 2-0.wav,caller,,They're coming back for two!
 2-1.wav,analyst,,Good hustle! Two more runs.
 2-2.wav,caller,,Well placed. They'll get a couple.
 2-3.wav,analyst,,Turning one into two. Excellent running.
+2-4.wav,caller,,Back they come for the second.
+2-5.wav,analyst,,That's two more on the board.
+2-6.wav,caller,,Two to the batter.
+2-7.wav,analyst,,A couple more to the total.
+2-8.wav,caller,,Well run between the wickets! Two.
+2-9.wav,analyst,,They're safely back for two.
+2-10.wav,caller,,The second run is there!
+2-11.wav,analyst,,A tidy couple.
+2-12.wav,caller,,They've made that into two.
+2-13.wav,analyst,,Two runs from that ball.
 3-0.wav,caller,,They're pushing for a third. And they make it!
 3-1.wav,analyst,,Brilliant running! Three of them.
+3-2.wav,caller,,Back and across again! Three runs.
+3-3.wav,analyst,,The third run is there. Well run!
 4-0.wav,caller,,That's raced away for four!
 4-1.wav,analyst,,"Beautiful timing, all the way to the rope!"
 4-2.wav,caller,,Through the gap! Four more.
@@ -54,29 +122,83 @@ hundred-0.wav,caller,,A hundred! Take a bow. A magnificent innings!
 4-4.wav,caller,,And that's four! What a shot!
 4-5.wav,analyst,,No chance of cutting that off. Four runs!
 4-6.wav,caller,,Placement over power. That's four!
+4-7.wav,analyst,,Away it goes! There's the boundary!
+4-8.wav,caller,,Four runs! Picked the gap perfectly.
+4-9.wav,analyst,,What a lovely stroke! Four!
+4-10.wav,caller,,They're after it. It's gone for four!
+4-11.wav,analyst,,No stopping that! To the boundary!
+4-12.wav,caller,,That's away! Four to the batter.
+4-13.wav,analyst,,It gets to the rope! Four runs.
+4-14.wav,caller,,The field's beaten! Four!
+4-15.wav,analyst,,Look at that placement! Four more runs.
+4-16.wav,caller,,That's a beauty! Away for four!
+4-17.wav,analyst,,Out to the boundary it goes!
 6-0.wav,caller,,"Oh, that's enormous! Six!"
 6-1.wav,analyst,,Into the crowd! What a hit!
 6-2.wav,caller,,"Up, up, and away! Six more!"
 6-3.wav,analyst,,Stand and deliver! That's a maximum!
 6-4.wav,caller,,What a strike! That's flown over the rope!
 6-5.wav,analyst,,That's gone miles! Six runs!
+6-6.wav,caller,,Six! Cleared the rope with ease!
+6-7.wav,analyst,,What power! All the way!
+6-8.wav,caller,,That's sailed into the stands!
+6-9.wav,analyst,,Over the boundary on the full! Six!
+6-10.wav,caller,,Look at that go! Six runs!
+6-11.wav,analyst,,High and handsome! That's six!
+6-12.wav,caller,,Right out of the middle! A maximum!
+6-13.wav,analyst,,Up she goes! And over for six!
+6-14.wav,caller,,That's out of reach! Six to the batter!
+6-15.wav,analyst,,What a blow! Over the rope!
+6-16.wav,caller,,All the way! A towering six!
+6-17.wav,analyst,,There's the signal! Six runs!
 WD-0.wav,caller,,Too wide. They'll have to bowl that again.
 WD-1.wav,analyst,,Wide signalled. An extra run.
+WD-2.wav,caller,,Arms out. That's a wide.
+WD-3.wav,analyst,,One added for the wide.
+WD-4.wav,caller,,That's gone too wide.
+WD-5.wav,analyst,,The umpire signals a wide.
 NB-0.wav,caller,,No ball! An extra run to the total.
 NB-1.wav,analyst,,A no ball. That's costly!
+NB-2.wav,caller,,That's a no ball.
+NB-3.wav,analyst,,No ball called. A run in extras.
 B-0.wav,caller,,Beats the keeper. A bye.
+B-1.wav,analyst,,They sneak a bye.
+B-2.wav,caller,,That's through for a bye.
 LB-0.wav,caller,,Off the pad. A leg bye.
+LB-1.wav,analyst,,A single in leg byes.
+LB-2.wav,caller,,Off the body for a leg bye.
 Bowled-0.wav,caller,,Bowled! Straight through the gate!
 Bowled-1.wav,analyst,,The stumps are shattered! What a ball!
+Bowled-2.wav,caller,,Bowled! The bails go flying!
+Bowled-3.wav,analyst,,"Oh, that's hit the stumps! Gone!"
+Bowled-4.wav,caller,,Clean bowled! A beauty!
+Bowled-5.wav,analyst,,Beaten! The stumps are down!
+Bowled-6.wav,caller,,Bowled! What a delivery!
+Bowled-7.wav,analyst,,Straight into the timber! Out!
 Caught-0.wav,caller,,In the air! And taken!
 Caught-1.wav,analyst,,That's gone straight to hand. Out!
 Caught-2.wav,caller,,What a catch! The crowd is on its feet.
+Caught-3.wav,analyst,,Up it goes! Caught!
+Caught-4.wav,caller,,Hands ready! And held!
+Caught-5.wav,analyst,,Caught! The batter has to go!
+Caught-6.wav,caller,,A chance! And the catch is taken!
+Caught-7.wav,analyst,,Gone! Safely held!
+Caught-8.wav,caller,,That's up! And into the hands!
+Caught-9.wav,analyst,,The catch sticks! Out!
+Caught-10.wav,caller,,There's the catch! What a wicket!
+Caught-11.wav,analyst,,In the air! Gone!
 LBW-0.wav,caller,,Big appeal! The finger goes up!
 LBW-1.wav,analyst,,Struck on the pad. Given out!
+LBW-2.wav,caller,,How's that? Given! Leg before!
+LBW-3.wav,analyst,,Hit on the pad! And out!
 Stumped-0.wav,caller,,Quick work behind the stumps! Out!
 Stumped-1.wav,analyst,,Bails off in a flash. Stumped!
+Stumped-2.wav,caller,,Out of the crease! Stumped!
+Stumped-3.wav,analyst,,The keeper strikes! Stumped!
 Run-out-0.wav,caller,,It's a direct hit! Run out!
 Run-out-1.wav,analyst,,Short of the crease! A run out.
+Run-out-2.wav,caller,,The bails are off! Run out!
+Run-out-3.wav,analyst,,Has the batter made it? No! Run out!
 over-0.wav,caller,,And that ends the over.
 over-1.wav,analyst,,Six balls down. Time to change ends.
 hat-0.wav,caller,,Three in three! A hat trick! Sensational!
@@ -85,14 +207,34 @@ free-0.wav,caller,,Free hit! Where's this one going?
 maiden-0.wav,caller,,"Six balls, and nothing off the bat. A maiden over."
 yorker-0.wav,caller,,Right in the block hole! Couldn't get underneath it.
 yorker-1.wav,analyst,,"A yorker, right at the toes. No run."
+yorker-2.wav,caller,,"A yorker, dug out. No run."
+yorker-3.wav,analyst,,Right up in the block hole. A dot.
+yorker-4.wav,caller,,That's right up at the feet!
+yorker-5.wav,analyst,,A pinpoint yorker!
+yorker-6.wav,caller,,Perfect length for a yorker. No run.
+yorker-7.wav,analyst,,A yorker keeps the batter quiet.
 shortSix-0.wav,caller,,"Short, and punished! All the way for six!"
+shortSix-1.wav,analyst,,Banged in short! And over the rope!
+shortSix-2.wav,caller,,Short ball! Sent flying for six!
+shortSix-3.wav,analyst,,Takes on the short ball! Six runs!
+shortSix-4.wav,caller,,Too short! And that's a maximum!
+shortSix-5.wav,analyst,,Dropped short. That's gone for six!
 fullFour-0.wav,caller,,Too full! And that's been put away for four.
+fullFour-1.wav,analyst,,"Full ball, and through for four!"
+fullFour-2.wav,caller,,Right up there! Away to the rope!
+fullFour-3.wav,analyst,,Pitched up and put away! Four!
+fullFour-4.wav,caller,,Full length! The ball races to the boundary!
+fullFour-5.wav,analyst,,They've gone full! Four runs!
 first-0.wav,caller,,Early breakthrough! That's exactly the start they wanted.
+first-1.wav,analyst,,Gone! A wicket in the opening over!
+first-2.wav,caller,,What a start for the bowling side! Out!
 expensive-0.wav,caller,,An expensive over. The captain's got some thinking to do.
 level-0.wav,caller,,Scores are level. Just one run will do it.
 close-0.wav,caller,,What a finish we're in for here. The pressure is enormous!
 innings-0.wav,caller,,That wraps up the innings. Let's have a look at the scorecard.
 partnership-0.wav,caller,,And that's fifty for the partnership. They've played beautifully together.
+partnership-1.wav,analyst,,Fifty together! A fine partnership.
+partnership-2.wav,caller,,That brings up the fifty stand.
 bat-mi1-0.wav,caller,,Rohit Sharma takes guard.
 bat-mi2-0.wav,analyst,,Here's Suryakumar Yadav on strike.
 bat-mi3-0.wav,caller,,Ishan Kishan at the crease.

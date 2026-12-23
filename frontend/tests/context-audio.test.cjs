@@ -140,7 +140,7 @@ test('chase calls use the current target and legal deliveries, even after a no-b
   for(const lang of ['hi','pa'])assert.match(read(lang,leadIn(game),game),/30.*49/)
   f.score=42
   f.balls=27
-  f.events=[{over:4,outcome:'0'}]
+  f.events=[{over:4,outcome:'0',commentary:'No run.'}]
   for(const lang of ['hi','pa'])assert.match(read(lang,leadIn(game),game),/3.*7/)
   const free=bowl(game,()=>.035)
   assert.equal(current(free).events.at(-1).outcome,'NB')

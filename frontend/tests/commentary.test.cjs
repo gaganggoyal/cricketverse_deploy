@@ -3,11 +3,32 @@ const assert = require('node:assert/strict')
 const { resolveObjectURL } = require('node:buffer')
 const { readdirSync } = require('node:fs')
 const { Booth } = require('../src/game/audio')
-const { bowl, chances, createGame, current, quickSetup } = require('../src/game/engine')
+const { advance, bowl, chances, createGame, current, quickSetup, startChase } = require('../src/game/engine')
 const { recordingId, recordingKeys, readVoice, saveVoices, removeVoice } = require('../src/game/recordings')
 const lines = require('../src/data/broadcast.json')
 const settle = () => new Promise(resolve => setImmediate(resolve))
 const take = id => ({ id, audio:new Blob([id], {type:'audio/wav'}) })
+
+test('a saved T20 rotates the recorded takes across innings without repeating a skipped single',()=>{
+  for(const seed of [2,9,34,68,77,91]){
+    const first=advance(createGame(quickSetup('MI','CSK','T20'),'voice',seed),'innings')
+    const game=advance(startChase(JSON.parse(JSON.stringify(first))),'innings')
+    const calls=new Map(), counts=new Map()
+    const all=game.innings.flatMap(frame=>frame.events)
+    for(const e of all){
+      const key=e.call+'-'+e.variant
+      counts.set(key,(counts.get(key)??0)+1)
+      if(!['0','1','2','4','6','yorker','fullFour','shortSix'].includes(e.call))continue
+      const size=lines[e.call].length
+      const next=calls.has(e.call)?(calls.get(e.call)+1)%size:seed%size
+      const keepStrike=e.call==='1'&&(e.ball===6||e===all.at(-1))
+      assert.equal(e.variant,keepStrike&&next===4?5:next)
+      calls.set(e.call,e.variant)
+    }
+    assert.ok(counts.size>all.length*.5)
+    assert.ok(Math.max(...counts.values())<=6)
+  }
+})
 
 // Model IndexedDB's commit boundary and hold a read to exercise races with
 // the next ball, a pause, or an unmount. No recordings are sent over HTTP.

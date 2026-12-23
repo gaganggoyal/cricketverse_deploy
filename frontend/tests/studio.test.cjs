@@ -88,7 +88,7 @@ test('catalog matches the recording session and every bundled English file',()=>
   const rows=fs.readFileSync('../docs/quickcric-audit/commentary-session.csv','utf8').trim().split(/\r?\n/).slice(1)
   const files=fs.readdirSync('public/commentary').filter(f=>f.endsWith('.mp3'))
   const calls=new Map(catalog.map(cue=>[cue.stem,cue]))
-  assert.equal(calls.size,464)
+  assert.equal(calls.size,606)
   assert.equal(calls.size,rows.length)
   assert.ok(decodeURIComponent(sheet).includes('show-start-0.wav,caller,3,'))
   assert.deepEqual(Array.from(calls.keys(),key=>key+'.mp3').sort(),files.sort())

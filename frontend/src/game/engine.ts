@@ -1,5 +1,6 @@
 import { suggestedBattingOrder } from './battingOrder'
 import { conditionWeights } from './conditions'
+import { describeDelivery } from './commentary'
 import { wicketStation } from './flight'
 import { teamRoles } from './roles'
 import { franchiseName } from './kits'
@@ -389,6 +390,23 @@ export function scoreDelivery(m: MatchSetup, prev: Frame, bowler: string, outcom
   return { f, bat, fig, extra, runs, over, ball, delivered, done }
 }
 
+// Follow the last take actually played, including any skipped strike-change
+// lines and the first innings. A restored match needs no separate audio state.
+function nextTake(g: Game, call: Delivery['call'], ball: number, done: boolean) {
+  if (call === 'WD' && done) return 1 // No repeat delivery after a winning wide.
+  const count = lines[call].length
+  let variant = g.initialSeed % count
+  search: for (let i = g.innings.length - 1; i >= 0; i--) {
+    const events = g.innings[i].events
+    for (let j = events.length - 1; j >= 0; j--) {
+      if (events[j].call !== call) continue
+      variant = (events[j].variant + 1) % count
+      break search
+    }
+  }
+  return call === '1' && (done || ball === 6) && variant === 4 ? 5 : variant
+}
+
 // Randomness is confined to the delivery. Watching it twice never rolls again.
 export function bowl(g: Game, draw?: () => number): Game {
   if (g.state !== 'playing') return g
@@ -427,9 +445,7 @@ export function bowl(g: Game, draw?: () => number): Game {
     if (overRuns === 0) call = 'maiden'
     else if (overRuns >= 18) call = 'expensive'
   }
-  let variant = (prev.events.filter(e => e.call === call).length + (g.initialSeed % lines[call].length)) % lines[call].length
-  if (call === 'WD' && done) variant = 1 // No repeat delivery after a winning wide.
-  if (call === '1' && (done || ball === 6) && variant === 4) variant = 5 // Strike does not change.
+  const variant = nextTake(g, call, ball, done)
   const sectors = ['long off','extra cover','point','third','fine leg','square leg','midwicket','long on']
   const sector = pick(type === 'Short' ? [2,5,6] : extra ? [3,4] : [0,1,1,2,3,4,5,6,7])
   const angle = (sector + .25 + random() * .5) * Math.PI / 4
@@ -461,6 +477,7 @@ export function bowl(g: Game, draw?: () => number): Game {
     const ring = team(m, side).filter(p => p.id !== keeper.id && p.id !== b.id)
     event.fielder = dismissal === 'Stumped' ? keeper.name : ring[wicketStation(event) - 1].name
   }
+  if (!shot) event.commentary = describeDelivery(event, f, m)
   f.events = [...prev.events, event]
   const next = replaceFrame({ ...g, seed }, f)
   if (done) {
