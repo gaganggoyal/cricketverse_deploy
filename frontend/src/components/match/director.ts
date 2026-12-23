@@ -1,6 +1,7 @@
 import type { Delivery } from '@/game/engine'
 import { contact, finish, keeperBall, lerp, release, unit, type Point } from '@/game/flight'
 import type { FieldingPlay } from './fielding'
+import { betweenWickets, sprintProgress, strikerZ } from './running'
 import { reaction } from './reactions'
 
 export type CameraPosition = boolean | 'opening' | 'aerial' | 'stumps' | 'player'
@@ -51,6 +52,13 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   // before cutting back behind the arm for the delivery.
   const introduce=live&&e?.ball===1&&!e.cue&&t<.18
   if((angle==='player'||introduce)&&e){
+    // Stay with the striker through each change of direction. Cut back
+    // to the return in time to see the keeper receive the throw.
+    if((e.outcome==='2'||e.outcome==='3') && !e.cue && post>.24 && post<.85){
+      const {distance,speed}=betweenWickets(sprintProgress(t),e.runs)
+      const runner=strikerZ(distance)
+      return shot('running',[-26,2.62,0],[-.48,.68,runner],lerp(.119,.158,speed))
+    }
     // Follow the run from in front of the bowler. Zoom out before the
     // leading arm rises so the full delivery arc clears the top edge.
     const flight=unit((t-release)/(contact-release))

@@ -5,6 +5,11 @@ import { contact, decisionTime, finish, lerp, playback, release, secondsAt, unit
 // breathe even for a 145 km/h ball, then dwell on the decisive action.
 type Mark = [number,number]
 function marks(e:Delivery):Mark[] {
+  // Keep the running legs at a uniform replay speed. The showcase save
+  // has a separate cue for the outfielder reaching the ball.
+  if(!e.cue && (e.outcome==='2'||e.outcome==='3')){
+    return [[0,0],[.17,release],[.34,contact-.035],[.45,contact],[.535,contact+.017],[.91,finish],[1,1]]
+  }
   const wicket=e.wicket_type==='Bowled'
   const late=e.wicket_type==='Caught'||e.wicket_type==='Run out'||e.cue==='saved'
   const edge=e.runs>=4 ? decisionTime(e) : finish

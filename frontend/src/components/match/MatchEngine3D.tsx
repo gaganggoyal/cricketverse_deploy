@@ -18,6 +18,7 @@ import { contact, decisionTime, field, finish, keeperBall, keeperStation, lerp, 
 import { runningPose, sculpt, shortHair, skinTone } from './athlete'
 import { bowlingPose, deliveryStride } from './bowling'
 import { battingPose, charge, chargeStep } from './batting'
+import { betweenWickets, crossed, partnerLeg, pivotAnkle, sprintProgress, strikerLeg, strikerZ, type Pivot } from './running'
 import { reaction } from './reactions'
 import { blinkAt, matchPortrait, playerNeck, portraitId, portraitSkin } from './portrait'
 import { collar, makeUniform, playerBuild, shirtNumber, type Limb } from './uniform'
@@ -430,7 +431,7 @@ export class CricketEngine {
       pole.subtractInPlace(direction.scale(V.Dot(direction,pole)))
       return V.Center(shoulder,grip).add(pole.normalize().scale(fold))
     }
-    const pose=(t:number,e?:Delivery,running=0,metres=0,play?:FieldingPlay,groundBat=0)=>{
+    const pose=(t:number,e?:Delivery,running=0,metres=0,play?:FieldingPlay,groundBat=0,pivot?:Pivot)=>{
       const bowler=kind==='bowler', striker=kind==='striker'
       const response=bowler||striker?reaction(e,t):undefined
       const boundary=striker&&response?.actor==='batter'?response:undefined
@@ -465,7 +466,7 @@ export class CricketEngine {
         .14-.085*running+.35*crouch-.085*gather*(1-crouch)+.06*followThrough
       const gaitHeight=(gait(0,0).y+gait(1,0).y)/2
       const height=lerp(.975-dip + Math.abs(stride)*.049 - (stance?.dip??0)+breath+.041*open,gaitHeight,blend)
-      const waist=delivery?lerp(height,.949,delivery.settle):height
+      const waist=delivery?lerp(height,.949,delivery.settle):height-.068*(pivot?.crouch??0)
       const celebrate=e?.is_wicket?unit((t-decisionTime(e)-.03)*17):0
       const appeal=bowler&&e?.wicket_type==='Caught'?unit((t-finish-.006)/.032):celebrate
       // Stagger blinks between players and keep their eyes on the ball
@@ -555,6 +556,10 @@ export class CricketEngine {
         }
         const brace=i<0&&delivery?delivery.brace:0
         if(brace&&delivery)foot.set(-.075,.118,delivery.ankle)
+        if(pivot){
+          if(i>0)foot.copyFrom(V.Lerp(foot,pivotAnkle(pivot,striker?strikerLeg:partnerLeg,1.02),pivot.plant))
+          else foot.y+=.106*pivot.crouch
+        }
         if(miss&&stance)foot.copyFrom(chargeStep(t,i,stance.width))
         if(lunge){
           const step=i<0?lunge.trail:lunge.lead
@@ -645,7 +650,7 @@ export class CricketEngine {
           bend=elbowAt(shoulder,grip,v(i*.85,-.64,-.4))
         }
         const pump=kind==='fielder'?blend*(1-gather):0
-        const step=legBlend*(1-brace)
+        const step=legBlend*(1-brace)*(i>0&&pivot?1-pivot.plant:1)
         const pelvis=V.Lerp(hip,gait(j,0),blend)
         // Retain the sampled side-to-side rock about the braced waist.
         if(delivery)pelvis.y+=blend*(waist-gaitHeight)
@@ -724,24 +729,22 @@ export class CricketEngine {
     const runs=e && (e.wicket_type==='Run out' || (e.runs>0&&e.runs<4&&!['NB','WD'].includes(e.outcome)))
     // A direct hit arrives while the striker is still short. Momentum takes
     // the runner through the crease just after the bails have come off.
-    const sprint=runs?unit(((t-contact)/(finish-contact)-.095)*(e?.wicket_type==='Run out'?1.023:1.12)):0
-    const distance=sprint*(e?.runs||1)
+    const sprint=runs?sprintProgress(t,e?.wicket_type==='Run out'):0
+    const {distance,turn,speed,pivot}=betweenWickets(sprint,runs?e!.runs||1:1)
     if(e && sprint>0) {
-      const traverse=1-Math.abs(1-distance%2)
-      const turn=(e.runs>1?unit((distance-.94)*8.33):0)-(e.runs>2?unit((distance-1.94)*8.33):0)
       const leave=unit(distance*8)
-      a.position.set(-.48*leave,0,lerp(8.94,-9.24,traverse))
+      a.position.set(-.48*leave,0,strikerZ(distance))
       a.rotation.y=pi*(1-turn)
-      this.partner.node.position.set(lerp(1.46,.95,leave),0,lerp(-9.08,9.18,traverse))
-      this.partner.node.rotation.y=pi*turn-.34*(1-leave)
+      this.partner.node.position.set(lerp(1.46,.95,leave),0,-9.08+partnerLeg*crossed(distance))
+      this.partner.node.rotation.y=-pi*turn-.34*(1-leave)
     }
     this.umpire.pose(t,e)
     this.bowler.pose(t,e,0,z-startZ)
-    const metres=distance*18.18
+    const metres=distance*strikerLeg
     const ground=unit((.18-Math.abs(distance-Math.max(1,Math.round(distance))))/.1)
-    const running=unit(distance*12)*unit((1-sprint)*12)*(1-ground*.64)
-    this.batsman.pose(t,e,running,metres,undefined,ground)
-    this.partner.pose(t,e,running,metres,undefined,ground)
+    const running=unit(distance*12)*unit((1-sprint)*12)*(1-ground*.64)*speed
+    this.batsman.pose(t,e,running,metres,undefined,ground,pivot)
+    this.partner.pose(t,e,running,metres,undefined,ground,pivot)
     const live=e&&t>=release
     const pos=live?play&&t>contact?play.ball:trajectory(e,t):b.position.add(this.bowler.bowlingHand).asArray() as Point
     this.ball.setEnabled(true)

@@ -3,6 +3,7 @@ import type { Delivery } from '@/game/engine'
 import { actionTimes, lerp, secondsAt, unit } from '@/game/flight'
 import type { runningPose } from './athlete'
 import { reaction } from './reactions'
+import { shirtNumber } from './uniform'
 
 const smooth=(n:number)=>unit(n)**2*(3-2*unit(n))
 const upper=.34, forearm=.36 // metres to the centre of the grip
@@ -84,16 +85,32 @@ export function bowlingPose(e:Delivery|undefined,t:number,gait:ReturnType<typeof
   const turn=wicket?.turn??0,pull=wicket?.pull??0,settle=wicket?.settle??0
   const jog=running*(1-rise)
   const across=gait(1,4).subtract(gait(0,4))
+
+  // Individual gathers range from chest-on with a wide backswing to
+  // side-on with a high leading arm. A spinner coils a little further
+  // and stays more upright on the way through. Preserve the same straight
+  // arm and release solution from the final load to the start of the pull.
+  const number=e?shirtNumber(e.bowler):0
+  const spin=e?.spin?1:0
+  const coil=(number%5-2)*.09+.09*spin
+  const sweep=(Math.floor(number/5)%5-2)*.055
+  const gather=smooth((seconds+.50)/.235)*smooth((-.075-seconds)/.107)
+  const follow=smooth((seconds-.07)/.14)*smooth((.46-seconds)/.20)
   const lean=lerp(.06+.06*jog,angle(1),action)+.095*(pull-settle)
+    +gather*(sweep*.38+.046*spin)-follow*(.123*spin+coil*.26)
   const yaw=lerp(-Math.atan2(across.z,across.x)*jog,angle(2),action)+.53*turn
+    +coil*gather-follow*(coil*.56+.06*spin)
   const roll=lerp(Math.atan2(across.y,across.x)*jog,angle(3),action)-.1*(pull-settle)
+    -.36*coil*gather+follow*.39*sweep
 
   function arm(j:number,shoulder:V){
     const side=j*2-1,k=j?4:8
+    const swing=j?gather*(sweep+.14*spin)-.55*sweep*follow:coil*.59*gather
+    const flare=j?gather*(.79*sweep-.25*coil)+follow*.53*coil:-.34*sweep*gather
     const segment=(joint:number,key:number,rest:V)=>{
       const run=gait(j,joint).subtract(gait(j,joint-1)).normalize()
       const base=V.Lerp(rest,run,jog).normalize()
-      return V.Lerp(base,direction(angle(key),angle(key+1),side),action).normalize()
+      return V.Lerp(base,direction(angle(key)+swing,angle(key+1)+flare,side),action).normalize()
     }
     const lower=j?pull:turn
     const elbow=segment(5,k,direction(.04+rise*2.19-lower*(j?2.6:2.17),.22+rise*.41-.35*lower,side))
@@ -117,7 +134,11 @@ export function bowlingPose(e:Delivery|undefined,t:number,gait:ReturnType<typeof
     // down the pitch. Start palm-in, then roll the fingers behind the
     // seam on the way up and smoothly unwind across the chest.
     const across=V.Cross(hand,V.Left()).normalize()
-    const wristRoll=j?1.34*smooth((seconds+.22)/.2)*smooth((.22-seconds)/.2):0
+    // Rotate the fingers over the ball for a leg break while the arm
+    // passes vertical. An arm ball keeps its seam presentation.
+    const flick=e?.spin&&e.delivery_type==='Leg break'?
+      .67*smooth((seconds+.05)/.082)*smooth((.20-seconds)/.12):0
+    const wristRoll=j?1.34*smooth((seconds+.22)/.2)*smooth((.22-seconds)/.2)+flick:0
     const axis=across.scale(Math.cos(wristRoll)).add(V.Cross(hand,across).scale(Math.sin(wristRoll)))
     return {bend,grip:bend.add(hand.scale(forearm)),axis}
   }

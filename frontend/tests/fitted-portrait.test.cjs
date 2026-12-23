@@ -87,3 +87,30 @@ test('close-up hair scales with quality and shared styles leave expressions inde
   const beat = .072 + .041
   assert.ok(blinkAt(beat - .006, 1) < blinkAt(beat + .006, 1))
 })
+
+test('iris and sclera faces have consistent winding on every quality setting', t => {
+  const scene = stadium(t)
+  for (const quality of ['Compact','Auto','Full']) {
+    const {mesh} = matchPortrait(scene, 0, false, quality, true)
+    const [eyes] = mesh.getChildMeshes()
+    const p = sample(eyes), triangles = eyes.getIndices()
+    for (let i = 0; i < triangles.length; i += 3) {
+      const a = 3*triangles[i], b = 3*triangles[i+1], c = 3*triangles[i+2]
+      const area = (p[b]-p[a])*(p[c+1]-p[a+1]) - (p[c]-p[a])*(p[b+1]-p[a+1])
+      assert.ok(area < 0, quality+' eye triangle '+i/3)
+    }
+    mesh.dispose()
+  }
+})
+
+test('smiles draw the mouth back and lift cheeks forward, with independent left and right bias', () => {
+  const {cheekLift} = require('../src/components/match/faceMotion')
+  const sides = new Set()
+  for (let i=0; i<6; i++) {
+    const left=cheekLift(-.027,-.051,.11,i), right=cheekLift(.027,-.051,.11,i)
+    const cheek=cheekLift(.042,-.023,.11,i)
+    assert.ok(left.dx<0 && right.dx>0 && right.dy>0 && left.dz<0 && cheek.dz>0)
+    sides.add(Math.sign(left.dy-right.dy))
+  }
+  assert.deepEqual(sides, new Set([1,-1]))
+})

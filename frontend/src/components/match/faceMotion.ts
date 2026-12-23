@@ -9,16 +9,24 @@ const eyes=[
   [31,31.5,16,981.5,188.5], [34,33.5,15,16.5,188.5]
 ]
 
-// The cheeks and lip corners share their movement with facial hair. A
-// closed-mouth smile lifts the cheek pads as well as widening the lips.
-export function cheekLift(x:number,y:number,z:number) {
+// In a smile, the lip corners travel back towards the cheekbones while
+// the cheeks round forward. The centre of the lip follows gently, keeping
+// a smooth arc across the midline even on the coarsest textured heads.
+// Each player favours one side slightly, shared by skin and facial hair.
+const bias=[.11,-.05,.08,-.12,.04,-.09]
+export function cheekLift(x:number,y:number,z:number,index:number) {
   if(z<=.077||y>=-.005||y<=-.091)return
   const side=Math.abs(x)
-  const corner=Math.exp(-(((side-.026)/.016)**2+((y+.052)/.019)**2))
-  const cheek=Math.exp(-(((side-.044)/.021)**2+((y+.026)/.017)**2))
-  const weight=unit((z-.077)/.024)*unit((-.005-y)/.015)*unit(side/.015)
-  if(weight*(corner+cheek)<.002)return
-  return {dx:Math.sign(x)*.004*corner*weight,dy:(.0065*corner+.003*cheek)*weight}
+  const lip=Math.exp(-(((side-.027)/.021)**2+((y+.051)/.02)**2))
+  const cheek=Math.exp(-(((side-.042)/.021)**2+((y+.023)/.018)**2))
+  const weight=unit((z-.077)/.024)*unit((-.005-y)/.015)*(1+bias[index]*Math.tanh(x/.018))
+  if(weight*(lip+cheek)<.002)return
+  const corner=lip*(1-Math.exp(-((side/.018)**2)))
+  return {
+    dx:Math.sign(x)*(.0049*corner+.0009*cheek)*weight,
+    dy:(.0046*corner+.002*lip+.0039*cheek)*weight,
+    dz:(.0026*cheek-.0023*corner)*weight,
+  }
 }
 
 // Move the small patch of textured skin carrying each iris. Pin the
@@ -37,6 +45,9 @@ export function eyeMotion(index:number,x:number,y:number,z:number,eyeSpacing?:nu
     // The open sockets on the MakeHuman rig have separate moving irises.
     look:eyeSpacing?0:look,
     narrow:-(dy+.0004)*lid,
+    // Smile lines move with the raised lower lid. Keep this independent
+    // of the downward squint as a player concentrates on a delivery.
+    raise:.0011*lid,
     gather:-.00145*Math.sign(x)*frown,
     furrow:-.0035*frown,
     lift:.0019*brow*unit((side-.02)/.02),

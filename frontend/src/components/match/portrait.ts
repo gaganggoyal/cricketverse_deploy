@@ -141,7 +141,7 @@ export function matchPortrait(scene:Scene,index:number,helmet:boolean,quality:Qu
 function animate(mesh:Mesh,positions:Float32Array,faceLength:number,index:number,
   spacing?:number,track?:(look:number)=>void,moveBeard?:(joy:number)=>void){
   const lids:{offset:number,delta:number,rest:number}[]=[]
-  const smile:{offset:number,x:number,y:number,dx:number,dy:number}[]=[]
+  const smile:{offset:number,x:number,y:number,z:number,dx:number,dy:number,dz:number}[]=[]
   const eyes:{offset:number,x:number,y:number,motion:NonNullable<ReturnType<typeof eyeMotion>>}[]=[]
   for(let i=0;i<positions.length;i+=3){
     const x=positions[i],y=positions[i+1],z=positions[i+2]
@@ -151,8 +151,8 @@ function animate(mesh:Mesh,positions:Float32Array,faceLength:number,index:number
       if(motion.blink)lids.push({offset:i+1,delta:motion.blink,rest:y})
     }
     if(i>=faceLength)continue
-    const lift=cheekLift(x,y,z)
-    if(lift)smile.push({offset:i,x,y,...lift})
+    const lift=cheekLift(x,y,z,index)
+    if(lift)smile.push({offset:i,x,y,z,...lift})
   }
   let previous=0,grin=0,gaze=0,tension=0
   function expression(amount:number,joy:number,look=0,focus=0){
@@ -166,16 +166,18 @@ function animate(mesh:Mesh,positions:Float32Array,faceLength:number,index:number
     gaze=look
     tension=focus
     const narrow=(.19*focus+.23*joy)*(1-amount)
+    const raise=joy*(1-amount)
     for(const {offset,x,y,motion:m} of eyes){
       positions[offset]=x+m.look*look+m.gather*focus
-      positions[offset+1]=y+m.blink*amount+m.narrow*narrow+m.furrow*focus+m.lift*joy
+      positions[offset+1]=y+m.blink*amount+m.narrow*narrow+m.raise*raise+m.furrow*focus+m.lift*joy
     }
     if(grin!==joy){
       grin=joy
       moveBeard?.(joy)
-      for(const {offset,x,y,dx,dy} of smile){
+      for(const {offset,x,y,z,dx,dy,dz} of smile){
         positions[offset]=x+dx*joy
         positions[offset+1]=y+dy*joy
+        positions[offset+2]=z+dz*joy
       }
     }
     mesh.updateVerticesData('position',positions)

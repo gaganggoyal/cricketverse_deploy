@@ -74,3 +74,55 @@ test('the leading arm pulls down and the bowling hand carries the ball through r
     assert.deepEqual(draw(0),delivered)
   }
 })
+
+test('individual gathers converge at release and the leg break rolls the wrist independently',()=>{
+  const gait=runningPose(10.6)
+  const pose=(e,s)=>{
+    const {approach,total}=actionTimes(e)
+    return bowlingPose(e,playback(e,(approach+s)/total),gait,1,0)
+  }
+  const bowlers=Array.from({length:40},(_,i)=>({...pace,bowler:'Bowler '+i}))
+  const gathers=bowlers.map(e=>pose(e,-.2).yaw)
+  assert.ok(Math.max(...gathers)-Math.min(...gathers)>.3)
+  for(const e of bowlers)near(pose(e,0).yaw,pose(pace,0).yaw)
+  const hand=delivery_type=>pose({...spin,delivery_type},.025).arm(1,V.Zero())
+  const leg=hand('Leg break'), straight=hand('Arm ball')
+  near(V.Distance(leg.grip,straight.grip),0)
+  assert.ok(V.Dot(leg.axis,straight.axis)<.9)
+})
+
+test('both runners brake, plant and turn on doubles and triples, including on rewind',t=>{
+  const {betweenWickets}=require('../src/components/match/running')
+  const {contact,finish}=require('../src/game/flight')
+  global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
+  global.ResizeObserver=class {observe(){} disconnect(){}}
+  const engine=new NullEngine({renderWidth:960,renderHeight:540,textureSize:2048})
+  engine.createCanvas=(width,height)=>({width,height,getContext:()=>({
+    clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}
+  })})
+  const tv=new CricketEngine({},'#004BA0','#FFCB05',true,engine)
+  t.after(()=>tv.dispose())
+  for(const runs of [2,3]){
+    const event={...pace,outcome:String(runs),runs,cue:undefined}
+    for(let end=1;end<runs;end++){
+      const at=offset=>{
+        const sprint=(end+offset)/runs
+        tv.draw(event,contact+(.095+sprint/1.12)*(finish-contact))
+        return [tv.batsman,tv.partner].map(r=>{
+          const shoe=r.feet[1]
+          shoe.computeWorldMatrix(true)
+          return shoe.getAbsolutePosition().clone()
+        })
+      }
+      const centre=at(0)
+      near(betweenWickets(end/runs,runs).speed,0)
+      near(betweenWickets(end/runs,runs).distance,end)
+      for(const offset of [-.029,-.015,.015,.029,0]){
+        at(offset).forEach((p,j)=>{
+          const slip=V.Distance(centre[j],p)
+          assert.ok(slip<.002,'shoe slid '+slip+' m at '+end+' for runner '+j)
+        })
+      }
+    }
+  }
+})

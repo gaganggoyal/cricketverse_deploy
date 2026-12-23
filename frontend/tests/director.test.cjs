@@ -184,3 +184,22 @@ test('the portrait lens follows the approach and restores deep focus before rele
   assert.equal(lens({...dot,cue:undefined,ball:1},.1,false).name,'run-up')
   assert.equal(lens({...dot,cue:undefined,ball:1},release,false).name,'bowler')
 })
+
+test('Player follows the striker at each crease turn without hiding the final return or the showcase save',()=>{
+  const {finish}=require('../src/game/flight')
+  for(const runs of [2,3]){
+    const e={...single,cue:undefined,runs,outcome:String(runs)}
+    const lens=(event,t,angle='player')=>direct(event,t,angle,trajectory(event,t),[0,0,0],true)
+    for(let leg=1;leg<runs;leg++){
+      const t=contact+(.095+leg/runs/1.12)*(finish-contact)
+      const view=lens(e,t)
+      assert.equal(view.name,'running')
+      close(view.focus[2],leg===1?-9.24:8.94)
+      close(replayPose(e,replayFraction(e,t)),t)
+      assert.notEqual(lens(e,t,false).name,'running')
+      assert.notEqual(lens(saved,t).name,'running')
+      assert.deepEqual(lens(e,t),view)
+    }
+    assert.notEqual(lens(e,finish).name,'running')
+  }
+})

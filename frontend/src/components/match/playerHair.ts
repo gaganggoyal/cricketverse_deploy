@@ -23,7 +23,7 @@ function groom(index:number, helmet:boolean, full:boolean) {
   let seed = 71 + index
   const random = () => ((seed = (Math.imul(seed,1664525)+1013904223)>>>0) / 4294967296)
   const positions:number[]=[], normals:number[]=[], colors:number[]=[], indices:number[]=[]
-  const whiskers:{offset:number,dx:number,dy:number}[]=[]
+  const whiskers:{offset:number,dx:number,dy:number,dz:number}[]=[]
   const xyz = (i:number) => V.FromArray(source.positions,i*3).scale(.00025)
   const normal = (i:number) => V.FromArray(source.normals,i*3).normalize()
   const cropped = index===2
@@ -65,7 +65,7 @@ function groom(index:number, helmet:boolean, full:boolean) {
         const rise=(beard?.0014:cropped?.0026:(.0025+.003*top+.003*crest)*(1-.68*fade))*(.56+.65*random())
         const shade=(.69+random()*.64)*(1+wave*.54)*(beard?1.12:1+.12*crest)
         const k=positions.length/3
-        const lift=beard&&cheekLift(root.x,root.y,root.z)
+        const lift=beard&&cheekLift(root.x,root.y,root.z,index)
         if(lift)whiskers.push({offset:positions.length,...lift})
         const point=(t:number,offset:number,height:number,light:number)=>{
           const vertex=root.add(direction.scale(length*t)).add(side.scale(width*offset)).add(n.scale(height))
@@ -132,10 +132,11 @@ export function playerHair(head:Mesh,index:number,helmet:boolean,full:boolean) {
   const rest=data.positions!,positions=new Float32Array(rest)
   hair.setVerticesData('position',positions,true)
   return (joy:number)=>{
-    for(const {offset,dx,dy} of whiskers){
+    for(const {offset,dx,dy,dz} of whiskers){
       for(let i=offset;i<offset+15;i+=3){
         positions[i]=rest[i]+dx*joy
         positions[i+1]=rest[i+1]+dy*joy
+        positions[i+2]=rest[i+2]+dz*joy
       }
     }
     hair.updateVerticesData('position',positions)
@@ -206,13 +207,16 @@ export function tiedHair(head:Mesh,index:number,helmet:boolean,quality:Quality,c
         const out=V.FromArray(n,3*a).scale(1-s).add(V.FromArray(n,3*b).scale(s-t))
           .add(V.FromArray(n,3*c).scale(t)).normalize()
         const crest=unit((point.z-.04)/.07)*unit((point.y-.053)/.022)
-        const flow=new V(-point.x*5+crest*styles[index][1]+random()*.4-.2,
+        const wave=Math.sin(point.x*151+point.z*54+index)
+        const flow=new V(-point.x*5+crest*(styles[index][1]+.19*wave)+random()*.4-.2,
           (height*.001-point.y)*8+crest*1.26,-1)
         flow.subtractInPlace(out.scale(V.Dot(out,flow))).normalize()
         const side=V.Cross(out,flow).normalize().scale(full?.00096:.00148)
         const k=positions.length/3
-        const shade=.77+random()*.69
-        const length=.012+.016*random(),rise=.002+.003*random()
+        // Pull the front locks close to the hairline, reserving height
+        // and lighter ridges for the gathered hair behind the crown.
+        const shade=(.74+random()*.46+.074*wave)*(1-.29*crest)
+        const length=.012+.016*random(),rise=(.002+.003*random())*(1-.48*crest)
         const vertex=(at:number,across:number,offset:number,light:number)=>{
           const pos=point.add(flow.scale(length*at)).add(side.scale(across)).add(out.scale(offset))
           positions.push(pos.x,pos.y,pos.z)
@@ -221,8 +225,8 @@ export function tiedHair(head:Mesh,index:number,helmet:boolean,quality:Quality,c
         }
         vertex(0,-1,-.0004,.72)
         vertex(0,1,-.0004,.72)
-        vertex(.5,-.75,rise,1.22)
-        vertex(.5,.75,rise,.95)
+        vertex(.5,-.75,rise,1.12)
+        vertex(.5,.75,rise,.92)
         vertex(1,0,-length*length/.23,1)
         indices.push(k,k+1,k+2,k+2,k+1,k+3,k+2,k+3,k+4)
       }

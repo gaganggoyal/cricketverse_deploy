@@ -15,7 +15,7 @@ function makeEyes(head:Mesh,index:number,spacing:number,helmet:boolean,compact:b
   const count=compact?14:28
   const iris=Color3.FromHexString(['#563929','#705433','#482f1e','#4e331f','#362322','#654b38'][index])
   const pupil=Color3.FromHexString('#161314'),rim=Color3.FromHexString('#382b27')
-  const white=Color3.FromHexString(helmet?'#beb3aa':'#d2c7bc')
+  const white=Color3.FromHexString(helmet?'#a39991':'#b4a99f')
   const glint=Color3.FromHexString('#f2fbff')
   for(const side of [-1,1]){
     const ring=(r:number,tint:Color3,connect:boolean,highlight=false)=>{
@@ -24,11 +24,14 @@ function makeEyes(head:Mesh,index:number,spacing:number,helmet:boolean,compact:b
         const x=r*Math.cos(angle)+(highlight?.0015:0),y=r*Math.sin(angle)+(highlight?.0016:0)
         const z=Math.sqrt(.018**2-x*x-y*y)
         const k=positions.length/3,next=i===count-1?k-count+1:k+1
-        positions.push(side*spacing+x,.016+y,.0955+z+(highlight?.00025:0))
+        positions.push(side*spacing+x,.01665+y,.0955+z+(highlight?.00025:0))
         normals.push(x/.018,y/.018,z/.018)
-        const shade=highlight?1.23:(1-.25*unit((y+.001)/.006))*(tint===iris?1+.16*Math.sin(17*angle):1)
+        const shadow=1-.42*unit((y+.0038)/.007)
+        const shade=highlight?1.23:shadow*(tint===iris?1+.16*Math.sin(17*angle):1)
         colors.push(shade*tint.r,shade*tint.g,shade*tint.b,1)
-        if(connect)indices.push(k-count,next,k,next,next-count,k-count)
+        // Both triangles must face the camera. Flipping the inner half of
+        // each quad leaves alternating holes through the iris and sclera.
+        if(connect)indices.push(k-count,next,k,k-count,next-count,next)
       }
     }
     ring(.00001,pupil,false)
@@ -38,7 +41,10 @@ function makeEyes(head:Mesh,index:number,spacing:number,helmet:boolean,compact:b
     ring(.0058,rim,true)
     ring(.0062,white,true)
     ring(.0096,white.scale(.91),true)
+    // Leave enough shadowed sclera behind both corners when tracking a
+    // ball to either side. The visible iris travels up to 2.8 mm.
     ring(.0143,white.scale(.56),true)
+    ring(.0178,white.scale(.36),true)
     ring(.00001,glint,false,true)
     ring(.00077,glint,true,true)
   }
@@ -123,6 +129,8 @@ export function fittedPortrait(scene:Scene,index:number,helmet:boolean,quality:Q
   const positions=new Float32Array(mesh.getVerticesData('position')!)
   const colors=mesh.getVerticesData('color')!
   const spacing=(.95+.035*(index%3))*.033
+  const tilt=[.0004,.0011,-.00045,.0009,.00025,-.0007][index]
+  const lidDrop=[.0006,.0002,.0008,.0004,.0011,.00035][index]
   const crown:number[]=[]
   const hairline=[.085,.08,.091,.078,.083,.086][index]
   for(let i=0;i<positions.length;i+=3){
@@ -133,13 +141,19 @@ export function fittedPortrait(scene:Scene,index:number,helmet:boolean,quality:Q
     const nape=unit((.022-z)/.035)*unit((y+.046)/.029)
     const hair=Math.max(top,nape)*unit((.09-side)/.012)
     crown.push(hair)
-    const shade=(1-brim)*(1-.12*unit((-.066-y)/.03))
+    // Follow the sloping lash line on the fitted mesh. Work on the
+    // original lid vertices so the shadow closes and reopens with them.
+    const socket=(side/spacing-1)*.033
+    const lids=unit((z-.101)/.009)*unit((.02-Math.abs(socket))/.006)*unit((.012-Math.abs(y-.016))/.006)
+    const lash=.0206-23*(socket-.001)**2
+    const shade=(1-brim)*(1-.12*unit((-.066-y)/.03))*(1-.48*lids*unit(1-Math.abs(y-lash)/.0018))
     for(let j=0;j<3;j++)colors[i/3*4+j]*=shade*(1-[.8,.822,.831][j]*hair)
     const scalp=helmet?0:hair
     const cheek=unit((z-.065)/.03)*Math.exp(-(((side-.044)/.018)**2+((y+.015)/.024)**2))
     // Pull the rear cut edge into the moving neck as the chin turns.
     const throat=unit((-.058-y)/.031)*unit((.087-z)/.052)
-    const px=x*(1+.062*scalp-.31*throat),py=y+.008*scalp
+    const px=x*(1+.062*scalp-.31*throat)
+    const py=y+.008*scalp+lids*(tilt*socket/.014-lidDrop*unit((y-.016)/.004))
     const pz=z*(1-.26*throat)+.11*scalp*(z-.04)+cheek*[.0016,.0032,.0003,.0023,.003,.001][index]
     const r=helmet&&y>.046?Math.max(1,Math.hypot(px/.106,(py-.046)/.11,(pz-.018)/.128)):1
     positions[i]=px/r
