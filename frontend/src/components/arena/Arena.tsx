@@ -141,6 +141,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
   const [logLimit,setLogLimit]=useState(24)
   const [wide,setWide]=useState(false)
   const panel=useRef<HTMLDivElement>(null)
+  const expand=useRef<HTMLButtonElement>(null)
   const clock=useRef(0)
   const playlist=useRef<Clip[]>([])
   const booth=useRef<Booth>()
@@ -161,18 +162,49 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     // even if it was hidden in the short gap between automatic deliveries.
     const pause=()=>{if(document.hidden){setPaused(true);booth.current?.mute()}}
     const resize=()=>setWide(!!panel.current&&document.fullscreenElement===panel.current)
-    const exit=(e:KeyboardEvent)=>{if(e.key==='Escape')setWide(false)}
     document.addEventListener('visibilitychange',pause)
     document.addEventListener('fullscreenchange',resize)
-    document.addEventListener('keydown',exit)
     return ()=>{
       booth.current?.dispose()
       endCrowd()
       document.removeEventListener('visibilitychange',pause)
       document.removeEventListener('fullscreenchange',resize)
-      document.removeEventListener('keydown',exit)
     }
   },[initial])
+  useEffect(()=>{
+    const container=panel.current, toggle=expand.current
+    if(!wide||!container||!toggle)return
+    // Some browsers leave keyboard focus on the page after a touch or click.
+    const opener=container.contains(document.activeElement)?document.activeElement as HTMLElement:toggle
+    if(opener!==document.activeElement)opener.focus({preventScroll:true})
+    const lockScroll=!window.CSS?.supports?.('selector(:has(*))')
+    const overflow=document.body.style.overflow
+    if(lockScroll)document.body.style.overflow='hidden'
+    const handleKey=(event:KeyboardEvent)=>{
+      if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.altKey)return
+      if(event.key==='Escape'&&document.fullscreenElement!==container){
+        event.preventDefault()
+        setWide(false)
+      }
+      // The panel and its last control stay mounted when replay controls
+      // appear or disappear. Let the browser handle tabbing between them.
+      if(event.key==='Tab'&&(!container.contains(document.activeElement)||
+        document.activeElement===(event.shiftKey?container:toggle))){
+        event.preventDefault()
+        const destination=event.shiftKey?toggle:container
+        destination.focus({preventScroll:true})
+      }
+    }
+    document.addEventListener('keydown',handleKey)
+    return ()=>{
+      document.removeEventListener('keydown',handleKey)
+      if(lockScroll)document.body.style.overflow=overflow
+      if(container.isConnected){
+        const destination=container.contains(opener)&&!opener.matches(':disabled')?opener:toggle
+        destination.focus({preventScroll:true})
+      }
+    }
+  },[wide])
   useEffect(()=>{
     if(handoff.showcase)return
     const status=saveGame(handoff)
@@ -335,8 +367,10 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
   }
   function fullscreen() {
     if(wide) {
-      if(document.fullscreenElement===panel.current&&panel.current)void document.exitFullscreen().catch(()=>{})
-      setWide(false)
+      // Native exits are confirmed by fullscreenchange. A rejected exit
+      // must leave the controls and their focus boundaries in full screen.
+      if(panel.current&&document.fullscreenElement===panel.current)void document.exitFullscreen().catch(()=>{})
+      else setWide(false)
     } else {
       // Keep the in-page layout on phones without element fullscreen.
       setWide(true)
@@ -405,7 +439,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
     <main className="qc-wrap">
       <div className="qc-grid">
         <section>
-          <div className={'qc-panel'+(wide?' wide':'')} ref={panel} tabIndex={0} role="region"
+          <div className={'qc-panel'+(wide?' wide':'')} ref={panel} tabIndex={0} role={wide?'dialog':'region'} aria-modal={wide||undefined}
             aria-label="Match broadcast" aria-describedby="qc-shortcuts" onKeyDown={shortcut}>
             <Screen ref={screen} game={game} clip={clip} camera={camera} paused={paused} scrub={scrub} meter={meter} quality={quality}/>
             <div className="qc-controls">
@@ -420,10 +454,10 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
               <button className="qc-icon" disabled={busy||!last} title="Slow-motion replay" aria-label="Replay last ball" onClick={()=>last&&replay([{e:last,frame:f}])}><RotateCcw size={17}/></button>
               <button className="qc-icon" title="Playback speed from next ball" onClick={()=>setSpeed(speed===4?1:speed*2)}>{speed}×</button>
               <button className="qc-icon" title={sound?'Mute audio':'Enable audio'} aria-label={sound?'Mute audio':'Enable audio'} onClick={toggleSound}>{sound?<Volume2 size={17}/>:<VolumeX size={17}/>}</button>
-              <button className="qc-icon" title={wide?'Exit full screen':'Full screen'} aria-label="Toggle full screen" aria-pressed={wide} onClick={fullscreen}>{wide?<Minimize size={18}/>:<Maximize size={18}/>}</button>
+              <button className="qc-icon" ref={expand} title={wide?'Exit full screen':'Full screen'} aria-label="Toggle full screen" aria-pressed={wide} onClick={fullscreen}>{wide?<Minimize size={18}/>:<Maximize size={18}/>}</button>
             </div>
           </div>
-          <p id="qc-shortcuts">With the broadcast focused, press K to play or pause, N for the next ball, R to replay, M for sound or F for full screen.</p>
+          <p id="qc-shortcuts">With the broadcast focused, press K to play or pause, N for the next ball, R to replay, M for sound or F for full screen. Press Escape to exit full screen.</p>
           <div className="qc-caption" aria-live="polite">
             {busy&&!announced?`${clip.e.bowler} to ${clip.e.batter}${clip.e.free_hit?' · Free hit':''}`:
               busy?clip.e.commentary:result(game)?.text??(last?`${last.label}  ·  ${last.bowler} to ${last.batter} — ${last.commentary}`:f.target&&game.mode!=='daily'?`Target ${f.target} from ${remaining(game)} balls.`:welcome)}
