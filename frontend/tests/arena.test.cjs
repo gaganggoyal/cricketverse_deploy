@@ -214,6 +214,75 @@ test('manual skip commits one ball and cancels queued animation',()=>{
   unmount()
 })
 
+test('backgrounding a continuous broadcast pauses it without losing automatic playback or scoring twice',t=>{
+  const original=global.document
+  global.document=new EventTarget()
+  const game=createGame(quickSetup(),'interrupted',2232)
+  const {click,view,unmount}=mount(game)
+  t.after(()=>{unmount();global.document=original})
+  const visibility=hidden=>act(()=>{
+    document.hidden=hidden
+    document.dispatchEvent(new Event('visibilitychange'))
+  })
+  const events=()=>current(persisted(game.id)).events
+  click('TV')
+  click('Play live')
+  act(()=>tick(performance.now()+timing(current(bowl(game)).events[0])-150))
+  visibility(true)
+  assert.equal(tick,null)
+  assert.equal(events().length,1)
+  visibility(false)
+  assert.equal(tick,null)
+  click('Resume')
+  act(()=>tick(performance.now()+10000))
+  assert.equal(view.root.findByProps({className:'qc-live replay'}).children.join(''),'Action replay')
+  act(()=>tick(performance.now()+10000))
+  assert.equal(events().length,1)
+  // Interrupt the short gap before the next ball as well.
+  visibility(true)
+  visibility(false)
+  click('Resume')
+  assert.equal(typeof tick,'function')
+  click('Skip')
+  assert.deepEqual(events(),current(bowl(bowl(game))).events)
+})
+
+test('unmuting during playback waits for the current call and respects pause and silent second angles',t=>{
+  const {click,unmount}=mount(bowl(showcase()))
+  t.after(unmount)
+  click('Mute audio')
+  click('Next ball')
+  click('Pause')
+  const before=sound.length
+  click('Enable audio')
+  assert.equal(sound.length,before)
+  click('Resume')
+  click('Mute audio')
+  click('Enable audio')
+  assert.equal(sound.length,before)
+  act(()=>tick(performance.now()+10000))
+  assert.deepEqual(sound.slice(before),['/commentary/show-drive-0.mp3'])
+})
+
+test('tactics tracks the announced score through a paused reaction without changing the delivery',t=>{
+  const game=createGame(quickSetup(),'tactics-reaction',2232)
+  const expected=current(bowl(game)).events[0]
+  const {click,view,unmount}=mount(game)
+  t.after(unmount)
+  const score=()=>view.root.findByProps({className:'qc-plan-title'}).findByType('span').children.join('')
+  click('Tactics')
+  click('Next ball')
+  act(()=>tick(performance.now()+timing(expected)/3))
+  assert.equal(score(),'0/0')
+  act(()=>tick(performance.now()+timing(expected)-150))
+  click('Pause')
+  assert.equal(score(),'6/0')
+  click('Attack')
+  assert.equal(persisted(game.id).tactics.intent,'Attack')
+  assert.deepEqual(current(persisted(game.id)).events,[expected])
+  click('Skip')
+  assert.deepEqual(current(persisted(game.id)).events,[expected])
+})
 
 test('a live six gets a second angle with no extra ball or repeated spoken call',()=>{
   const g=createGame(quickSetup(),'second-angle',2232)

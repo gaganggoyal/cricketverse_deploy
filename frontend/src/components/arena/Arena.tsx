@@ -102,7 +102,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   const stopAtOver=auto&&pauseOvers
   const [paused,setPaused]=useState(false)
   const [speed,setSpeed]=useState(1)
-  const [tab,setTab]=useState('Live')
+  const [selectedTab,setTab]=useState('Live')
   const [sound,setSound]=useState(true)
   const [lang,setLang]=useState<CommentaryLang>('en')
   const [issue,setIssue]=useState('')
@@ -131,7 +131,9 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
     if(!initial.showcase && initial.state!=='complete')void auth.getUser()
     booth.current=new Booth(setIssue)
     void booth.current.loadVoices(leadIn(initial), initial.initialSeed)
-    const pause=()=>{if(document.hidden){setPaused(true);setAuto(false);booth.current?.mute()}}
+    // Keep the chosen playback mode. Returning to the tab waits for Resume,
+    // even if it was hidden in the short gap between automatic deliveries.
+    const pause=()=>{if(document.hidden){setPaused(true);booth.current?.mute()}}
     const resize=()=>setWide(!!panel.current&&document.fullscreenElement===panel.current)
     const exit=(e:KeyboardEvent)=>{if(e.key==='Escape')setWide(false)}
     document.addEventListener('visibilitychange',pause)
@@ -190,6 +192,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   useEffect(()=>{
     if(!auto||clip||paused||game.state!=='playing')return
     const timer=setTimeout(()=>{
+      booth.current?.dropPending()
       if(soundRef.current.sound&&speed===1) {
         const line=leadIn(game)
         if(line)booth.current?.say(soundRef.current.lang,line)
@@ -218,7 +221,10 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
       const {sound,lang}=soundRef.current
       const reaction=decisionTime(clip.e)
       if(sound&&prev<bounce&&p>=bounce&&p<contact)playBounce(clip.e.speed_kmh,clip.e.surface)
-      if(sound&&prev<contact&&p>=contact) playContact(clip.e.outcome,clip.e.wicket_type)
+      if(sound&&prev<contact&&p>=contact) {
+        booth.current?.dropPending()
+        playContact(clip.e.outcome,clip.e.wicket_type)
+      }
       if(sound&&prev<reaction&&p>=reaction) playCrowdReaction(clip.e.outcome,clip.e.wicket_type,clip.e.pressure_index,clip.e.cue,clip.alternate)
       const high=clip.e.cue==='win'||clip.e.cue==='catch'
       if(sound&&lang==='en'&&high&&clip.next&&prev<loftCall&&p>=loftCall&&clip.duration>5800)
@@ -247,7 +253,10 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
           }
         }
         const next=playlist.current.shift()
-        if(next)start(next)
+        if(next){
+          booth.current?.dropPending()
+          start(next)
+        }
         else {setClip(undefined);screen.current?.seek(0);setAnnounced(false)}
       }
     }
@@ -257,7 +266,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
 
   function cut() {
     playlist.current=[]
-    if(!clip?.alternate)setAuto(false)
+    if(!clip?.alternate||paused)setAuto(false)
     setPaused(false)
     if(!clip?.alternate)booth.current?.mute()
     if(clip?.next){
@@ -299,7 +308,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   }
   function togglePlayback() {
     if(!busy){
-      if(auto)setAuto(false)
+      if(auto&&!paused){setAuto(false);booth.current?.mute()}
       else if(active)begin(true)
       return
     }
@@ -310,9 +319,9 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   function toggleSound() {
     setIssue('')
     if(sound)booth.current?.mute()
-    else {
+    else if(!paused) {
       if(busy||auto)booth.current?.unlock()
-      if(last)booth.current?.say(lang,last.call,last)
+      else if(last)booth.current?.say(lang,last.call,last)
       else booth.current?.say(lang,'open')
     }
     setSound(!sound)
@@ -332,8 +341,9 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
   }
   const log=handoff.innings.flatMap(frame=>frame.events.map((e,index)=>({frame,e,index})))
   const highlights=log.filter(({e},i)=>e.runs>=4||e.is_wicket||i===log.length-1||e.call==='fifty'||e.call==='hundred')
-  const tabs=active&&!game.showcase?['Live','Tactics','Scorecard','Stats','Highlights']:['Live','Scorecard','Stats','Highlights']
+  const tabs=handoff.state==='playing'&&!game.showcase?['Live','Tactics','Scorecard','Stats','Highlights']:['Live','Scorecard','Stats','Highlights']
   if(game.mode!=='daily')tabs.splice(1,0,'XI')
+  const tab=tabs.includes(selectedTab)?selectedTab:'Live'
   const playing=busy&&!paused
   const toss=m.toss_winner??'A'
   const welcome=game.showcase?'Harbour Blues need 12 off six. Watch the scripted over or take control to play your own chase.':game.mode==='daily'?'Daily challenge · Chase 12 runs in six legal balls.':`${nameOf(m,toss)} won the toss and chose to ${m.toss_decision??'bat'}.`
@@ -400,16 +410,18 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
             <Link href="/studio">Commentary studio</Link>
           </div>}
           {(issue||unsaved)&&<p className="qc-warning" role="status">{issue} {unsaved&&'Browser storage unavailable. Progress will be lost on refresh.'}</p>}
-          <div className="qc-ground">{m.stadium?.name} · {m.pitch} pitch · {m.time_of_play} · {phaseOf(game)} · <a className="underline" target="_blank" rel="noreferrer" href="/arena/credits.txt">Production credits</a></div>
+          <div className="qc-ground">{m.stadium?.name} · {m.pitch} pitch · {m.time_of_play} · {phaseOf(handoff)} · <a className="underline" target="_blank" rel="noreferrer" href="/arena/credits.txt">Production credits</a></div>
           <Picture meter={meter} quality={quality} change={setQuality} locked={playing}
             mix={(voice,stadium)=>booth.current?.levels(voice,stadium)} muted={!sound}/>
         </section>
         <aside className="qc-side">
           <nav aria-label="Match details">{tabs.map(item=><button key={item} aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>)}</nav>
           {tab==='XI'?<Lineup game={game}/>:tab==='Stats'?<Analysis game={handoff} locked={busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{handoff.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={card}/>)}</div>
-            :tab==='Tactics'?<Captain game={game} locked={busy} liveBall={!!clip?.next} pauseOvers={pauseOvers} setPauseOvers={setPauseOvers} change={next=>{
+            :tab==='Tactics'?<Captain game={handoff} locked={busy} liveBall={!!clip?.next} pauseOvers={pauseOvers} setPauseOvers={setPauseOvers} change={next=>{
               if(clip?.next){
                 setClip({...clip,next:{...clip.next,tactics:next.tactics}})
+                // Keep the pre-delivery frame intact until the reaction ends.
+                if(announced)return
               }
               setGame(next)
             }}/>

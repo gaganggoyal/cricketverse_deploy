@@ -150,8 +150,10 @@ function knock(bus:Mix,frequency:number,volume:number,delay=0) {
   osc.stop(start+.11)
 }
 
+// A suspended context has a frozen clock. Scheduling one-shots while it
+// is interrupted would stack several balls' effects at the same instant.
 export function playContact(outcome:string,dismissal?:string) {
-  if(!mix?.active||mix.ctx.state==='closed')return
+  if(!mix?.active||mix.ctx.state!=='running')return
   if(Number(outcome)>=0||dismissal==='Caught'||dismissal==='Run out'){
     const strength=outcome==='6'?1.15:outcome==='4'?1.08:outcome==='0'?.47:.82
     knock(mix,830*strength,.22*strength)
@@ -159,14 +161,14 @@ export function playContact(outcome:string,dismissal?:string) {
 }
 
 export function playBounce(speed:number,surface?:string) {
-  if(!mix?.active||mix.ctx.state==='closed')return
+  if(!mix?.active||mix.ctx.state!=='running')return
   const strength=Math.max(.4,Math.min(1,speed/150))
   knock(mix,surface==='bouncy'?183:surface==='damp'?121:153,.067*strength)
 }
 
 export function playCrowdReaction(outcome:string,dismissal?:string,pressure=0,cue?:string,alternate=false) {
   const bus=mix
-  if(!bus?.active||bus.ctx.state==='closed')return
+  if(!bus?.active||bus.ctx.state!=='running')return
   if(dismissal==='Bowled'||dismissal==='Stumped'||dismissal==='Run out'){
     knock(bus,245,.16)
     knock(bus,357,.12,.031)

@@ -44,6 +44,38 @@ test('device commentary prefers a matching voice and keeps playback alive when s
   assert.deepEqual(errors,[])
 })
 
+test('a queued device call expires on the next play, while an audible call can finish',t=>{
+  const {booth,calls,errors,read}=device(t)
+  let cancelled=0
+  window.speechSynthesis.cancel=()=>{cancelled++;calls.at(-1).onerror()}
+  read('hi','open')
+  booth.dropPending()
+  assert.equal(cancelled,1)
+  read('pa','level')
+  calls[0].onstart()
+  booth.dropPending()
+  assert.equal(cancelled,2)
+  read('hi','free')
+  calls.at(-1).onstart()
+  booth.dropPending()
+  assert.equal(cancelled,2)
+  calls.at(-1).onend()
+  booth.mute()
+  assert.equal(cancelled,2)
+  assert.deepEqual(errors,[])
+})
+
+test('unavailable speech and media services cannot abort match playback',t=>{
+  const {booth,errors}=device(t)
+  Object.defineProperty(window,'speechSynthesis',{get(){throw Error('Disabled')}})
+  booth.say('hi','open')
+  assert.match(errors.pop(),/Hindi|unavailable/)
+  global.Audio=class {constructor(){throw Error('Disabled')}}
+  t.after(()=>{delete global.Audio})
+  booth.say('en','open')
+  assert.match(errors.pop(),/unavailable/)
+})
+
 test('Hindi and Punjabi use the scored dismissal or milestone before the number of runs',t=>{
   const {read,errors}=device(t)
   const single={outcome:'1',variant:0}

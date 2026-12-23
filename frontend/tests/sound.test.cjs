@@ -15,6 +15,7 @@ function setup(t){
     async play(){voice.push([this.src,this.volume])}
   }
   global.AudioContext=class {
+    constructor(){global.AudioContext.instance=this}
     currentTime=1
     destination={}
     state='running'
@@ -108,4 +109,52 @@ test('voice and stadium levels stay independent and survive pause and resume',as
   booth.say('en','finish')
   assert.equal(voice[1][1],1)
   assert.equal(gains[count].value,0)
+})
+
+test('suspended audio does not queue old bounces, contacts, wickets or roars to play on resume',async t=>{
+  const {booth,sources,effects}=setup(t)
+  booth.unlock()
+  await settle()
+  const ctx=AudioContext.instance
+  const before=sources.length
+  for(const state of ['suspended','interrupted']){
+    ctx.state=state
+    playBounce(132)
+    playContact('6')
+    playCrowdReaction('W','Bowled')
+  }
+  assert.deepEqual(effects,[])
+  assert.equal(sources.length,before)
+  ctx.state='running'
+  playBounce(132)
+  playContact('6')
+  playCrowdReaction('6')
+  assert.equal(effects.length,2)
+  assert.equal(sources.length,before+1)
+})
+
+test('drop stalled English calls at the next play without cutting off one already speaking',async t=>{
+  const errors=[],starts=[]
+  let pauses=0
+  global.Audio=class {
+    play(){return new Promise((resolve,reject)=>starts.push({resolve,reject}))}
+    pause(){pauses++}
+  }
+  const booth=new Booth(error=>errors.push(error))
+  t.after(()=>booth.dispose())
+  booth.say('en','open')
+  booth.dropPending()
+  assert.equal(pauses,1)
+  booth.say('en','free')
+  starts[0].reject(Error('Late abort'))
+  await settle()
+  booth.dropPending()
+  assert.equal(pauses,3)
+  booth.say('en','level')
+  starts[2].resolve()
+  await settle()
+  const count=pauses
+  booth.dropPending()
+  assert.equal(pauses,count)
+  assert.deepEqual(errors,[])
 })

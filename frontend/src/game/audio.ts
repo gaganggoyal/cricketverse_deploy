@@ -92,6 +92,7 @@ function deviceLine(lang:DeviceLang,call:Call,event?:Delivery) {
 export class Booth {
   private audio?: HTMLAudioElement
   private spoken = false
+  private pending = false
   private generation = 0
   private loadId=0
   private local=new Set<string>()
@@ -150,8 +151,14 @@ export class Booth {
     if(this.audio)this.audio.volume=this.commentary
     if(!this.commentary)this.stopCall()
   }
+  // The next ball can have no lead-in. Discard an old call still waiting
+  // for storage, media or speech, but let an audible call finish.
+  dropPending() {
+    if(this.pending)this.stopCall()
+  }
   stopCall() {
     this.generation++
+    this.pending=false
     this.audio?.pause()
     if(this.objectURL)URL.revokeObjectURL(this.objectURL)
     this.objectURL=undefined
@@ -169,18 +176,19 @@ export class Booth {
     this.stopCall()
     const generation=this.generation
     if(lang==='en'){
-      if(typeof Audio==='undefined') return
-      const audio=this.audio ??= new Audio()
       const stem=this.stem(call,event)
       const id=recordingId(stem)
+      this.pending=true
       const play=async(blob?:Blob)=>{
         if(generation!==this.generation)return
         try {
+          const audio=this.audio ??= new Audio()
           if(blob)this.objectURL=URL.createObjectURL(blob)
           audio.src=this.objectURL??'/commentary/'+stem+'.mp3'
           audio.volume=this.commentary
           audio.playbackRate=speed>1?1.22:1
           await audio.play()
+          if(generation===this.generation)this.pending=false
         } catch {
           if(generation!==this.generation)return
           if(blob){
@@ -188,7 +196,10 @@ export class Booth {
             if(this.objectURL)URL.revokeObjectURL(this.objectURL)
             this.objectURL=undefined
             void play()
-          } else this.error('Audio unavailable. Tap the speaker to retry.')
+          } else {
+            this.pending=false
+            this.error('Audio unavailable. Tap the speaker to retry.')
+          }
         }
       }
       if(!this.local.has(id))void play()
@@ -204,19 +215,20 @@ export class Booth {
       }
       return
     }
-    if(typeof window==='undefined'||!window.speechSynthesis||typeof SpeechSynthesisUtterance==='undefined') {
-      this.error('Device speech unavailable. English audio is built in.')
-      return
-    }
     const text=deviceLine(lang,call,event)
     if(!text) return
     const failed=()=>{
       if(generation!==this.generation)return
       this.spoken=false
+      this.pending=false
       this.error('Check the '+(lang==='hi'?'Hindi':'Punjabi')+' voice on this device. English audio is built in.')
     }
     try {
-      const synth=window.speechSynthesis
+      const synth=typeof window!=='undefined'&&window.speechSynthesis
+      if(!synth||typeof SpeechSynthesisUtterance==='undefined'){
+        this.error('Device speech unavailable. English audio is built in.')
+        return
+      }
       const utterance=new SpeechSynthesisUtterance(text)
       utterance.volume=this.commentary
       utterance.rate=speed>1?1.22:1
@@ -230,8 +242,14 @@ export class Booth {
         if(!voice)return failed()
         utterance.voice=voice
       }
-      utterance.onend=()=>{if(generation===this.generation)this.spoken=false}
+      utterance.onstart=()=>{if(generation===this.generation)this.pending=false}
+      utterance.onend=()=>{
+        if(generation!==this.generation)return
+        this.pending=false
+        this.spoken=false
+      }
       utterance.onerror=failed
+      this.pending=true
       this.spoken=true
       synth.speak(utterance)
     } catch { failed() }
