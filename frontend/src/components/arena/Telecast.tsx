@@ -2,12 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CricketEngine } from '@/components/match/MatchEngine3D'
 import { fieldingPlan } from '@/components/match/fielding'
+import { betweenWickets, crossed, sprintProgress } from '@/components/match/running'
 import { reactionActor } from '@/components/match/reactions'
 import { teamRoles } from '@/game/roles'
 import { pitchReport } from './Lineup'
 import { franchise, matchKits } from '@/game/kits'
 import { current, legal, nameOf, nextBowler, opposite, overs, phaseOf, result, type Delivery, type Frame, type Game } from '@/game/engine'
-import { contact, deliveryTrace, field, finish, keeperStation, lerp, release, trajectory, unit } from '@/game/flight'
+import { contact, deliveryTrace, field, keeperStation, lerp, release, trajectory } from '@/game/flight'
 import type { MatchSetup } from '@/types'
 import type { FrameMeter, Quality } from './Picture'
 
@@ -51,8 +52,7 @@ function Field({clip,t,power}: {clip?:Clip;t:number;power:boolean}) {
     trace.push(play.elapsed<play.pickup?[x,0,z]:[play.end.x,0,play.end.z])
   }
   const runs=e && (e.wicket_type==='Run out'||(e.runs>0&&e.runs<4&&!['NB','WD'].includes(e.outcome)))
-  const distance=runs?unit(((t-contact)/(finish-contact)-.095)*(e.wicket_type==='Run out'?1.023:1.12))*(e.runs||1):0
-  const traverse=1-Math.abs(1-distance%2)
+  const traverse=runs?crossed(betweenWickets(sprintProgress(t,e.wicket_type==='Run out'),e.runs||1).distance):0
   return <svg className="qc-field" viewBox="-126 -70 252 140" aria-label="Overhead shot tracker">
     <defs><pattern id="grass" x="0" y="0" width="22" height="22" patternUnits="userSpaceOnUse"><rect width="22" height="22" fill="#2c713f"/><rect width="11" height="22" fill="#347c48"/></pattern></defs>
     <circle r="66" fill="url(#grass)" stroke="#efffd3" strokeWidth=".7"/>
@@ -65,6 +65,12 @@ function Field({clip,t,power}: {clip?:Clip;t:number;power:boolean}) {
       {returns&&play.elapsed>=play.release&&<line x1={play.end.x} y1={-play.end.z} x2={x} y2={-z} stroke="#fff" strokeWidth=".6" strokeDasharray="1 1"/>}
       <circle cx={x} cy={-z} r="1.2" fill="white"/></>}
   </svg>
+}
+
+// A lost graphics context can also invalidate the resources used by dispose.
+// Never let that second failure unmount the match or interrupt scorekeeping.
+function releaseEngine(engine?:CricketEngine) {
+  try { engine?.dispose() } catch { /* The old canvas is discarded on retry. */ }
 }
 
 type Playback={clip?:Clip;t:number;camera:Camera;paused:boolean;meter:FrameMeter;quality:Quality}
@@ -110,7 +116,7 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
       setFailed(true)
       const previous=scene.current
       scene.current=undefined
-      previous?.dispose()
+      releaseEngine(previous)
     }
     // Let the browser restore the lost context. Rebuild on a fresh canvas
     // so an old renderer cannot issue draws against the restored resources.
@@ -127,21 +133,22 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
     }
     el?.addEventListener('webglcontextlost',onLoss)
     el?.addEventListener('webglcontextrestored',onRestore)
-    setFailed(false)
     import('@/components/match/MatchEngine3D').then(({CricketEngine})=>{
       if(!active||!el||el!==canvas.current) return
       const engine=new CricketEngine(el,bat,bowl,night,undefined,fieldingWomen,quality,startingCast.current,fallback)
-      if(!active){engine.dispose();return}
+      if(!active){releaseEngine(engine);return}
       scene.current=engine
       meter.setup('3D',engine.spectators)
+      setFailed(false)
       setReady(true)
     }).catch(fallback)
     return ()=>{
       active=false
       el?.removeEventListener('webglcontextlost',onLoss)
       el?.removeEventListener('webglcontextrestored',onRestore)
-      scene.current?.dispose()
+      const previous=scene.current
       scene.current=undefined
+      releaseEngine(previous)
       setReady(false)
     }
   },[bat,bowl,night,enabled,fieldingWomen,meter,quality,attempt])
@@ -169,11 +176,12 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
             handle=requestAnimationFrame(draw)
           } else tv.draw(shown,hold?1:t,angle,power)
         } catch {
+          if(scene.current!==tv)return
           meter.setup('Fallback')
-          tv.dispose()
           scene.current=undefined
           setReady(false)
           setFailed(true)
+          releaseEngine(tv)
         }
       }
       draw(start)

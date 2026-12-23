@@ -1,0 +1,136 @@
+const test=require('node:test')
+const assert=require('node:assert/strict')
+const {register}=require('node:module')
+global.React=require('react')
+const {create,act}=require('react-test-renderer')
+const {Telecast}=require('../src/components/arena/Telecast')
+const {FrameMeter}=require('../src/components/arena/Picture')
+const {createGame,quickSetup,current,bowl}=require('../src/game/engine')
+const {contact,finish}=require('../src/game/flight')
+const {betweenWickets,crossed,sprintProgress}=require('../src/components/match/running')
+
+// Keep the real lazy import and React lifecycle. Only replace the browser
+// renderer in this test process, so a WebGL device is not needed.
+const moduleURL=source=>'data:text/javascript,'+encodeURIComponent(source)
+register(moduleURL(`
+  export function resolve(id,context,next){
+    if(id!=='@/components/match/MatchEngine3D')return next(id,context)
+    return {shortCircuit:true,url:"data:text/javascript,export const CricketEngine=globalThis.TestRenderer"}
+  }
+`))
+const scenes=[]
+global.TestRenderer=class {
+  constructor(canvas,bat,bowl,night,engine,women,quality,cast,fallback){
+    this.canvas=canvas
+    this.fallback=fallback
+    this.disposals=0
+    scenes.push(this)
+  }
+  lineup(){}
+  setPitch(){}
+  frameInterval(ms){this.interval=ms}
+  draw(event,progress){this.event=event;this.progress=progress}
+  dispose(){this.disposals++}
+}
+
+function mount(t){
+  const game=createGame(quickSetup(),'retry',2232)
+  const next=bowl(game)
+  const clip={e:current(next).events[0],frame:current(game),next,duration:8000}
+  const meter=new FrameMeter()
+  const props={game,clip,t:.99,camera:'TV',paused:false,meter,quality:'Auto'}
+  const canvases=[]
+  scenes.length=0
+  let view
+  const render=()=>React.createElement(Telecast,props)
+  act(()=>{view=create(render(),{createNodeMock(el){
+    if(el.type!=='canvas')return null
+    const canvas=Object.assign(new EventTarget(),{width:960,height:540})
+    canvases.push(canvas)
+    return canvas
+  }})})
+  t.after(()=>act(()=>view.unmount()))
+  const update=changes=>act(()=>{Object.assign(props,changes);view.update(render())})
+  const ready=async()=>{
+    await act(async()=>{await import('@/components/match/MatchEngine3D')})
+    assert.equal(meter.source,'3D')
+    return scenes.at(-1)
+  }
+  const tracker=()=>{
+    assert.equal(view.root.findAllByProps({'aria-label':'Overhead shot tracker'}).length,1)
+    assert.equal(view.root.findByProps({className:'qc-total'}).findByType('strong').children.join(''),'6/0')
+  }
+  const retry=()=>act(()=>view.root.findByProps({'aria-label':'Retry 3D broadcast'}).props.onClick())
+  return {update,ready,tracker,retry,meter,canvases,clip,view}
+}
+
+test('the tracker brakes and turns at the crease on the same frame as the 3D runners',t=>{
+  const {clip,update,view}=mount(t)
+  const two={...clip,e:{...clip.e,runs:2,outcome:'2'}}
+  for(const phase of [.46,.5,.54,.46]){
+    const time=contact+(finish-contact)*(.095+phase/1.12)
+    update({camera:'Field',clip:two,t:time})
+    const runners=view.root.findAllByProps({fill:'#629cff'})
+    const position=18*crossed(betweenWickets(sprintProgress(time),2).distance)-9
+    assert.equal(runners.length,2)
+    assert.ok(Math.abs(runners[0].props.cy-position)<1e-6)
+    assert.ok(Math.abs(runners[1].props.cy+position)<1e-6)
+  }
+})
+
+test('switching to Field during startup cancels the stale renderer and ignores its events',async t=>{
+  const {update,ready,tracker,meter,canvases}=mount(t)
+  update({camera:'Field'})
+  await act(async()=>{await import('@/components/match/MatchEngine3D')})
+  assert.equal(scenes.length,0)
+  assert.equal(meter.source,'Field')
+  tracker()
+  update({camera:'Player'})
+  const scene=await ready()
+  assert.equal(scene.canvas,canvases[1])
+  assert.equal(scene.progress,.99)
+  update({t:1})
+  assert.equal(meter.read().frames,1)
+  scene.canvas.width=640
+  update({t:.98})
+  assert.equal(meter.read().frames,0)
+  assert.equal(scene.interval,0)
+  update({camera:'Field'})
+  act(()=>{scene.fallback();scene.canvas.dispatchEvent(new Event('webglcontextlost'))})
+  tracker()
+  assert.equal(meter.source,'Field')
+  assert.equal(scene.disposals,1)
+})
+
+test('context recovery keeps the tracker visible while the replacement renderer loads',async t=>{
+  const {ready,tracker,meter,clip}=mount(t)
+  const scene=await ready()
+  const loss=new Event('webglcontextlost',{cancelable:true})
+  act(()=>{scene.canvas.dispatchEvent(loss)})
+  assert.equal(loss.defaultPrevented,true)
+  assert.equal(scene.disposals,1)
+  tracker()
+  act(()=>{scene.canvas.dispatchEvent(new Event('webglcontextrestored'))})
+  assert.equal(meter.source,'Loading')
+  tracker()
+  const restored=await ready()
+  assert.notEqual(restored.canvas,scene.canvas)
+  assert.equal(restored.event,clip.e)
+  assert.equal(restored.progress,.99)
+})
+
+test('a failed draw still allows manual retry if the damaged renderer also throws on disposal',async t=>{
+  const {ready,update,tracker,retry,meter}=mount(t)
+  const scene=await ready()
+  scene.draw=()=>{throw Error('render failed')}
+  scene.dispose=()=>{scene.disposals++;throw Error('device unavailable')}
+  update({t:1})
+  tracker()
+  assert.equal(scene.disposals,1)
+  assert.equal(meter.source,'Fallback')
+  retry()
+  tracker()
+  const restored=await ready()
+  assert.equal(restored.progress,1)
+  assert.equal(scene.disposals,1)
+})
