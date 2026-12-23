@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { chances, current, fieldFor, nextBowler, options, phaseOf, remaining, setBowler, type Game, type Tactics } from '@/game/engine'
+import { chances, current, fieldFor, nextBowler, options, phaseOf, remaining, setBowler, tacticChoices, type Game, type Tactics } from '@/game/engine'
 import { field } from '@/game/flight'
 
 type Props = {
@@ -11,11 +11,6 @@ type Props = {
   setPauseOvers: (pause: boolean) => void
 }
 
-const choices = {
-  field: ['Catching', 'Balanced', 'Boundary'],
-  length: ['Auto', 'Full', 'Short', 'Change-up', 'Yorker'],
-  intent: ['Anchor', 'Balanced', 'Attack'],
-} as const
 const labels = { field: 'Field placement', length: 'Delivery', intent: 'Batting intent' }
 
 function FieldPreview({game,children}: {game: Game;children:ReactNode}) {
@@ -85,7 +80,7 @@ export function Captain({game,change,locked,liveBall,pauseOvers,setPauseOvers}: 
   const batter = frame.batting[frame.striker]
   function buttons(key:keyof Tactics) {
     return <div className="qc-options" role="group" aria-label={labels[key]}>
-      {choices[key].map(value=><button key={value} aria-pressed={game.tactics[key]===value}
+      {tacticChoices[key].map(value=><button key={value} aria-pressed={game.tactics[key]===value}
         onClick={()=>change({...game,tactics:{...game.tactics,[key]:value}})}>{value}</button>)}
     </div>
   }

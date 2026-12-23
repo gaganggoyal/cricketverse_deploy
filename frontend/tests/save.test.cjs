@@ -242,6 +242,47 @@ test('a broken replay, target or score is ignored without deleting the underlyin
   }
 })
 
+function checkDamagedSave(cases){
+  data.clear()
+  const good=game('playable')
+  assert.ok(remember(good))
+  const source=bowl(game('damaged'))
+  assert.ok(remember(source))
+  const raw=data.get(prefix+source.id)
+  for(const [label,damage] of Object.entries(cases)){
+    // JSON storage separates the XI and batting order copies of each player.
+    const g=JSON.parse(raw)
+    damage(g)
+    const damaged=JSON.stringify(g)
+    data.set(prefix+g.id,damaged)
+    assert.ok(persisted(g.id)===null,label)
+    assert.equal(persisted().id,good.id,label)
+    assert.equal(data.get(prefix+g.id),damaged,label)
+  }
+}
+
+test('damaged replay metadata cannot break playback or hide a playable save',()=>{
+  const cases={}
+  for(const [key,value] of Object.entries({
+    commentary:{text:'four'},speed_kmh:'fast',label:'12.7',delivery_type:{},
+    call:'toString',cue:'missing',variant:-1,
+  }))cases[key]=g=>{current(g).events[0][key]=value}
+  checkDamagedSave(cases)
+})
+
+test('invalid tactics, conditions and player rates cannot poison the next delivery',()=>{
+  checkDamagedSave({
+    intent:g=>{g.tactics.intent='unknown'},
+    length:g=>{g.tactics.length={}},
+    field:g=>{g.tactics.field='unknown'},
+    pitch:g=>{g.setup.pitch='constructor'},
+    time:g=>{g.setup.time_of_play='unknown'},
+    stadium:g=>{g.setup.stadium.name={}},
+    strikeRate:g=>{g.setup.batting_order_a[current(g).striker].bat_sr=NaN},
+    stamina:g=>{g.setup.team_b.find(p=>p.id===current(g).schedule[0]).stamina=0},
+  })
+})
+
 test('an invalid second attack cannot strand the player at the innings break',()=>{
   data.clear()
   const good=game('usable')
@@ -282,8 +323,14 @@ test('all formats round-trip across the interval, chase and result with legacy d
   data.clear()
   for(const format of ['T5','T10','T20','ODI']){
     const setup=quickSetup('MI','CSK',format)
+    if(format==='ODI')Object.assign(setup,{stadium:null,pitch:'neutral'})
     const interval=advance(createGame(setup,format,4712),'innings')
-    for(const e of current(interval).events)delete e.outsideLimit
+    for(const e of current(interval).events){
+      delete e.outsideLimit
+      delete e.surface
+      delete e.spin
+      delete e.winningBoundary
+    }
     const chase=startChase(interval)
     for(const g of [interval,chase,advance(chase,'innings')]){
       assert.ok(remember(g))

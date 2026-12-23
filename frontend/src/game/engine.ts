@@ -10,11 +10,12 @@ import { script, take, type Cue, type Ending } from './showcase'
 
 export type Side = 'A' | 'B'
 export type Mode = 'match' | 'daily' | 'tournament'
-export type Tactics = {
-  intent: 'Balanced' | 'Anchor' | 'Attack'
-  length: 'Auto' | 'Full' | 'Short' | 'Change-up' | 'Yorker'
-  field: 'Balanced' | 'Catching' | 'Boundary'
-}
+export const tacticChoices = {
+  field: ['Catching', 'Balanced', 'Boundary'],
+  length: ['Auto', 'Full', 'Short', 'Change-up', 'Yorker'],
+  intent: ['Anchor', 'Balanced', 'Attack'],
+} as const
+export type Tactics = { [K in keyof typeof tacticChoices]: typeof tacticChoices[K][number] }
 export const defaults: Tactics = { intent: 'Balanced', length: 'Auto', field: 'Balanced' }
 export interface Delivery extends BallEvent {
   call: keyof typeof lines
@@ -225,6 +226,10 @@ const pitch = {
 const weather = {
   morning: [1.2, .92], afternoon: [1, 1], evening: [.95, 1.05],
   night: [.85, 1.10], overcast: [1.30, .90], drizzle: [1.15, .88],
+}
+export function knownConditions(m: MatchSetup) {
+  return typeof m.pitch === 'string' && Object.hasOwn(pitch, m.pitch) &&
+    typeof m.time_of_play === 'string' && Object.hasOwn(weather, m.time_of_play)
 }
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
 export function phaseOf(g: Game, over = Math.floor(current(g).balls / 6)) {

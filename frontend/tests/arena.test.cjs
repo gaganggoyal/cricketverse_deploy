@@ -819,3 +819,57 @@ test('quick and custom T5 broadcasts finish both innings ball by ball, reload an
     ui.unmount()
   }
 })
+
+for(const [format,seed] of [['T10',91],['T20',72],['ODI',81]]){
+  test(format+' keeps the same deliveries through over skips, reloads and a highlight review',t=>{
+    const {advance,startChase,result}=require('../src/game/engine')
+    const {fillLineups}=require('../src/components/setup/plan')
+    const setup=format==='T20'
+      ?{...fillLineups(quickSetup('MIW','DCW',format)),team_b_name:'Challengers',toss_decision:'bowl'}
+      :quickSetup('MI','CSK',format)
+    const initial=createGame(setup,'resume-'+format,seed)
+    const interval=advance(initial,'innings')
+    const finished=advance(startChase(interval),'innings')
+    const read=()=>persisted(initial.id)
+    let ui=mount(initial)
+    t.after(()=>ui.unmount())
+    const reload=()=>{
+      ui.unmount()
+      const saved=read()
+      assert.ok(saved)
+      ui=mount(saved)
+      ui.click('Mute audio')
+      const score=ui.view.root.findByProps({className:'qc-total'}).findByType('strong')
+      assert.equal(score.children.join(''),current(saved).score+'/'+current(saved).wickets)
+      return saved
+    }
+    ui.click('Mute audio')
+    for(const [index,expected] of [interval,finished].entries()){
+      if(index){
+        ui.click('Start chase')
+        assert.equal(current(read()).target,current(interval).score+1)
+      }
+      ui.click('Over')
+      ui.click('Next ball')
+      // Close before the result is announced. Only six legal balls are durable.
+      const afterOver=reload()
+      assert.equal(current(afterOver).balls,6)
+      ui.click('Next ball')
+      act(()=>tick(performance.now()+20000))
+      assert.deepEqual(current(read()).events,current(bowl(afterOver)).events)
+      ui.click('Innings')
+      const saved=reload()
+      assert.equal(saved.state,expected.state)
+      assert.deepEqual(saved.innings,JSON.parse(JSON.stringify(expected.innings)))
+    }
+    const final=read()
+    ui.click('Highlights')
+    ui.click('Play highlights')
+    ui.click('Pause')
+    ui.click('At batter')
+    ui.click('Skip')
+    assert.equal(tick,null)
+    assert.deepEqual(read(),final)
+    assert.equal(ui.view.root.findByProps({className:'qc-banner'}).findByType('strong').children.join(''),result(finished).text)
+  })
+}

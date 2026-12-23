@@ -1,8 +1,10 @@
 import { v4 as uuid } from 'uuid'
 import { computePlayerOfMatch, type InningsCard, type SavedMatch } from '@/lib/matchHistory'
-import { batting, createGame, current, formats, opposite, team, quickSetup, result, scoreDelivery, startChase, type Frame, type Game, type Mode } from './engine'
+import { batting, createGame, current, formats, knownConditions, opposite, team, quickSetup, result, scoreDelivery, startChase, tacticChoices, type Delivery, type Frame, type Game, type Mode } from './engine'
 import { loadCup } from './cup'
-import type { MatchSetup } from '@/types'
+import type { MatchSetup, Player } from '@/types'
+import lines from '@/data/broadcast.json'
+import { script, takes } from './showcase'
 
 const prefix = 'quickcric.tv.'
 const index = prefix + 'recent'
@@ -51,6 +53,28 @@ function sameRows<T extends object>(expected: T[], saved: T[]) {
     expected.every((row, i) => sameStats(row, saved[i]))
 }
 
+// After JSON round-tripping the batting order and XI have separate copies.
+// The simulator reads the striker from one and the bowler from the other.
+function playable(p: Player) {
+  return typeof p.id === 'string' && !!p.id && typeof p.name === 'string' && !!p.name &&
+    typeof p.role === 'string' && (p.bowl_type == null || typeof p.bowl_type === 'string') &&
+    (p.skill_description == null || typeof p.skill_description === 'string') &&
+    [p.bat_avg, p.bat_sr, p.bat_vs_spin, p.bat_vs_pace, p.form, p.stamina].every(Number.isFinite) &&
+    p.stamina > 0 && (p.bowl_avg == null || Number.isFinite(p.bowl_avg)) &&
+    (p.bowl_economy == null || Number.isFinite(p.bowl_economy))
+}
+
+// Check the log, animation time and audio inputs even when the score adds up.
+function replayable(e: Delivery) {
+  return e.label === `${e.over}.${e.ball}` && typeof e.commentary === 'string' &&
+    typeof e.delivery_type === 'string' && typeof e.sector === 'string' &&
+    Number.isFinite(e.speed_kmh) && e.speed_kmh > 0 && Number.isFinite(e.pressure_index) &&
+    Number.isFinite(e.landing?.x) && Number.isFinite(e.landing?.z) &&
+    typeof e.call === 'string' && Object.hasOwn(lines, e.call) &&
+    Number.isInteger(e.variant) && e.variant >= 0 && e.variant < lines[e.call].length &&
+    (e.cue === undefined || !!script(e.cue)) && tacticChoices.field.includes(e.field)
+}
+
 // Rebuild the card from recorded outcomes. Old games retain their decisions
 // even when the current engine would produce a different shot from the seed.
 function consistentFrame(m: MatchSetup, opening: Frame, saved: Frame) {
@@ -77,7 +101,7 @@ function consistentFrame(m: MatchSetup, opening: Frame, saved: Frame) {
     const out = e.outcome === 'W'
     if (done || e.batter !== card.batting[card.striker].name || e.non_striker !== card.batting[card.partner].name
       || e.bowler !== players.get(saved.schedule[e.over]) || e.free_hit !== card.freeHit
-      || !Number.isFinite(e.landing?.x) || !Number.isFinite(e.landing?.z)
+      || !replayable(e)
       || !['0','1','2','3','4','6','W','WD','NB','B','LB'].includes(e.outcome)
       || e.is_wicket !== out || (out && card.freeHit && e.wicket_type !== 'Run out')
       || (out ? !['Caught','Bowled','LBW','Run out','Stumped'].includes(e.wicket_type ?? '') : e.wicket_type != null)) return false
@@ -101,13 +125,20 @@ function decodeGame(id: string, raw: string): Game | null {
     if (g?.version !== 1 || g.id !== id || !g.tactics || !Number.isFinite(g.seed) || !Number.isFinite(g.initialSeed)
       || !['playing','break','complete'].includes(g.state)
       || !Array.isArray(g.innings) || ![1,2].includes(g.innings.length)) return null
+    if (!['match','tournament','daily'].includes(g.mode) || (g.showcase !== undefined && !takes.includes(g.showcase))
+      || !tacticChoices.field.includes(g.tactics.field) || !tacticChoices.intent.includes(g.tactics.intent)
+      || !tacticChoices.length.includes(g.tactics.length)) return null
     const m = g.setup, limit = m.total_overs
-    if (!Object.hasOwn(formats, m.format) || limit !== (g.mode === 'daily' ? 1 : formats[m.format])
+    if (typeof m.format !== 'string' || !Object.hasOwn(formats, m.format) || !knownConditions(m)
+      || limit !== (g.mode === 'daily' ? 1 : formats[m.format])
+      || (m.stadium != null && (typeof m.stadium.name !== 'string' || !Number.isFinite(m.stadium.avg_first_innings_score)))
+      || (m.toss_winner != null && !['A','B'].includes(m.toss_winner))
+      || (m.toss_decision != null && !['bat','bowl'].includes(m.toss_decision))
       || typeof m.team_a_name !== 'string' || typeof m.team_b_name !== 'string') return null
     for (const side of ['A','B'] as const) {
       const xi = team(m, side), order = batting(m, side)
       if (xi.length !== 11 || order.length !== 11 || new Set(order.map(p => p.id)).size !== 11
-        || !xi.every(p => p.id && p.name) || !order.every(p => xi.some(x => x.id === p.id && x.name === p.name))) return null
+        || !xi.every(playable) || !order.every(p => playable(p) && xi.some(x => x.id === p.id && x.name === p.name))) return null
     }
     // Validate both bowling plans up front. A broken second attack would
     // otherwise load successfully and throw only when starting the chase.
