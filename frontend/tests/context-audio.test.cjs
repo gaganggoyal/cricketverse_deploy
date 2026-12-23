@@ -2,7 +2,7 @@ const {test} = require('node:test')
 const assert = require('node:assert/strict')
 const {Booth, leadIn} = require('../src/game/audio')
 const {endCrowd, playCrowdReaction} = require('../src/lib/crowdSound')
-const {createGame, current, quickSetup, showcase, bowl} = require('../src/game/engine')
+const {createGame, current, quickSetup, showcase, bowl, advance, result} = require('../src/game/engine')
 
 function device(t) {
   const calls=[], errors=[]
@@ -130,6 +130,70 @@ test('update the final-over equation after a wide and prioritize a level score o
   f.score=9
   f.events=[{over:0,outcome:'1'}]
   assert.equal(leadIn(game),'level')
+})
+
+test('chase calls use the current target and legal deliveries, even after a no-ball',t=>{
+  const {read}=device(t)
+  const game=createGame(quickSetup(),'chase',5)
+  const f=current(game)
+  f.target=49
+  for(const lang of ['hi','pa'])assert.match(read(lang,leadIn(game),game),/30.*49/)
+  f.score=42
+  f.balls=27
+  f.events=[{over:4,outcome:'0'}]
+  for(const lang of ['hi','pa'])assert.match(read(lang,leadIn(game),game),/3.*7/)
+  const free=bowl(game,()=>.035)
+  assert.equal(current(free).events.at(-1).outcome,'NB')
+  assert.match(read('hi',leadIn(free),free),/फ्री हिट.*3.*6/)
+  assert.match(read('pa',leadIn(free),free),/ਫ੍ਰੀ ਹਿੱਟ.*3.*6/)
+  current(free).balls=29
+  current(free).score=48
+  assert.match(read('pa',leadIn(free),free),/ਆਖਰੀ ਗੇਂਦ.*1 ਦੌੜ ਚਾਹੀਦੀ ਹੈ/)
+})
+
+test('skipping to the end of an over or innings announces its settled score',t=>{
+  const {read}=device(t)
+  let game=createGame(quickSetup(),'skip',17)
+  for(const unit of ['over','innings']){
+    game=advance(game,unit)
+    const {score,wickets}=current(game)
+    assert.match(read('hi',unit,game),new RegExp(score+' पर '+wickets+' विकेट'))
+    assert.match(read('pa',unit,game),new RegExp(score+' ਤੇ '+wickets+' ਵਿਕਟ'))
+  }
+})
+
+test('device finishes distinguish extras, a tie, a narrow defence and a last-ball win',t=>{
+  const {read}=device(t)
+  for(const [seed,margin,hi,pa] of [
+    [87,'10 wickets',/नो बॉल.*10 विकेट से जीत/,/ਨੋ ਬਾਲ.*10 ਵਿਕਟਾਂ ਨਾਲ ਜਿੱਤ/],
+    [310,'10 wickets',/वाइड.*10 विकेट से जीत/,/ਵਾਈਡ.*10 ਵਿਕਟਾਂ ਨਾਲ ਜਿੱਤ/],
+    [443,'',/चौका.*टाई/,/ਚੌਕਾ.*ਟਾਈ/],
+    [134,'1 run',/चौका.*1 रन से हार/,/ਚੌਕਾ.*1 ਦੌੜ ਨਾਲ ਹਾਰ/],
+    [112,'1 run',/बोल्ड.*1 रन से हार/,/ਬੋਲਡ.*1 ਦੌੜ ਨਾਲ ਹਾਰ/],
+    [41,'9 wickets',/छक्का.*आखिरी गेंद.*9 विकेट से जीत/,/ਛੱਕਾ.*ਆਖਰੀ ਗੇਂਦ.*9 ਵਿਕਟਾਂ ਨਾਲ ਜਿੱਤ/]
+  ]){
+    const game=advance(createGame(quickSetup(),'close',seed,'daily'),'innings')
+    const r=result(game)
+    assert.equal(r.margin,margin)
+    const call=!r.side?'tie':r.side===current(game).side?'finish':'defend'
+    assert.match(read('hi',call,game),hi)
+    assert.match(read('pa',call,game),pa)
+  }
+})
+
+test('recorded direction, pressure and free hits guide delivery calls without replacing milestones',t=>{
+  const {read}=device(t)
+  for(const [lang,direction,pressure,free,win,fifty] of [
+    ['hi',/एक्स्ट्रा कवर.*चौका/,/दबाव/,/फ्री हिट.*चौका/,/चौका.*जीत/,/अर्धशतक/],
+    ['pa',/ਐਕਸਟਰਾ ਕਵਰ.*ਚੌਕਾ/,/ਦਬਾਅ/,/ਫ੍ਰੀ ਹਿੱਟ.*ਚੌਕਾ/,/ਚੌਕਾ.*ਜਿੱਤ/,/ਅਰਧ ਸੈਂਕੜਾ/]
+  ]){
+    const event={outcome:'4',variant:0,sector:'extra cover',pressure_index:.95}
+    assert.match(read(lang,'4',event),direction)
+    assert.match(read(lang,'0',{...event,outcome:'0'}),pressure)
+    assert.match(read(lang,'4',{...event,free_hit:true}),free)
+    assert.match(read(lang,'4',{...event,winningBoundary:true}),win)
+    assert.match(read(lang,'fifty',{...event,free_hit:true,winningBoundary:true}),fifty)
+  }
 })
 
 test('a pressure dot gets a short response and a manual replay fades the previous roar',async t=>{

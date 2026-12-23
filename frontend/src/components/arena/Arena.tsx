@@ -13,7 +13,7 @@ import { reactionActor, reactionPoint } from '@/components/match/reactions'
 import { advance, bowl, current, legal, nameOf, nextBowler, phaseOf, remaining, requiredRate, result, showcase, startChase, type Delivery, type Frame, type Game } from '@/game/engine'
 import { launch, remember, snapshot } from '@/game/save'
 import { loadCup, record, storeCup } from '@/game/cup'
-import { Booth, leadIn } from '@/game/audio'
+import { Booth, leadIn, resultCall } from '@/game/audio'
 import { callTime, contact, loftCall, playback, timing, decisionTime, release, deliveryPhysics } from '@/game/flight'
 import { frameStep, replayFraction, replayPose, reviewPoint } from '@/game/replay'
 import { takes } from '@/game/showcase'
@@ -184,7 +184,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
     if(sound){
       booth.current?.unlock()
       const line=leadIn(game)
-      if(line)booth.current?.say(lang,line,undefined,speed)
+      if(line)booth.current?.say(lang,line,game,speed)
     }
     setAuto(continuous)
     deliver()
@@ -195,7 +195,7 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
       booth.current?.dropPending()
       if(soundRef.current.sound&&speed===1) {
         const line=leadIn(game)
-        if(line)booth.current?.say(soundRef.current.lang,line)
+        if(line)booth.current?.say(soundRef.current.lang,line,game)
       }
       deliver()
     },650/speed)
@@ -231,9 +231,9 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
         booth.current?.say('en','show-high')
       const callAt=callTime(clip.e)
       if(sound&&!clip.alternate&&prev<callAt&&p>=callAt) {
-        const r=clip.next&&result(clip.next)
-        if(r&&!clip.e.cue) booth.current?.say(lang,!r.side?'tie':r.side===clip.frame.side?'finish':'defend')
-        else if(r||clip.duration>1500||clip.e.runs>=4||clip.e.is_wicket)
+        const final=clip.next&&resultCall(clip.next)
+        if(final&&!clip.e.cue) booth.current?.say(lang,final,clip.next)
+        else if(final||clip.duration>1500||clip.e.runs>=4||clip.e.is_wicket)
           booth.current?.say(lang,clip.e.call,clip.e,timing(clip.e)/clip.duration)
       }
       if(fraction<1)handle=requestAnimationFrame(run)
@@ -291,9 +291,8 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
     setGame(end)
     setTab('Live')
     if(sound){
-      const r=result(end)
-      const e=current(end).events.at(-1)!
-      booth.current?.say(lang,r ? (!r.side?'tie':r.side===current(end).side?'finish':'defend') : end.state==='break'?'innings':legal(e.outcome)?'over':e.call)
+      const call=resultCall(end)??(end.state==='break'?'innings':'over')
+      booth.current?.say(lang,call,end)
     }
   }
   function fullscreen() {
@@ -321,8 +320,12 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
     if(sound)booth.current?.mute()
     else if(!paused) {
       if(busy||auto)booth.current?.unlock()
-      else if(last)booth.current?.say(lang,last.call,last)
-      else booth.current?.say(lang,'open')
+      else {
+        const final=game.state==='break'?'innings':resultCall(game)
+        if(final&&!last?.cue)booth.current?.say(lang,final,game)
+        else if(last)booth.current?.say(lang,last.call,last)
+        else booth.current?.say(lang,leadIn(game)??'open',game)
+      }
     }
     setSound(!sound)
   }

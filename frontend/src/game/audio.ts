@@ -1,5 +1,5 @@
 import type { CommentaryLang } from '@/types'
-import { batting, current, nextBowler, remaining, type Delivery, type Game } from './engine'
+import { batting, current, nextBowler, remaining, result, type Delivery, type Game } from './engine'
 import { PLAYER_BY_ID } from '@/data/players'
 import { SIGNATURE_LINES } from '@/data/commentary'
 import { quietCrowd, setGroundLevel, unlockCrowd } from '@/lib/crowdSound'
@@ -8,6 +8,11 @@ import type { Cue } from './showcase'
 import { recordingId, recordingKeys, readVoice } from './recordings'
 
 type Call = keyof typeof lines | `bat-${string}` | `bowl-${string}` | `last-${number}` | `chase-${number}` | `show-${Cue}`
+
+export function resultCall(game:Game): 'tie'|'finish'|'defend'|undefined {
+  const r=result(game)
+  if(r)return !r.side?'tie':r.side===current(game).side?'finish':'defend'
+}
 
 export function leadIn(game:Game): Call | undefined {
   if(game.state!=='playing')return
@@ -36,6 +41,7 @@ export function leadIn(game:Game): Call | undefined {
 type DeviceLang = Exclude<CommentaryLang,'en'>
 const phrases:Record<DeviceLang,Record<string,string>> = {
   hi: { '1':'एक रन।', '2':'दो रन।', '3':'तीन रन।', WD:'वाइड गेंद।', NB:'नो बॉल।', B:'एक बाई।', LB:'एक लेग बाई।',
+    dot:'कोई रन नहीं।', four:'चौका!', six:'छक्का!',
     Bowled:'बोल्ड! गिल्लियाँ बिखर गईं!', Caught:'कैच लपका! आउट!', LBW:'ज़ोरदार अपील! एलबीडब्ल्यू!', Stumped:'तेज़ी से गिल्लियाँ उड़ाईं! स्टंप आउट!', 'Run out':'क्रीज़ से दूर! रन आउट!',
     hat:'तीन गेंदों पर तीन विकेट! हैट्रिक!', first:'शुरुआत में ही विकेट!', maiden:'गेंदबाज़ के खाते में मेडन ओवर!', expensive:'महँगा साबित हुआ ये ओवर।',
     over:'ओवर समाप्त।', level:'स्कोर बराबर। बस एक रन चाहिए।', close:'तीन गेंदें बची हैं। दबाव बढ़ता हुआ।', partnership:'पचास रन की साझेदारी!',
@@ -45,24 +51,70 @@ const phrases:Record<DeviceLang,Record<string,string>> = {
     'show-win':'छक्का! आखिरी गेंद पर जीत!', 'show-catch':'सीमा रेखा के पास कैच! मैच खत्म!', 'show-saved':'बाउंड्री बचा ली! सिर्फ़ दो रन।',
     open:'मैच शुरू होने वाला है।', daily:'छह गेंदों में बारह रन चाहिए।', startChase:'लक्ष्य का पीछा शुरू।', tie:'मैच बराबर।', finish:'लक्ष्य हासिल कर लिया।', defend:'लक्ष्य का सफल बचाव।', innings:'पारी समाप्त।', free:'फ्री हिट।', last:'आखिरी गेंद।' },
   pa: { '1':'ਇੱਕ ਦੌੜ।', '2':'ਦੋ ਦੌੜਾਂ।', '3':'ਤਿੰਨ ਦੌੜਾਂ।', WD:'ਵਾਈਡ ਗੇਂਦ।', NB:'ਨੋ ਬਾਲ।', B:'ਇੱਕ ਬਾਈ।', LB:'ਇੱਕ ਲੈੱਗ ਬਾਈ।',
+    dot:'ਕੋਈ ਦੌੜ ਨਹੀਂ।', four:'ਚੌਕਾ!', six:'ਛੱਕਾ!',
     Bowled:'ਬੋਲਡ! ਗਿੱਲੀਆਂ ਉੱਡ ਗਈਆਂ!', Caught:'ਕੈਚ ਫੜ ਲਿਆ! ਆਊਟ!', LBW:'ਅਪੀਲ! ਐੱਲ ਬੀ ਡਬਲਯੂ!', Stumped:'ਕੀਪਰ ਨੇ ਗਿੱਲੀਆਂ ਉਡਾਈਆਂ! ਸਟੰਪ ਆਊਟ!', 'Run out':'ਕ੍ਰੀਜ਼ ਤੋਂ ਬਾਹਰ! ਰਨ ਆਊਟ!',
     hat:'ਤਿੰਨ ਗੇਂਦਾਂ ਤੇ ਤਿੰਨ ਵਿਕਟਾਂ! ਹੈਟ੍ਰਿਕ!', first:'ਪਹਿਲੀ ਵਿਕਟ ਡਿੱਗੀ!', maiden:'ਮੇਡਨ ਓਵਰ।', expensive:'ਮਹਿੰਗਾ ਓਵਰ।',
     over:'ਓਵਰ ਸਮਾਪਤ।', level:'ਸਕੋਰ ਬਰਾਬਰ। ਸਿਰਫ਼ ਇੱਕ ਦੌੜ ਚਾਹੀਦੀ ਹੈ।', close:'ਤਿੰਨ ਗੇਂਦਾਂ ਬਾਕੀ। ਦਬਾਅ ਵਧ ਰਿਹਾ ਹੈ।', partnership:'ਪੰਜਾਹ ਦੌੜਾਂ ਦੀ ਸਾਂਝੇਦਾਰੀ!',
-    yorker:'ਯਾਰਕਰ! ਕੋਈ ਦੌੜ ਨਹੀਂ।', shortSix:'ਛੋਟੀ ਗੇਂਦ ਤੇ ਛੱਕਾ!', fullFour:'ਅੱਗੇ ਗੇਂਦ ਤੇ ਚੌਕਾ!',
+    yorker:'ਯਾਰਕਰ! ਕੋਈ ਦੌੜ ਨਹੀਂ।', shortSix:'ਛੋਟੀ ਗੇਂਦ ਤੇ ਛੱਕਾ!', fullFour:'ਫੁੱਲ ਲੈਂਥ ਗੇਂਦ ਤੇ ਚੌਕਾ!',
     'show-pressure':'ਨਵੇਂ ਬੱਲੇਬਾਜ਼ ਤੇ ਦਬਾਅ।', 'show-last':'ਆਖਰੀ ਗੇਂਦ ਤੇ ਛੇ ਦੌੜਾਂ ਚਾਹੀਦੀਆਂ ਹਨ।',
     'show-drive':'ਐਕਸਟਰਾ ਕਵਰ ਤੋਂ ਪਾਰ! ਚੌਕਾ!', 'show-square':'ਸਕਵੇਅਰ ਲੈੱਗ ਤੇ ਇੱਕ ਦੌੜ।', 'show-single':'ਮਿਡ ਆਨ ਤੇ ਇੱਕ ਦੌੜ।',
     'show-win':'ਛੱਕਾ! ਆਖਰੀ ਗੇਂਦ ਤੇ ਜਿੱਤ!', 'show-catch':'ਬਾਊਂਡਰੀ ਕੋਲ ਕੈਚ! ਮੈਚ ਖ਼ਤਮ!', 'show-saved':'ਬਾਊਂਡਰੀ ਬਚਾ ਲਈ! ਸਿਰਫ਼ ਦੋ ਦੌੜਾਂ।',
     open:'ਮੈਚ ਸ਼ੁਰੂ ਹੋਣ ਵਾਲਾ ਹੈ।', daily:'ਛੇ ਗੇਂਦਾਂ ਵਿੱਚ ਬਾਰਾਂ ਦੌੜਾਂ ਚਾਹੀਦੀਆਂ ਹਨ।', startChase:'ਟੀਚੇ ਦਾ ਪਿੱਛਾ ਸ਼ੁਰੂ।', tie:'ਮੈਚ ਬਰਾਬਰ।', finish:'ਟੀਚਾ ਹਾਸਲ ਕਰ ਲਿਆ।', defend:'ਟੀਚੇ ਦਾ ਸਫਲ ਬਚਾਅ।', innings:'ਪਾਰੀ ਸਮਾਪਤ।', free:'ਫ੍ਰੀ ਹਿੱਟ।', last:'ਆਖਰੀ ਗੇਂਦ।' },
 }
 
+const positions:Record<DeviceLang,Record<string,string>>={
+  hi:{'long off':'लॉन्ग ऑफ़','extra cover':'एक्स्ट्रा कवर',point:'पॉइंट',third:'थर्ड मैन',
+    'fine leg':'फ़ाइन लेग','square leg':'स्क्वेयर लेग',midwicket:'मिडविकेट','long on':'लॉन्ग ऑन'},
+  pa:{'long off':'ਲੌਂਗ ਆਫ਼','extra cover':'ਐਕਸਟਰਾ ਕਵਰ',point:'ਪੁਆਇੰਟ',third:'ਥਰਡ ਮੈਨ',
+    'fine leg':'ਫਾਈਨ ਲੈੱਗ','square leg':'ਸਕਵੇਅਰ ਲੈੱਗ',midwicket:'ਮਿਡਵਿਕਟ','long on':'ਲੌਂਗ ਆਨ'},
+}
+
+function scoreLine(lang:DeviceLang,score:number,wickets:number) {
+  return lang==='hi'?`${score} पर ${wickets} विकेट।`:`${score} ਤੇ ${wickets} ${wickets===1?'ਵਿਕਟ':'ਵਿਕਟਾਂ'}।`
+}
+
+function chaseLine(lang:DeviceLang,left:number,need:number) {
+  if(lang==='hi'){
+    const balls=left===1?'आखिरी गेंद पर':`${left===6?'छह':left} गेंदों में`
+    return `${balls} ${need} रन चाहिए।`
+  }
+  const balls=left===1?'ਆਖਰੀ ਗੇਂਦ ਤੇ':`${left===6?'ਛੇ':left} ਗੇਂਦਾਂ ਵਿੱਚ`
+  return `${balls} ${need} ${need===1?'ਦੌੜ ਚਾਹੀਦੀ ਹੈ':'ਦੌੜਾਂ ਚਾਹੀਦੀਆਂ ਹਨ'}।`
+}
+
+// Lead-ins use the position before the ball. A result or a skip uses the
+// settled innings, even when a wide or no-ball ended the chase.
+function gameLine(lang:DeviceLang,call:Call,game:Game) {
+  const f=current(game), left=remaining(game), local=phrases[lang], hindi=lang==='hi'
+  if(call==='innings'||call==='over')return local[call]+' '+scoreLine(lang,f.score,f.wickets)
+  if(!f.target)return deviceLine(lang,call)
+  const need=f.target-f.score
+  if(call==='startChase'||call==='close'||call==='last'||(call==='free'&&left<=6)){
+    const intro=call==='free'?local.free+' ':''
+    return intro+chaseLine(lang,left,need)
+  }
+  const last=f.events.at(-1)
+  if(last&&(call==='finish'||call==='defend'||call==='tie')){
+    const shot=last.outcome==='4'?local.four:last.outcome==='6'?local.six:
+      last.outcome==='0'?local.dot:local[last.wicket_type??last.outcome]
+    if(call==='tie')return shot+' '+(hindi?'मैच टाई!':'ਮੈਚ ਟਾਈ!')
+    if(call==='finish'){
+      const wickets=10-f.wickets
+      const when=left===0?(hindi?'आखिरी गेंद पर ':'ਆਖਰੀ ਗੇਂਦ ਤੇ '):''
+      return shot+' '+when+(hindi?`${wickets} विकेट से जीत!`:`${wickets} ${wickets===1?'ਵਿਕਟ':'ਵਿਕਟਾਂ'} ਨਾਲ ਜਿੱਤ!`)
+    }
+    // One run short of the target is a tie.
+    const runs=need-1
+    return shot+' '+(hindi?`${runs} रन से हार।`:`${runs} ${runs===1?'ਦੌੜ':'ਦੌੜਾਂ'} ਨਾਲ ਹਾਰ।`)
+  }
+  return deviceLine(lang,call)
+}
+
 function deviceLine(lang:DeviceLang,call:Call,event?:Delivery) {
   const local=phrases[lang], hindi=lang==='hi'
   if(call==='show-start')return local.daily
-  if(call.startsWith('last-')||call.startsWith('chase-')){
-    const balls=call.startsWith('last-')?(hindi?'आखिरी गेंद पर':'ਆਖਰੀ ਗੇਂਦ ਤੇ'):(hindi?'छह गेंदों में':'ਛੇ ਗੇਂਦਾਂ ਵਿੱਚ')
-    const runs=Number(call.split('-')[1])
-    return hindi?`${balls} ${runs} रन चाहिए।`:`${balls} ${runs} ${runs===1?'ਦੌੜ ਚਾਹੀਦੀ ਹੈ':'ਦੌੜਾਂ ਚਾਹੀਦੀਆਂ ਹਨ'}।`
-  }
+  if(call.startsWith('last-')||call.startsWith('chase-'))
+    return chaseLine(lang,call.startsWith('last-')?1:6,Number(call.split('-')[1]))
   if(call.startsWith('bat-')||call.startsWith('bowl-')){
     const name=PLAYER_BY_ID[call.slice(call.indexOf('-')+1)]?.name
     if(!name)return
@@ -75,10 +127,23 @@ function deviceLine(lang:DeviceLang,call:Call,event?:Delivery) {
   if(event?.free_hit && (call==='0'||call==='yorker'))
     return hindi?'फ्री हिट पर भी कोई रन नहीं।':'ਫ੍ਰੀ ਹਿੱਟ ਤੇ ਵੀ ਕੋਈ ਦੌੜ ਨਹੀਂ।'
   if(event?.ball===6 && (call==='0'||call==='1') && Number.isInteger(event.score) && Number.isInteger(event.wickets)){
-    const shot=call==='1'?local['1']:(hindi?'कोई रन नहीं।':'ਕੋਈ ਦੌੜ ਨਹੀਂ।')
-    return hindi?`${shot} स्कोर ${event.score} पर ${event.wickets}।`:`${shot} ਸਕੋਰ ${event.score} ਤੇ ${event.wickets}।`
+    const shot=call==='1'?local['1']:local.dot
+    return shot+' '+scoreLine(lang,event.score,event.wickets)
   }
+  if(event&&(call==='4'||call==='6'||call==='fullFour'||call==='shortSix')){
+    const shot=event.outcome==='4'?local.four:local.six
+    if(event.winningBoundary)return shot+(hindi?' और जीत!':' ਤੇ ਜਿੱਤ!')
+    if(event.free_hit)return (hindi?'फ्री हिट पर ':'ਫ੍ਰੀ ਹਿੱਟ ਤੇ ')+shot
+    const area=positions[lang][event.sector]
+    if(area&&(call==='4'||call==='6')){
+      const direction=area+(hindi?' की तरफ़':' ਵੱਲ')
+      return event.variant%2?`${shot} ${direction}।`:`${direction}, ${shot}`
+    }
+  }
+  if(call==='0'&&event&&event.pressure_index>=.9)
+    return hindi?'डॉट बॉल! दबाव बढ़ा।':'ਡਾਟ ਬਾਲ! ਦਬਾਅ ਵਧਿਆ।'
   if(call==='1'&&event){
+    if(event.pressure_index>=.9)return hindi?'सिर्फ़ एक रन।':'ਸਿਰਫ਼ ਇੱਕ ਦੌੜ।'
     const singles=hindi?[local['1'],'स्कोर में एक और।','एक रन मिला।']:[local['1'],'ਸਕੋਰ ਵਿੱਚ ਇੱਕ ਹੋਰ।','ਇੱਕ ਦੌੜ ਮਿਲੀ।']
     return singles[event.variant%singles.length]
   }
@@ -171,12 +236,14 @@ export class Booth {
     this.stopCall()
     quietCrowd()
   }
-  say(lang: CommentaryLang, call: Call, event?:Delivery, speed=1) {
+  say(lang: CommentaryLang, call: Call, context?:Delivery|Game, speed=1) {
     if(this.disposed||!this.commentary)return
     this.stopCall()
     const generation=this.generation
     if(lang==='en'){
-      const stem=this.stem(call,event)
+      // Only a delivery chooses the saved variant on the scorecard. Lead-ins
+      // and results retain their seeded English recordings.
+      const stem=this.stem(call,context&&'innings' in context?undefined:context)
       const id=recordingId(stem)
       this.pending=true
       const play=async(blob?:Blob)=>{
@@ -215,7 +282,7 @@ export class Booth {
       }
       return
     }
-    const text=deviceLine(lang,call,event)
+    const text=context&&'innings' in context?gameLine(lang,call,context):deviceLine(lang,call,context)
     if(!text) return
     const failed=()=>{
       if(generation!==this.generation)return

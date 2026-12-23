@@ -411,6 +411,53 @@ test('only the Player close-up moves the result below the face and offers a reac
   }
 })
 
+test('turning audio back on announces the interval and the correct chase introduction',t=>{
+  const {click,unmount}=mount(createGame(quickSetup(),'turn-sound-on',17))
+  t.after(unmount)
+  click('Mute audio')
+  click('Innings')
+  click('Enable audio')
+  assert.match(sound.at(-1),/\/commentary\/innings-0\.mp3$/)
+  click('Mute audio')
+  click('Start chase')
+  click('Enable audio')
+  assert.match(sound.at(-1),/\/commentary\/startChase-1\.mp3$/)
+})
+
+test('live and skipped finishes describe the deciding shot and preserve the seeded English result clip',t=>{
+  const spoken=[]
+  global.SpeechSynthesisUtterance=class {constructor(text){this.text=text}}
+  window.speechSynthesis={speak(line){spoken.push(line)},cancel(){}}
+  t.after(()=>{
+    delete global.SpeechSynthesisUtterance
+    delete window.speechSynthesis
+  })
+  // This last-ball six has delivery variant zero, but the match seed picks
+  // variant one of the result recording.
+  let game=createGame(quickSetup(),'last-ball',41,'daily')
+  while(game.state==='playing'&&current(game).balls<5)game=bowl(game)
+  for(const [lang,action,expected] of [
+    ['hi','Next ball',/छक्का.*आखिरी गेंद.*9 विकेट/],
+    ['pa','Innings',/ਛੱਕਾ.*ਆਖਰੀ ਗੇਂਦ.*9 ਵਿਕਟਾਂ/],
+    ['en','Next ball',/\/commentary\/finish-1\.mp3$/],
+    ['en','Over',/\/commentary\/finish-1\.mp3$/]
+  ]){
+    const {click,view,unmount}=mount(game)
+    try{
+      act(()=>view.root.findByProps({'aria-label':'Commentary language'}).props.onChange({target:{value:lang}}))
+      const start=lang==='en'?sound.length:spoken.length
+      click(action)
+      if(action==='Next ball')act(()=>tick(performance.now()+15000))
+      assert.equal((lang==='en'?sound.length:spoken.length)-start,action==='Next ball'?2:1)
+      assert.match(lang==='en'?sound.at(-1):spoken.at(-1).text,expected)
+      click('Mute audio')
+      click('Enable audio')
+      assert.equal((lang==='en'?sound.length:spoken.length)-start,action==='Next ball'?3:2)
+      assert.match(lang==='en'?sound.at(-1):spoken.at(-1).text,expected)
+    }finally{unmount()}
+  }
+})
+
 test('Punjabi calls the actual last-ball play for each showcase finish',t=>{
   const spoken=[]
   global.SpeechSynthesisUtterance=class {constructor(text){this.text=text}}
