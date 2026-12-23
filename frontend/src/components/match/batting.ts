@@ -47,6 +47,9 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
   // A short ball sits up on a lively pitch, but can stay very low on a
   // damp one. Choose the foot and head height from the simulated bounce.
   const recover=ease((t-.55)/.19)
+  // Once the stumps have gone, let the shoulders fold and the blade
+  // hang. Hold through the dead-ball interval, including reverse seeks.
+  const bowled=e?.wicket_type==='Bowled'?ease((t-.655)/.22):0
   const set=(1-recover)*(1-carry)
   const load=ease((t-.288)/.126)*set*(leave?.28:1)
   // Hold the crease on a leave. A partial step would hold the shoe
@@ -55,7 +58,7 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
   const front=back?0:step
   const rear=back?step:0
   const trigger=ease((t-.19)/.093)*(1-ease((t-.29)/.075))
-  const dip=load*(back?.035:low?.139:.085)+.016*trigger
+  const dip=load*(back?.035:low?.139:.085)+.016*trigger+.031*bowled
   const hipX=(.055+.031*side)*load+.022*trigger
   const hipZ=(back?-.075:low?.148:.12)*load-.029*trigger
   // The replay clock changes rate at contact. Use physical seconds on
@@ -63,8 +66,8 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
   const seconds=!e||!physics?-1:(t-contact)*(t<contact?
     physics.time/(contact-release):actionTimes(e).outfield/(finish-contact))
   const open=ease((seconds+.16)/.34)*(1-recover)*(leave?.14:1)
-  const turn=lerp(guard,defend?.43:.04+side*.22,open)
-  const look=.035+load*(back?.077:low?.50:.377)+.167*mark
+  const turn=lerp(lerp(guard,defend?.43:.04+side*.22,open),.54,bowled)
+  const look=.035+load*(back?.077:low?.50:.377)+.167*mark+.25*bowled*bowled
   const extension=beaten?.46:defend?.16:loft?1:.77
   const swing=leave?0:unit(1+seconds/(back?.196:.151))
   const through=leave?0:unit(seconds/(defend?.114:loft?.253:.208))
@@ -76,7 +79,7 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
     *(1-ease((seconds-.019)/.23))*set
   // A batter reaching down for a yorker rises with the shot. Keep the
   // helmet behind the path of the handle as the wrists turn over.
-  const lean=.255+.087*mark+load*(back?-.105:low?.36-.22*follow:.164)
+  const lean=.255+.087*mark+load*(back?-.105:low?.36-.22*follow:.164)+.28*bowled
 
   function bat(waist:number){
     const gripHeight=waist+.024+load*(back?.27+.17*cross*Math.abs(side):low?-.007:.108)
@@ -87,13 +90,13 @@ export function battingPose(e:Delivery|undefined,t:number,shirt:number,carry:num
     const end=beaten?2.23:defend?impact+.29:loft?3.38:back?Math.max(impact+.18,2.04):2.55
     const start=leave?-.44:lerp(-.39,-pickup,load)
     const stroke=lerp(start,impact,swing*swing)+(end-impact)*through*(2-through)
-    const waggle=(1-carry)*(1-load)*Math.sin(t*31+.33*(shirt%11))
-    const lift=lerp(lerp(stroke,-.34,recover)-.093*waggle,-.074,mark)
+    const waggle=(1-carry)*(1-load)*(1-bowled)*Math.sin(t*31+.33*(shirt%11))
+    const lift=lerp(lerp(stroke,-.34,recover)-.093*waggle,-.074,mark)+.53*bowled
     const outside=1-swing
     const dir=new V(side*follow*(back?1.55:.58)+.26*outside*(1-mark),-Math.cos(lift),Math.sin(lift)).normalize()
-    const hands=new V(.27+side*follow*(back?.095:.132)+.047*outside,
-      gripHeight+(back?.14:.42)*follow+.028*waggle,
-      .18+.024*waggle+load*.238+(back?.045:.298)*follow)
+    const hands=new V(.27+side*follow*(back?.095:.132)+.047*outside-.03*bowled,
+      gripHeight+(back?.14:.42)*follow+.028*waggle-.102*bowled,
+      .18+.024*waggle+load*.238+(back?.045:.298)*follow+.09*bowled)
     if(!leave&&!beaten){
       // Solve the grip backwards from the ball in striker coordinates,
       // keeping both gloves and the blade on the same rigid handle.

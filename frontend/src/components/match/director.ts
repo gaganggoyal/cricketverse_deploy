@@ -47,7 +47,7 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   const overRope=e?.outcome==='6' && Math.hypot(x,z)>71
   // Stay on the catch or the landing through the decision. Only then
   // come back to the individual, leaving headroom for the raised blade.
-  if((angle==='player'||live&&!e?.cue)&&t>.9){
+  if((angle==='player'||live&&(!e?.cue||e.wicket_type==='Bowled'))&&t>.9){
     const r=reaction(e,t)
     const close=smooth((t-.9)/.1)
     if(r?.actor==='batter'){
@@ -120,7 +120,11 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
       return shot('signal',[6,2.1,11],[.16,1.18,-11.55],.141)
     }
     if(e.wicket_type==='Bowled' && post>.032){
-      if(live&&t>.68)return shot('celebration',[8,3.1,21],[-.89,1.15,-4.8],.111)
+      // Stay on the broken wicket first. Hold the next shot steady so
+      // the drop of the shoulders reads before the bowler's reaction.
+      if((live||angle==='player')&&t>=.66){
+        return shot('dismissal',[-7.2,.75,-.75],[-.15,1.14,8.75],.133)
+      }
       return shot('bails',[-18,2.8,14],[0,.72,10.07],.127)
     }
     if(keeperBall(e) && post>.03){

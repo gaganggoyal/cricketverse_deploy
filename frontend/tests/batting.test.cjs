@@ -7,7 +7,7 @@ const {battingPose}=require('../src/components/match/batting')
 const {advance,current,showcase}=require('../src/game/engine')
 const {actionTimes,contact,finish,playback}=require('../src/game/flight')
 
-const [yorker,drive,single,,short,six]=current(advance(showcase(),'innings')).events
+const [yorker,drive,single,bowled,short,six]=current(advance(showcase(),'innings')).events
 const at=(e,seconds)=>{
   const {hit,total}=actionTimes(e)
   return playback(e,(hit+seconds)/total)
@@ -57,6 +57,27 @@ test('the stride and shoulders follow the shot line smoothly through a straight 
   near(straight.wrist,0)
   assert.ok(Math.abs(strike(.01).wrist-strike(-.01).wrist)<.001)
   assert.ok(Math.abs(strike(.01).turn-strike(-.01).turn)<.001)
+})
+
+test('a bowled striker finishes the stroke, lowers the bat and holds it still through the replay',()=>{
+  for(const shirt of [8,9,23,42]){
+    const pose=t=>battingPose(bowled,t,shirt,0)
+    const bat=t=>pose(t).bat(.893-pose(t).dip)
+    const resting=bat(.9)
+    assert.ok(pose(.48).follow>0)
+    assert.ok(pose(.88).lean>pose(.72).lean+.16)
+    assert.ok(pose(.88).look>pose(.72).look+.19)
+    assert.ok(resting.hands.y<bat(.66).hands.y-.09)
+    for(const t of [.96,1,.89,.88]){
+      near(V.Distance(bat(t).dir,resting.dir),0)
+      near(V.Distance(bat(t).hands,resting.hands),0)
+    }
+    for(let i=480;i<=1000;i+=2){
+      const {dir,hands}=bat(i/1000)
+      const toe=hands.y+.78*dir.y-.052*Math.hypot(dir.x,dir.z)
+      assert.ok(toe>=.02-1e-8)
+    }
+  }
 })
 
 function broadcast(t){

@@ -140,6 +140,25 @@ test('Player cuts to the right participant only after the decision and leaves ru
   }
 })
 
+test('TV and Player hold on the bowled striker between the wicket and the celebration',()=>{
+  for(const e of [bowled,{...bowled,cue:undefined}]){
+    for(const angle of [false,'player',true,'aerial','stumps']){
+      const lens=t=>direct(e,t,angle,trajectory(e,t),[0,0,0],true)
+      const impact=lens(decisionTime(e))
+      assert.equal(impact.name,angle==='aerial'?'aerial':'bails')
+      if(angle===false||angle==='player'){
+        assert.equal(lens(.65).name,'bails')
+        const held=lens(.66)
+        assert.equal(held.name,'dismissal')
+        assert.deepEqual(lens(.9),held)
+        assert.equal(lens(.96).name,'celebration')
+        assert.deepEqual(lens(.76),held)
+      }else assert.equal(lens(.76).name,impact.name)
+      assert.deepEqual(lens(decisionTime(e)),impact)
+    }
+  }
+})
+
 test('wide angles keep the ball visible on a small display without moving it or inflating close-ups',t=>{
   global.window={devicePixelRatio:1,addEventListener(){},removeEventListener(){}}
   let resize
@@ -184,6 +203,24 @@ test('the ball clears the score strip at release, bounce, impact and every decis
   t.after(()=>tv.dispose())
   const viewport=new Viewport(0,0,1,1)
   const misses=[]
+  for(const angle of [false,'player']){
+    const actor=tv.batsman
+    const project=mesh=>V.Project(mesh.getAbsolutePosition(),Matrix.Identity(),tv.scene.getTransformMatrix(),viewport)
+    let before
+    for(const t of [.66,.72,.76,.8,.84,.88,.9]){
+      tv.draw(bowled,t,angle)
+      const head=project(actor.portrait.mesh)
+      for(const {x,y} of [head,...actor.handsOnBall.map(project)]){
+        assert.ok(x>.2&&x<.8&&y>.1&&y<.8,[angle,t,x,y].join(' '))
+      }
+      if(t===.72)before=head.y
+      if(t===.88)assert.ok(head.y>before+.04)
+      for(const {shoulder,bend,grip} of actor.joints){
+        close(V.Distance(shoulder,bend),.35)
+        close(V.Distance(bend,grip),.35)
+      }
+    }
+  }
   // Keep both wickets visible without advancing the run-up during the flyover.
   let previousHeight=Infinity
   for(let i=0;i<=20;i++){
