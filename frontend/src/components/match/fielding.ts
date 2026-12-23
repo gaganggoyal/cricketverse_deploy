@@ -17,6 +17,22 @@ const wideCatch=new V(.86,1.36,.39)
 const throwingHand=new V(.215,1.88,.395)
 const gloves=new V(0,.91,.47)
 
+type ThrowTurn={phase:number,angle:number,rotation:number}
+
+// The right foot sets first. Step the left towards the target and brace
+// before release. Subtract the body's rotation from each ankle and boot
+// so a planted heel and toe both stay in the same place on the grass.
+export function throwStep(turn:ThrowTurn,side:number,gather:number,foot:V){
+  const step=ease((turn.phase-(side>0?.07:.42))/.33)
+  const angle=turn.angle*step-turn.rotation
+  const c=Math.cos(angle),s=Math.sin(angle)
+  const x=side*lerp(.123+.23*gather,.215,step)
+  const z=lerp(foot.z-side*.13*gather,-side*.30,step)
+  const y=foot.y-.02*gather+.09*Math.sin(Math.PI*step)
+  foot.set(x*c+z*s,y,z*c-x*s)
+  return angle+(side>0?.46*step:0)
+}
+
 export type FieldingPose = {
   gather:number
   crouch:number
@@ -121,6 +137,7 @@ export function fieldingPlan(e:Delivery,power:boolean) {
   const receiveYaw=bearing(receiver,stop)
   const target=direct?new V(0,.38,-10.06):along(receiver,receiveYaw,gloves)
   const throwYaw=bearing(stop,target)
+  const angle=turn(face,throwYaw,1)-face
   const origin=along(stop,throwYaw,throwingHand)
   const flight=Math.max(.42,V.Distance(origin,target)/34)
   const transfer=high?.74:e.cue==='saved'?.83:.67
@@ -192,7 +209,8 @@ export function fieldingPlan(e:Delivery,power:boolean) {
     const position=V.Lerp(start,stop,fraction)
     const run=speed*unit(metres/2)
     const yaw=turn(turn(first,path,(elapsed-.08)/.42),face,1+(delta+(reaching?.45:0))/.45)
-    const facing=high||!collect?yaw:turn(yaw,throwYaw,delta/(transfer*.75))
+    const throwTurn=high||!collect?undefined:{angle,phase:delta/transfer,rotation:angle*ease(delta/(transfer*.75))}
+    const facing=yaw+(throwTurn?.rotation??0)
     const ball=outgoing(elapsed)
     const look=high?-Math.atan2(ball[1]-1.55,Math.max(1,Math.hypot(ball[0]-position.x,ball[2]-position.z))):.16
     const pose=reaching?boundaryCatch(delta,look):collect?fieldingPose(delta,high,transfer,look):undefined
@@ -214,7 +232,7 @@ export function fieldingPlan(e:Delivery,power:boolean) {
       if(elapsed<=pickup)return outgoing(elapsed-age)
       if(!high&&collect&&elapsed>=release+age&&elapsed<arrival)return airborne(elapsed-age)
     }
-    return {kind,index,position,facing,run,pose,metres:metres*fraction,ball,end,elapsed,pickup,release,arrival,keeper,trail}
+    return {kind,index,position,facing,run,pose,throwTurn,metres:metres*fraction,ball,end,elapsed,pickup,release,arrival,keeper,trail}
   }
 }
 export type FieldingPlay=ReturnType<NonNullable<ReturnType<typeof fieldingPlan>>>

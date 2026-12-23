@@ -86,6 +86,33 @@ class Parts {
   }
 }
 
+// Match the compressed hair envelope of the close-up portraits. The six
+// fabric panels, curved visor and button share one mesh and material.
+export function makeCap(scene:Scene,head:TransformNode,kit:string){
+  const shell=new Parts(),fabric=rgb(kit)
+  const trim=fabric.r>.75&&fabric.g>.54?navy:ivory
+  shell.grid(48,12,(u,v)=>{
+    const a=2*PI*u,b=v*1.567,r=cos(b)
+    const stitch=cos(3*a)
+    const panel=1-.024*stitch**8
+    const edge=.012*cos(a)*r**3
+    const shade=(v===0?.56:.99)-.19*stitch**8
+    return [new V(.114*panel*r*sin(a),.046+.123*sin(b)+edge,.018+.138*panel*r*cos(a)),fabric.scale(shade)]
+  },true)
+  shell.oval(new V(0,.17,.018),.01,.005,.01,trim)
+  const peak=[
+    [0,.002,fabric],[.92,.002,fabric],[.99,.001,trim],[1,0,trim],
+    [1,-.003,navy],[.98,-.004,navy],[0,-.005,navy]
+  ] as const
+  shell.grid(28,peak.length-1,(u,v)=>{
+    const [length,dy,c]=peak[Math.round(v*(peak.length-1))]
+    const w=2*u-1
+    return [new V(w*(.101-.013*length),.062-.024*w*w-.008*length+dy,
+      .13-.055*w*w+length*(.1-.036*w**4)),c]
+  },false,true)
+  return shell.mesh(scene,'fielding cap',.026,head)
+}
+
 export function makeHelmet(scene:Scene,head:TransformNode,kit:string):void {
   const shell=new Parts(),cage=new Parts()
   const accent=rgb(kit),paint=Color3.Lerp(navy,accent,.08)

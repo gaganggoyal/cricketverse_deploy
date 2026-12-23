@@ -1,4 +1,5 @@
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder'
+import { Mesh } from '@babylonjs/core/Meshes/mesh'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
 import { Texture } from '@babylonjs/core/Materials/Textures/texture'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
@@ -197,6 +198,29 @@ function outfieldLight(scene:Scene,night:boolean){
     const shade=fade((Math.hypot(x-dx,z-dz)-74)/8)
     return .06*rim+.22*shade
   }
+}
+
+// Match the dashed line in the overhead tracker. Keep the paint between
+// the grass and the contact shadow so the boots never sink into a rope.
+export function innerRing(scene:Scene) {
+  const paint=new Mesh('inner ring',scene)
+  const positions:number[]=[],normals:number[]=[],indices:number[]=[]
+  const step=2*Math.PI/84
+  for(let i=0;i<84;i++){
+    for(const radius of [27.065,26.935]){
+      for(const angle of [i*step,(i+.5)*step]){
+        positions.push(radius*Math.sin(angle),-.002,radius*Math.cos(angle))
+        normals.push(0,1,0)
+      }
+    }
+    const j=i*4
+    indices.push(j+3,j+1,j,j+2,j+3,j)
+  }
+  paint.setVerticesData('position',positions)
+  paint.setVerticesData('normal',normals)
+  paint.setIndices(indices)
+  paint.isPickable=false
+  return paint
 }
 
 export function playingSurface(scene:Scene,night=false) {

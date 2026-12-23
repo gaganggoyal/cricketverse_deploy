@@ -74,7 +74,11 @@ function releaseEngine(engine?:CricketEngine) {
 }
 
 type Playback={clip?:Clip;t:number;camera:Camera;paused:boolean;meter:FrameMeter;quality:Quality}
-function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quality}:Playback & {m:MatchSetup;frame:Frame;power:boolean;firstInningsBalls:number}) {
+type PitchProps=Playback & {
+  m:MatchSetup;frame:Frame;power:boolean;firstInningsBalls:number
+  score:number;wickets:number;balls:number
+}
+function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quality,score,wickets,balls}:PitchProps) {
   const canvas=useRef<HTMLCanvasElement>(null)
   const scene=useRef<CricketEngine>()
   const [ready,setReady]=useState(false)
@@ -168,6 +172,7 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
           if(cast)tv.lineup(cast)
           const prior=frame.target&&m.total_overs>1?firstInningsBalls:0
           const completed=shown?shown.over*6+shown.ball-1:frame.balls
+          tv.setScore(short(frame.teamName),score,wickets,balls)
           tv.setPitch(m.pitch,prior+completed)
           const progress=Math.min(1,(now-start)/4000)
           if(clip&&!paused)tv.frameInterval(meter.draw(clip,now,canvas.current.width,canvas.current.height))
@@ -187,7 +192,7 @@ function Pitch({m,frame,firstInningsBalls,clip,t,camera,power,paused,meter,quali
       draw(start)
       return ()=>{if(handle)cancelAnimationFrame(handle)}
     }
-  },[ready,failed,clip,t,camera,power,frame,paused,meter,cast,shown,hold,m,firstInningsBalls])
+  },[ready,failed,clip,t,camera,power,frame,paused,meter,cast,shown,hold,m,firstInningsBalls,score,wickets,balls])
   const play=ready&&!failed
   const e=clip?.e
   // The cutaways show a single team. Use the terraces for other kit colours.
@@ -224,6 +229,7 @@ export function Telecast({game,clip,t,camera,paused,meter,quality}:Playback & {g
   const portrait=!clip&&!active&&camera==='Player'&&reactionActor(f.events.at(-1))
   return <div className="qc-tv">
     <Pitch m={m} frame={f} firstInningsBalls={game.innings[0].balls} clip={clip} t={t} paused={paused} meter={meter} quality={quality}
+      score={score} wickets={wickets} balls={balls}
       camera={clip?.alternate&&camera==='TV'?(e?.wicket_type==='Bowled'?'Stumps':'Side'):camera} power={phaseOf(game,e?.over)==='Powerplay'}/>
     <span className={'qc-live'+(replay?' replay':'')}>{clip?.alternate?'Action replay':replay?'Replay':active?game.showcase?'Showcase':'Simulated live':game.state==='break'?'Interval':'Result'}</span>
     <span className="qc-watermark">QC <strong>TV</strong></span>

@@ -7,12 +7,51 @@ const { createGame, quickSetup, advance, current, showcase, startChase }=require
 const { release, contact }=require('../src/game/flight')
 const { Vector3 }=require('@babylonjs/core/Maths/math.vector')
 
+test('the two stadium screens face the pitch and repaint one shared texture only on score changes',t=>{
+  const {Scene}=require('@babylonjs/core/scene')
+  const {scoreboard}=require('../src/components/match/scoreboard')
+  const engine=new NullEngine()
+  t.after(()=>engine.dispose())
+  const labels=[]
+  engine.createCanvas=(width,height)=>({width,height,getContext:()=>({
+    fillRect(){},fillText(text){labels.push(text)},measureText(){return {width:150}}
+  })})
+  const scene=new Scene(engine)
+  const show=scoreboard(scene,false)
+  const [a,b]=scene.meshes
+  assert.equal(a.material,b.material)
+  for(const panel of [a,b]){
+    const normal=Vector3.TransformNormal(Vector3.FromArray(panel.getVerticesData('normal')),panel.computeWorldMatrix(true))
+    assert.ok(Vector3.Dot(normal,panel.position)<-73)
+  }
+  let uploads=0
+  a.material.emissiveTexture.update=()=>uploads++
+  show('BLUES',149,9,119)
+  show('BLUES',149,9,119)
+  assert.equal(uploads,1)
+  assert.deepEqual(labels,['QUICKCRIC','BLUES','149/9','OVERS','19.5'])
+  show('BLUES',149,10,120)
+  assert.deepEqual(labels.slice(-3),['149/10','OVERS','20.0'])
+  show('BLUES',149,9,119)
+  show('KINGS',149,9,119)
+  assert.equal(uploads,4)
+  assert.deepEqual(labels.slice(-4),['KINGS','149/9','OVERS','19.5'])
+})
+
 test('Babylon staging, cameras and animated joints remain finite through a delivery',()=>{
   global.window={devicePixelRatio:1,addEventListener(){}, removeEventListener(){}}
   global.ResizeObserver=class { observe(){} disconnect(){} }
   const engine=new NullEngine({renderWidth:960,renderHeight:540,textureSize:2048})
   engine.createCanvas=(width,height)=>({width,height,getContext:()=>({clearRect(){},fillRect(){},fillText(){},measureText(){return {width:150}}})})
   const scene=new CricketEngine({},'#004BA0','#FFCB05',true,engine)
+  const ring=scene.scene.getMeshByName('inner ring')
+  const turf=scene.scene.getMeshByName('outfield').position.y
+  const points=ring.getVerticesData('position')
+  for(let i=0;i<points.length;i+=3){
+    assert.ok(points[i+1]>turf&&points[i+1]<0)
+    assert.ok(Math.abs(Math.hypot(points[i],points[i+2])-27)<.07)
+  }
+  assert.ok(ring.getTotalIndices()<600)
   const balls=current(advance(createGame(quickSetup(),'tv',575),'innings')).events
   for(const outcome of ['4','6','W','1']){
     const ev=balls.find(e=>e.outcome===outcome)??{...balls[0],outcome}
@@ -88,6 +127,7 @@ test('replaying two mixed-team innings reuses Babylon resources after warming ea
         tv.lineup({striker:e.batter,partner:e.non_striker,bowler:e.bowler,
           keeper:frame.side==='A'?'Keeper One':'Keeper Two',women})
         tv.setPitch(setup.pitch,(frame.target?match.innings[0].balls:0)+6*e.over+e.ball-1)
+        tv.setScore(frame.side,e.score,e.wickets,6*e.over+e.ball-1)
         tv.draw(e,index%2?release:contact,'player',e.over<6)
         assert.ok(tv.ball.position.asArray().every(Number.isFinite))
         index++

@@ -89,6 +89,42 @@ test('fielders reach the turf without stretching and take the ball around the th
   }
 })
 
+test('a throwing fielder steps one foot at a time and braces both boots through the follow-through',t=>{
+  const game=stadium()
+  t.after(()=>game.dispose())
+  const {runner}=game
+  for(const e of [single,square,saved,runout]){
+    const {pickup,release}=fieldingPlan(e,false)(0)
+    const spikes=phase=>{
+      game.draw(e,at(e,pickup+phase*(release-pickup)))
+      return runner.feet.map(boot=>{
+        const matrix=boot.computeWorldMatrix(true)
+        return [-.11,.125].map(z=>V.TransformCoordinates(new V(0,-.067,z),matrix))
+      })
+    }
+    const gather=spikes(0),brace=spikes(1)
+    let last=gather
+    for(let frame=0;frame<=60;frame++){
+      const phase=frame/40
+      const current=spikes(phase)
+      for(const [j,foot] of current.entries()){
+        const planted=phase<=(j===0?.42:.07)?gather:phase>=(j===0?.75:.40)?brace:null
+        for(const [k,point] of foot.entries()){
+          if(planted)near(point,planted[j][k])
+          assert.ok(point.y>-.001&&point.y<.1)
+          if(Math.abs(phase-(j===0?.58:.235))<.02)assert.ok(point.y>.08)
+          assert.ok(V.Distance(point,last[j][k])<.06,'boot jumped at '+phase)
+        }
+        const {hip,knee,ankle}=runner.joints[j]
+        for(const end of [hip,ankle])assert.ok(Math.abs(V.Distance(end,knee)-.468)<.001)
+      }
+      assert.ok(Math.min(current[0][0].y,current[1][0].y)<.001)
+      last=current
+    }
+    spikes(0).forEach((foot,j)=>foot.forEach((point,k)=>near(point,gather[j][k])))
+  }
+})
+
 test('a boundary catch stays inside the rope, is taken with both hands and is held up',t=>{
   const game=stadium()
   t.after(()=>game.dispose())

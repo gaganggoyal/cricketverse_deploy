@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const {register}=require('node:module')
 global.React=require('react')
 const {create,act}=require('react-test-renderer')
-const {Telecast}=require('../src/components/arena/Telecast')
+const {Telecast,short}=require('../src/components/arena/Telecast')
 const {FrameMeter}=require('../src/components/arena/Picture')
 const {createGame,quickSetup,current,bowl}=require('../src/game/engine')
 const {contact,finish}=require('../src/game/flight')
@@ -28,6 +28,7 @@ global.TestRenderer=class {
   }
   lineup(){}
   setPitch(){}
+  setScore(...score){this.score=score}
   frameInterval(ms){this.interval=ms}
   draw(event,progress){this.event=event;this.progress=progress}
   dispose(){this.disposals++}
@@ -63,6 +64,26 @@ function mount(t){
   const retry=()=>act(()=>view.root.findByProps({'aria-label':'Retry 3D broadcast'}).props.onClick())
   return {update,ready,tracker,retry,meter,canvases,clip,view}
 }
+
+test('the stadium score follows the TV total when seeking or replaying an extra',async t=>{
+  const {update,ready,clip,view}=mount(t)
+  const scene=await ready()
+  function check(runs,wickets,balls){
+    assert.deepEqual(scene.score,[short(clip.frame.teamName),runs,wickets,balls])
+    const total=view.root.findByProps({className:'qc-total'})
+    assert.equal(total.findByType('strong').children.join(''),runs+'/'+wickets)
+    assert.equal(total.findByType('small').children.join(''),'0.'+balls+' ov')
+  }
+  check(6,0,1)
+  update({t:.88,paused:true})
+  check(0,0,0)
+  update({t:.89})
+  check(6,0,1)
+  update({clip:{...clip,next:undefined,e:{...clip.e,outcome:'WD',runs:1,score:1}}})
+  check(1,0,0)
+  update({t:.2})
+  check(0,0,0)
+})
 
 test('the tracker brakes and turns at the crease on the same frame as the 3D runners',t=>{
   const {clip,update,view}=mount(t)
@@ -117,6 +138,7 @@ test('context recovery keeps the tracker visible while the replacement renderer 
   assert.notEqual(restored.canvas,scene.canvas)
   assert.equal(restored.event,clip.e)
   assert.equal(restored.progress,.99)
+  assert.deepEqual(restored.score,[short(clip.frame.teamName),6,0,1])
 })
 
 test('a failed draw still allows manual retry if the damaged renderer also throws on disposal',async t=>{

@@ -44,6 +44,23 @@ function stadium(t){
   t.after(()=>tv.dispose())
   return {tv,printed}
 }
+
+test('the close-up fielder wears one fitted cap through pickup, windup and return',t=>{
+  const {tv}=stadium(t)
+  const e=current(advance(showcase('saved'),'innings')).events[4]
+  const {node,portrait}=tv.runner
+  const cap=node.getChildMeshes().find(m=>m.name==='fielding cap')
+  assert.equal(cap.parent,portrait.mesh.parent)
+  const crown=inspect(cap)
+  assert.ok(crown.some(p=>p.y>.17))
+  assert.ok(crown.some(p=>p.z>.22 && p.y>.046))
+  assert.equal(tv.scene.meshes.filter(m=>m.name==='fielding cap').length,1)
+  for(const time of [.88,.896,.907,.93,.88]){
+    tv.draw(e,time,'player',true)
+    assert.ok(cap.isEnabled())
+    assert.ok(V.Distance(cap.getAbsolutePosition(),portrait.mesh.getAbsolutePosition())<1e-6)
+  }
+})
 test('the fitted kit bends through contact, rewinds and keeps player identity on a change of ends',t=>{
   const {tv,printed}=stadium(t)
   const [dot]=current(advance(showcase('win'),'innings')).events

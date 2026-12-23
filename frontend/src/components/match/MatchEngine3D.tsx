@@ -23,11 +23,12 @@ import { betweenWickets, crossed, partnerLeg, pivotAnkle, sprintProgress, strike
 import { reaction } from './reactions'
 import { blinkAt, matchPortrait, playerNeck, portraitId, portraitSkin } from './portrait'
 import { collar, makeUniform, playerBuild, shirtNumber, type Limb } from './uniform'
-import { makeHelmet, makePad, makeBlade, makeGrip } from './equipment'
+import { makeCap, makeHelmet, makePad, makeBlade, makeGrip } from './equipment'
 import { bowlingGrip, glove, shoe, soleDrop } from './extremities'
 import { contactShadows } from './contactShadows'
-import { playingSurface } from './pitch'
-import { fieldingPlan, type FieldingPlay } from './fielding'
+import { innerRing, playingSurface } from './pitch'
+import { scoreboard } from './scoreboard'
+import { fieldingPlan, throwStep, type FieldingPlay } from './fielding'
 import { stands } from './stands'
 import type { Delivery } from '@/game/engine'
 
@@ -44,6 +45,7 @@ export class CricketEngine {
   private scene: Scene
   private camera: FreeCamera
   setPitch!: ReturnType<typeof playingSurface>
+  setScore!: ReturnType<typeof scoreboard>
   private focus?: ReturnType<typeof playerLens>
   private mats = new Map<string,StandardMaterial>()
   private runner: ReturnType<CricketEngine['person']>
@@ -203,6 +205,7 @@ export class CricketEngine {
   private ground(night:boolean) {
     const s = this.scene
     this.setPitch=playingSurface(s,night)
+    this.setScore=scoreboard(s,night)
     for (const side of [-1,1]) {
       for(const z of [8.84,10.06]) this.box(white,3.2,.01,.052,0,.026,z*side)
       for(const x of [-1.32,1.32]) this.box(white,.055,.01,2.5,x,.026,10.08*side)
@@ -215,10 +218,9 @@ export class CricketEngine {
         this.bails.push(bail)
       }
     }
-    for(const r of [27,66]) {
-      const rope = M.CreateTorus('rope',{diameter:2*r,thickness:r===27?.08:.23,tessellation:128},s)
-      rope.material = this.mat(white)
-    }
+    innerRing(s).material=this.mat(white)
+    const rope=M.CreateTorus('rope',{diameter:132,thickness:.23,tessellation:128},s)
+    rope.material=this.mat(white)
     // Continuous crowd terraces and digital perimeter boards, viewed from inside.
     function ring(r:number,h:number,y:number) {
       const wall=M.CreateCylinder('terrace',{diameterTop:r*2+h*.6,diameterBottom:r*2,height:h,tessellation:100,sideOrientation:Mesh.BACKSIDE,cap:Mesh.NO_CAP},s)
@@ -276,7 +278,8 @@ export class CricketEngine {
     const ump=kind==='umpire',keeper=kind==='keeper'
     const women=group&&!ump
     const named=isBat||kind==='bowler'
-    const detailed=named||keeper
+    const chasing=kind==='fielder'&&!passive
+    const detailed=named||keeper||chasing
     const complexion=(id:number)=>detailed&&!women?portraitSkin(id):skinTone(id,women)
     let profile=detailed&&keeper?2:index
     let skin=complexion(profile)
@@ -308,7 +311,7 @@ export class CricketEngine {
     head.position.set(0,.666,.017)
     let portrait:ReturnType<typeof matchPortrait>|undefined
     const makeFace=(id:number)=>{
-      if(detailed)portrait=matchPortrait(this.scene,id,isBat||keeper,this.quality,women)
+      if(detailed)portrait=matchPortrait(this.scene,id,isBat||keeper||chasing,this.quality,women)
       return attach(portrait?.mesh??sculpt(this.scene,id,women,!passive),head)
     }
     let face=makeFace(profile)
@@ -326,6 +329,7 @@ export class CricketEngine {
         oval('#231b17',.033*i,.016,.13,.0054,.0041,.002,head))
     }
     if(isBat||keeper)makeHelmet(this.scene,head,kit)
+    else if(chasing)makeCap(this.scene,head,kit)
     else if(kind==='bowler'){
       if(!detailed)attach(shortHair(this.scene,index),head)
     }
@@ -354,10 +358,10 @@ export class CricketEngine {
       if(bowling)closeHand=bowlingGrip(hand)
       handsOnBall.push(hand)
       feet.push(foot)
-      return (hip:V,knee:V,ankle:V,shoulder:V,bend:V,grip:V,axis:V,held:boolean,step:number,swing:number,load:number,plant:number,roll:number)=>{
+      return (hip:V,knee:V,ankle:V,shoulder:V,bend:V,grip:V,axis:V,held:boolean,step:number,swing:number,load:number,plant:number,roll:number,footTurn:number)=>{
         // Pitch the trailing boot through toe-off. The catch and front
         // bowling foot stay pinned to their measured contact positions.
-        const yaw=(isBat?i<0?.51-.41*load:1.02:keeper?i*.26:kind==='fielder'?i*.09:0)*(1-step)
+        const yaw=(isBat?i<0?.51-.41*load:1.02:keeper?i*.26:kind==='fielder'?i*.09+footTurn:0)*(1-step)
         const tilt=lerp(isBat&&i>0?.19*load:roll,Math.min(1.27,Math.max(-.14,swing)),step)
         const rotation=Quaternion.FromEulerAngles(tilt,yaw,0)
         const offset=v(0,-.031,.067).applyRotationQuaternionInPlace(rotation)
@@ -473,6 +477,7 @@ export class CricketEngine {
       const close=keeper&&e?.wicket_type==='Stumped'?stumping(t):undefined
       const take=keeper&&e&&keeperBall(e)?unit((t-contact+.036)/(close?.079:.106)):0
       const fielding=kind==='fielder'?play?.pose:undefined
+      const transfer=fielding&&play?.throwTurn
       const lunge=fielding?.lunge
       const receive=keeper?play?.keeper:undefined
       const gather=fielding?.gather??0
@@ -489,7 +494,7 @@ export class CricketEngine {
       // Stagger blinks between players and keep their eyes on the ball
       // through release, contact, the catch and the return.
       const blink=boundary||wicket?unit(1-Math.abs(t-(boundary?.927:.947))/.004):blinkAt(t,profile)
-      const smile=wicket?wicket.turn:boundary?.lift??0
+      const smile=wicket?wicket.turn:boundary?.lift??(chasing&&e?.wicket_type==='Caught'?celebrate:0)
       // Eyes lead the head for the first part of a shot. Follow the ball
       // in pitch coordinates, reversing the sign at the striker's end.
       const focus=e?unit((t-.09)/.145)*unit((contact+.06-t)/.06):0
@@ -579,11 +584,14 @@ export class CricketEngine {
           else foot.y+=.106*pivot.crouch
         }
         if(miss&&stance)foot.copyFrom(chargeStep(t,i,stance.width))
+        let footTurn=0
         if(lunge){
           const step=i<0?lunge.trail:lunge.lead
           foot.x+=i*(i<0?.161:.391)*step
           foot.z+=i*.064*step
           foot.y+=Math.sin(step*pi)*.089
+        }else if(transfer){
+          footTurn=throwStep(transfer,i,gather,foot)
         }else if(fielding){
           foot.x+=i*(.12*gather+.11*crouch)
           foot.z-=i*(.13*gather+.106*followThrough)
@@ -679,7 +687,7 @@ export class CricketEngine {
         move(pelvis,V.Lerp(knee,gait(j,1),step),V.Lerp(foot,ankle,step),
           V.Lerp(shoulder,gait(j,4),pump),V.Lerp(bend,gait(j,5),pump),V.Lerp(grip,gait(j,6),pump),
           handAxis,bowler||isBat&&(i>0||carry<.5),step,swing,miss?0:stance?.front??0,
-          isBat?1-running:bowler?1:0,brace&&delivery?delivery.roll:0)
+          isBat?1-running:bowler?1:transfer?gather:0,brace&&delivery?delivery.roll:0,footTurn)
       }
       uniform.pose(body,joints,build)
       if(updateShadow){
