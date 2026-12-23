@@ -129,16 +129,51 @@ export function outsideLimit(e?: Pick<Delivery, 'outsideLimit'>, powerplay = fal
   return powerplay ? 2 : e?.outsideLimit ?? 5
 }
 
-export function field(e?: Pick<Delivery, 'field' | 'outsideLimit'>, powerplay = false): Point[] {
+export function field(e?: Pick<Delivery, 'field' | 'outsideLimit' | 'deep'>, powerplay = false): Point[] {
   const spread = e?.field === 'Catching' ? .7 : e?.field === 'Boundary' ? 1.22 : 1
   const stations = [[keeperStart,14],[-9,16],[22,10],[-19,0],[18,-8],[-12,-21],[9,-23],[32,24],[-26,-57],[38,-47]]
   const firstDeep = stations.length - outsideLimit(e, powerplay)
   return stations.map(([x,z],i) => {
     if (i === 0) return [x,0,z]
     const d = Math.hypot(x,z)
-    const radius = Math.min(i < firstDeep ? 26 : 62, d*spread)
+    const radius = i < firstDeep ? Math.min(26,d*spread) :
+      Math.min(62, Math.max(e?.deep ? 42 : 0,d*spread))
     return [x*radius/d,0,z*radius/d]
   })
+}
+
+// The scorebook and the 3D field use the same station. A distant
+// sweeper may move before delivery, within the restrictions for this over.
+export function approachStation(e: Delivery, power: boolean, stop: Point, pickup: number, collect: boolean) {
+  const stations = field(e, power)
+  const firstDeep = stations.length - outsideLimit(e, power)
+  const reaching = e.wicket_type === 'Caught' && e.cue === 'catch'
+  const window = pickup - .19 - (reaching ? .45 : 0)
+  const reach = Math.max(1, (window - .42) * 7.1)
+  let index = -1, distance = Infinity
+  for (let i = 1; i < stations.length; i++) {
+    if (reaching && i < firstDeep) continue
+    const [x,y,z] = stations[i]
+    const d = Math.hypot(x-stop[0],y-stop[1],z-stop[2])
+    // Test the interpolated start. An oblique sprint can otherwise move
+    // an extra fielder outside the circle.
+    if (collect && i < firstDeep && d > reach &&
+        Math.hypot(lerp(stop[0],x,reach/d),lerp(stop[1],y,reach/d),lerp(stop[2],z,reach/d)) > 26) continue
+    if (d < distance) { index = i; distance = d }
+  }
+  return { index, distance, reach, window, start: stations[index] }
+}
+
+// Work back from the gloves to the roots of the catch or direct-hit pose.
+// A run-out is picked up at cover before the throw shown in the trajectory.
+export function wicketStation(e: Delivery) {
+  const direct = e.wicket_type === 'Run out'
+  const x = direct ? 13 : e.landing.x, z = direct ? -1 : -e.landing.z
+  const yaw = Math.atan2(-x,8.15-z)
+  const side = e.cue === 'catch' ? .86 : 0
+  const front = direct ? .775 : side ? .39 : .43
+  const stop: Point = [x-front*Math.sin(yaw)-side*Math.cos(yaw),0,z-front*Math.cos(yaw)+side*Math.sin(yaw)]
+  return approachStation(e,false,stop,actionTimes(e).outfield,true).index
 }
 
 export function trajectory(e: Delivery, t: number): Point {

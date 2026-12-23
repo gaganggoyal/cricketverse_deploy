@@ -292,7 +292,10 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-rail button small {min-width:32px;font-size:12px;text-align:center}.qc-rail b {color:#f0f4fa;font-size:12px;display:block;margin-bottom:3px}
 .qc-rail p,.qc-captain p {margin:12px 0;color:var(--muted);font-size:13px;line-height:1.6}
 .qc-cards {padding:10px;display:grid;gap:10px;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content}
-.qc-cards>div {overflow-x:auto}
+.qc-cards:where(.qc-analysis)>div {overflow-x:auto}
+/* Both innings flow with the page. Keep the separate Stats tab scrollable. */
+.qc-side:has(>.qc-cards:not(.qc-analysis)) {max-height:none}
+.qc-cards:not(.qc-analysis) {overflow:visible}
 .qc-captain h3 {margin:18px 0 8px}.qc-captain .qc-options {margin:0;flex-wrap:wrap}
 .qc-captain .qc-options button {width:auto;font-size:12px;padding-inline:9px}
 @media(max-width:1020px){

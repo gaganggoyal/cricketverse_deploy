@@ -215,7 +215,7 @@ test('performer replays use only that innings, exclude run-outs from bowling fig
   const {advance,startChase}=require('../src/game/engine')
   const {Telecast}=require('../src/components/arena/Telecast')
   const setup={...quickSetup('MIW','DCW'),toss_decision:'bowl'}
-  const g=advance(startChase(advance(createGame(setup,'performers',11),'innings')),'innings')
+  const g=advance(startChase(advance(createGame(setup,'performers',6143),'innings')),'innings')
   const before=JSON.parse(JSON.stringify(g))
   const {view,click,unmount}=mount(g)
   t.after(unmount)
@@ -248,7 +248,7 @@ test('performer replays use only that innings, exclude run-outs from bowling fig
 test('a tied recap names no winner and a one-over showcase cannot invent a second innings or an award',()=>{
   const {advance,startChase}=require('../src/game/engine')
   const setup={...quickSetup('MIW','DCW'),toss_decision:'bowl'}
-  const tie=advance(startChase(advance(createGame(setup,'draw',3),'innings')),'innings')
+  const tie=advance(startChase(advance(createGame(setup,'draw',14),'innings')),'innings')
   for(const g of [tie,advance(showcase(),'innings')]){
     const {view,unmount}=mount(g)
     try{

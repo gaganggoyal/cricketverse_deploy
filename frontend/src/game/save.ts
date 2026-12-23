@@ -1,5 +1,6 @@
 import { v4 as uuid } from 'uuid'
 import { computePlayerOfMatch, type InningsCard, type SavedMatch } from '@/lib/matchHistory'
+import { isWicketType, validFielder, type ScorecardDismissal } from '@/lib/scorecard'
 import { batting, createGame, current, formats, knownConditions, opposite, team, quickSetup, result, scoreDelivery, setCaptaincy, startChase, tacticChoices, type Delivery, type Frame, type Game, type Mode } from './engine'
 import { loadCup } from './cup'
 import type { MatchSetup, Player } from '@/types'
@@ -67,6 +68,7 @@ function playable(p: Player) {
 // Check the log, animation time and audio inputs even when the score adds up.
 function replayable(e: Delivery) {
   return e.label === `${e.over}.${e.ball}` && typeof e.commentary === 'string' &&
+    (e.deep === undefined || typeof e.deep === 'boolean') &&
     typeof e.delivery_type === 'string' && typeof e.sector === 'string' &&
     Number.isFinite(e.speed_kmh) && e.speed_kmh > 0 && Number.isFinite(e.pressure_index) &&
     Number.isFinite(e.landing?.x) && Number.isFinite(e.landing?.z) &&
@@ -85,7 +87,8 @@ function consistentFrame(m: MatchSetup, opening: Frame, saved: Frame) {
   const attack = opposite(saved.side)
   const keeper = attack === 'A' ? m.keeper_a : m.keeper_b
   const plan = attack === 'A' ? m.bowling_plan_a : m.bowling_plan_b
-  const players = new Map(team(m, attack).map(p => [p.id, p.name]))
+  const xi = team(m, attack)
+  const players = new Map(xi.map(p => [p.id, p.name]))
   const allocated = new Map<string, number>()
   for (let i = 0; i < saved.schedule.length; i++) {
     const id = saved.schedule[i]
@@ -104,7 +107,9 @@ function consistentFrame(m: MatchSetup, opening: Frame, saved: Frame) {
       || !replayable(e)
       || !['0','1','2','3','4','6','W','WD','NB','B','LB'].includes(e.outcome)
       || e.is_wicket !== out || (out && card.freeHit && e.wicket_type !== 'Run out')
-      || (out ? !['Caught','Bowled','LBW','Run out','Stumped'].includes(e.wicket_type ?? '') : e.wicket_type != null)) return false
+      || (out ? !isWicketType(e.wicket_type) : e.wicket_type != null)
+      || !validFielder(e.wicket_type, e.bowler, e.fielder)
+      || (e.fielder !== undefined && !xi.some(p => p.name === e.fielder))) return false
     const next = scoreDelivery(m, card, e.bowler, e.outcome, e.wicket_type)
     card = next.f
     done = next.done
@@ -145,6 +150,7 @@ function decodeGame(id: string, raw: string): Game | null {
     // Validate both bowling plans up front. A broken second attack would
     // otherwise load successfully and throw only when starting the chase.
     const opening = createGame(m, id, g.initialSeed, g.mode)
+    if (g.venueModel !== undefined && (g.venueModel !== 1 || opening.venueModel !== 1)) return null
     const [first, second] = g.innings
     if (!consistentFrame(m, current(opening), first)) return null
     if (second) {
@@ -257,14 +263,29 @@ export function launch(setup: MatchSetup, mode: Mode = 'match', seed = Math.floo
 export function daily() {
   const day = Math.floor((Date.now() + 19800000) / 86400000)
   const teams = ['MI','CSK','RCB','KKR','DC','RR','LSG','GT','SRH','PBKS']
-  return launch(quickSetup(teams[day % 10], teams[(day + 3) % 10], 'T5', day % 6), 'daily', (day * 2654435761) >>> 0,
+  const setup = quickSetup(teams[day % 10], teams[(day + 3) % 10], 'T5', day % 6)
+  // Keep the daily challenge's opening pair stable across changes to Quick Match.
+  return launch({ ...setup, batting_order_a: setup.team_a, batting_order_b: setup.team_b }, 'daily', (day * 2654435761) >>> 0,
     {side:'A',difficulty:'Standard'})
 }
+
+export function inningsCard({teamName, score, wickets, overs, batting, bowling, extras, events}: Frame): InningsCard {
+  const dismissals: ScorecardDismissal[] = []
+  for (const e of events) {
+    if (e.is_wicket && isWicketType(e.wicket_type)) {
+      dismissals.push({
+        batter: e.batter, type: e.wicket_type, bowler: e.bowler, score: e.score, label: e.label,
+        ...(e.fielder ? { fielder: e.fielder } : {}),
+      })
+    }
+  }
+  return { teamName, score, wickets, overs, batting, bowling, extras, dismissals }
+}
+
 export function snapshot(g: Game): SavedMatch | null {
   const r = result(g), m = g.setup
   if (!r || !g.finishedAt || g.innings.length !== 2) return null
-  const innings = g.innings.map(({teamName, score, wickets, overs, batting, bowling, extras}) =>
-    ({ teamName, score, wickets, overs, batting, bowling, extras })) as [InningsCard, InningsCard]
+  const innings: [InningsCard, InningsCard] = [inningsCard(g.innings[0]), inningsCard(g.innings[1])]
   return {
     id: g.id, playedAt: g.finishedAt, format: m.format, stadium: m.stadium?.name ?? '',
     teamAName: m.team_a_name, teamBName: m.team_b_name, winnerName: r.winner,

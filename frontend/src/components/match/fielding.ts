@@ -1,7 +1,7 @@
 import { Vector3 as V } from '@babylonjs/core/Maths/math.vector'
 import type { Delivery } from '@/game/engine'
 import { keeperDepth, secureTake } from '@/game/keeper'
-import { actionTimes, contact, decisionTime, field, finish, keeperStart, lerp, outsideLimit, playback, returnHold, secondsAt, trajectory, unit, type Point } from '@/game/flight'
+import { actionTimes, contact, decisionTime, approachStation, finish, keeperStart, lerp, playback, returnHold, secondsAt, trajectory, unit, type Point } from '@/game/flight'
 
 const ease=(x:number)=>unit(x)**2*(3-2*unit(x))
 const turn=(a:number,b:number,t:number)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*ease(t)
@@ -195,24 +195,10 @@ export function fieldingPlan(e:Delivery,power:boolean) {
   const approachTime=Math.min(arrival-.8,.64+distanceIn/6.2)
   const runYaw=Math.atan2(receiver.x-keeperStart,receiver.z-depth)
 
-  // In the simulation a sector can be farther from the stock field than a
-  // human can run. Set the relevant sweeper in that sector BEFORE delivery,
-  // preserving the outside limit in each fielding phase.
-  const stations=field(e,power).map(p=>V.FromArray(p))
-  const firstDeep=stations.length-outsideLimit(e,power)
-  const window=pickup-.19-(reaching?.45:0)
-  const reach=Math.max(1,(window-.42)*7.1)
-  let index=-1, distance=Infinity
-  for(let i=1;i<stations.length;i++){
-    const start=stations[i]
-    if(reaching&&i<firstDeep)continue
-    const d=V.Distance(start,stop)
-    // Test the actual interpolated station. An oblique sprint towards a
-    // catch can still put an extra fielder outside the circle.
-    if(collect&&i<firstDeep&&d>reach&&V.Lerp(stop,start,reach/d).length()>26)continue
-    if(d<distance){index=i;distance=d}
-  }
-  const start=stations[index]
+  const station=approachStation(e,power,[stop.x,stop.y,stop.z],pickup,collect)
+  const {index,reach}=station
+  let distance=station.distance
+  const start=V.FromArray(station.start)
   if(reaching){
     // Block the showcase sweeper across long-on. Run along the boundary
     // into the lunge, leaving the original flight and landing point intact.
@@ -254,7 +240,7 @@ export function fieldingPlan(e:Delivery,power:boolean) {
   return (t:number)=>{
     const elapsed=secondsAt(e,t)-hit
     const delta=elapsed-pickup
-    const {fraction,speed}=approach(elapsed-.19,chase?.window??window,chase?.brake)
+    const {fraction,speed}=approach(elapsed-.19,chase?.window??station.window,chase?.brake)
     const position=V.Lerp(start,stop,fraction)
     const run=speed*(chase?.stride??unit(metres/2))
     const dive=chase?.attempt===undefined?undefined:divePose(elapsed-chase.attempt)

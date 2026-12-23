@@ -11,7 +11,7 @@ import { Picture, FrameMeter, type Quality } from './Picture'
 import { Telecast, short, type Camera, type Clip } from './Telecast'
 import { reactionActor, reactionPoint } from '@/components/match/reactions'
 import { advance, bowl, current, legal, nameOf, nextBowler, phaseOf, remaining, requiredRate, result, showcase, startChase, type Delivery, type Frame, type Game } from '@/game/engine'
-import { launch, persisted, remember, saveGame, snapshot } from '@/game/save'
+import { inningsCard, launch, persisted, remember, saveGame, snapshot } from '@/game/save'
 import { loadCup, record, storeCup } from '@/game/cup'
 import { Booth, leadIn, resultCall } from '@/game/audio'
 import { callTime, contact, loftCall, playback, timing, decisionTime, release, deliveryPhysics } from '@/game/flight'
@@ -515,7 +515,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
         </section>
         <aside className="qc-side">
           <nav aria-label="Match details">{tabs.map(item=><button key={item} ref={item==='Tactics'?tacticsTab:undefined} aria-pressed={tab===item} onClick={()=>setTab(item)}>{item}</button>)}</nav>
-          {tab==='XI'?<Lineup game={game}/>:tab==='Stats'?<Analysis game={handoff} locked={!ready||busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{handoff.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={card}/>)}</div>
+          {tab==='XI'?<Lineup game={game}/>:tab==='Stats'?<Analysis game={handoff} locked={!ready||busy} watch={replay}/>:tab==='Scorecard'?<div className="qc-cards">{handoff.innings.slice().reverse().map(card=><InningsScorecard key={card.side} card={inningsCard(card)}/>)}</div>
             :tab==='Tactics'?<Captain game={handoff} locked={busy} liveBall={!!clip?.next} pauseOvers={pauseOvers} setPauseOvers={setPauseOvers} change={next=>{
               if(clip?.next){
                 // The computer has already planned its response in clip.next.

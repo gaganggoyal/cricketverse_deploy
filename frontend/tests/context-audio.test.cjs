@@ -172,7 +172,8 @@ test('device finishes distinguish extras, a tie, a narrow defence and a last-bal
     [112,'1 run',/बोल्ड.*1 रन से हार/,/ਬੋਲਡ.*1 ਦੌੜ ਨਾਲ ਹਾਰ/],
     [41,'9 wickets',/छक्का.*आखिरी गेंद.*9 विकेट से जीत/,/ਛੱਕਾ.*ਆਖਰੀ ਗੇਂਦ.*9 ਵਿਕਟਾਂ ਨਾਲ ਜਿੱਤ/]
   ]){
-    const game=advance(createGame(quickSetup(),'close',seed,'daily'),'innings')
+    const setup=quickSetup()
+    const game=advance(createGame({...setup,batting_order_a:setup.team_a,batting_order_b:setup.team_b},'close',seed,'daily'),'innings')
     const r=result(game)
     assert.equal(r.margin,margin)
     const call=!r.side?'tie':r.side===current(game).side?'finish':'defend'

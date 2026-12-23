@@ -1,3 +1,6 @@
+import { suggestedBattingOrder } from './battingOrder'
+import { conditionWeights } from './conditions'
+import { wicketStation } from './flight'
 import { teamRoles } from './roles'
 import { franchiseName } from './kits'
 import { FRANCHISE_BY_ID } from '@/data/teams'
@@ -24,6 +27,8 @@ export interface Delivery extends BallEvent {
   variant: number
   field: Tactics['field']
   outsideLimit?: 2 | 4 | 5
+  deep?: boolean
+  fielder?: string
   sector: string
   surface?: MatchSetup['pitch']
   spin?: boolean
@@ -49,6 +54,8 @@ export type Game = {
   mode: Mode
   seed: number
   initialSeed: number
+  /** Absent from saves predating the full T20 venue calibration. */
+  venueModel?: 1
   state: 'playing' | 'break' | 'complete'
   innings: Frame[]
   tactics: Tactics
@@ -81,7 +88,7 @@ export function quickSetup(a = 'MI', b = 'CSK', format: Format = 'T5', ground = 
     format, total_overs: formats[format], stadium, pitch: stadium.pitch_bias, time_of_play: 'night',
     team_a, team_b, team_a_name: franchiseName(home), team_b_name: franchiseName(away),
     captain_a: team_a[0], captain_b: team_b[0],
-    batting_order_a: team_a, batting_order_b: team_b,
+    batting_order_a: suggestedBattingOrder(team_a), batting_order_b: suggestedBattingOrder(team_b),
     bowling_plan_a: [], bowling_plan_b: [], bowling_order_a: [], bowling_order_b: [],
     toss_winner: 'A', toss_decision: 'bat',
   }
@@ -153,15 +160,16 @@ export function createGame(input: MatchSetup, id: string, seed: number, mode: Mo
     if (xi.length !== 11 || new Set(xi.map(p => p.id)).size !== 11) throw Error('Each XI needs eleven different players.')
     const order = batting(m, side) ?? []
     if (new Set(order.map(p => p.id)).size !== 11 || order.length !== 11 || order.some(p => !xi.find(x => x.id === p.id))) {
-      if (side === 'A') m.batting_order_a = xi
-      else m.batting_order_b = xi
+      if (side === 'A') m.batting_order_a = suggestedBattingOrder(xi)
+      else m.batting_order_b = suggestedBattingOrder(xi)
     }
     buildSchedule(m, side)
   }
   const winner = m.toss_winner ?? 'A'
   const first = m.toss_decision === 'bowl' ? opposite(winner) : winner
   const opening = begin(m, first, mode === 'daily' ? 12 : undefined)
-  return { version: 1, setup: m, mode, id, initialSeed: seed, seed, state: 'playing', innings: [opening], tactics: defaults }
+  const calibrated = m.format === 'T20' && m.total_overs === 20 && FALLBACK_STADIUMS.some(s => s.id === m.stadium?.id)
+  return { version: 1, ...(calibrated ? {venueModel: 1 as const} : {}), setup: m, mode, id, initialSeed: seed, seed, state: 'playing', innings: [opening], tactics: defaults }
 }
 export function startChase(g: Game): Game {
   if (g.state !== 'break') return g
@@ -267,18 +275,7 @@ const deliveryWeights = {
   odi:     {wicket:.023, six:.021, four:.079, single:.358, two:.064, wide:.032, noBall:.008},
 }
 
-const pitch = {
-  flat: [1.15, 1.10, .88], spin: [.90, .92, 1.12], seam: [.88, .95, 1.15],
-  dusty: [.85, .90, 1.20], damp: [.82, .88, 1.25], bouncy: [1.05, 1.02, 1.08], neutral: [1, 1, 1],
-}
-const weather = {
-  morning: [1.2, .92], afternoon: [1, 1], evening: [.95, 1.05],
-  night: [.85, 1.10], overcast: [1.30, .90], drizzle: [1.15, .88],
-}
-export function knownConditions(m: MatchSetup) {
-  return typeof m.pitch === 'string' && Object.hasOwn(pitch, m.pitch) &&
-    typeof m.time_of_play === 'string' && Object.hasOwn(weather, m.time_of_play)
-}
+export { knownConditions } from './conditions'
 const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n))
 export function phaseOf(g: Game, over = Math.floor(current(g).balls / 6)) {
   const { total_overs: overs } = g.setup
@@ -290,11 +287,14 @@ export function phaseOf(g: Game, over = Math.floor(current(g).balls / 6)) {
 // No-balls in this engine are front-foot faults with no change of striker.
 // Retain the actual field through any intervening wides or further no-balls.
 // A new preset can still be queued for the next ordinary delivery.
-export function fieldFor(g: Game): Pick<Delivery, 'field' | 'outsideLimit'> {
+export function fieldFor(g: Game): Pick<Delivery, 'field' | 'outsideLimit' | 'deep'> {
   const f = current(g)
   const phase = phaseOf(g)
+  const held = f.freeHit ? f.events.at(-1) : undefined
+  const field = held?.field ?? g.tactics.field
+  const deep = held ? held.deep : phase === 'Death overs' && field === 'Balanced'
   return {
-    field: (f.freeHit && f.events.at(-1)?.field) || g.tactics.field,
+    field, ...(deep ? {deep} : {}),
     outsideLimit: phase === 'Powerplay' ? 2 : g.setup.format === 'ODI' && phase === 'Middle overs' ? 4 : 5,
   }
 }
@@ -302,8 +302,6 @@ export function fieldFor(g: Game): Pick<Delivery, 'field' | 'outsideLimit'> {
 export function chances(g: Game): [Outcome, number][] {
   const m = g.setup, f = current(g), t = g.tactics
   const a = batting(m, f.side)[f.striker], b = nextBowler(g)
-  const [six, four, wicket] = pitch[m.pitch] ?? pitch.neutral
-  const [swing, light] = weather[m.time_of_play] ?? weather.afternoon
   const spin = b.bowl_type === 'Spin', odi = m.format === 'ODI'
   // The WPL sample has more fours and fewer sixes and running twos.
   // Use the measured mix only for full league T20s with two tagged XIs.
@@ -313,7 +311,7 @@ export function chances(g: Game): [Outcome, number][] {
   const base = deliveryWeights[odi ? 'odi' : wpl ? 'wpl' : 'limited']
   const power = phaseOf(g) === 'Powerplay', end = g.mode === 'daily' || phaseOf(g) === 'Death overs'
   const chase = (requiredRate(g) ?? 0) > (odi ? 8 : 10)
-  const dew = f.target && m.stadium?.dew_factor && ['night','evening'].includes(m.time_of_play) ? 1.06 : 1
+  const { six, four, wicket, swing, venue, dew, light } = conditionWeights(m, spin, power, !!f.target, g.venueModel, wpl)
   const affinity = spin ? a.bat_vs_spin : a.bat_vs_pace
   const skill = clamp((a.bat_avg - 30) / 100 + (a.form - 80) / 350 + (affinity - 1) * .5, -.23, .2)
   const threat = clamp((28 - (b.bowl_avg || 40)) / 65, -.23, .22)
@@ -321,12 +319,11 @@ export function chances(g: Game): [Outcome, number][] {
   const preset = fieldFor(g).field
   const field = preset === 'Catching' ? 1 : preset === 'Boundary' ? -1 : 0
   const attack = clamp((a.bat_sr - 130) / 115, -.48, .38) + (a.bat_style === 'aggressive' ? .05 : a.bat_style === 'defensive' ? -.04 : 0) + (chase ? .15 : 0)
-  const venue = clamp(1 + ((m.stadium?.avg_first_innings_score ?? 170) - 170) / 200, .9, 1.1)
   const pace = clamp(1 + attack + skill * .5 + ((b.bowl_economy || 8) - 7.5) / 20, .5, 1.48)
     * venue * dew * light ** .55 * (f.freeHit ? 1.60 : 1) * (1 + .31 * intent)
   const fatigue = f.batting[f.striker].balls / (a.stamina * 6) - f.events.filter(e => e.bowler === b.name).length / (b.stamina * 7)
   let risk = base.wicket * (1 + threat - skill + attack * .2) * (f.wickets >= 6 && !chase ? .8 : 1)
-    * wicket ** .6 * (spin ? (['spin','dusty'].includes(m.pitch) ? 1.1 : 1) : swing ** (power ? .7 : .25))
+    * wicket * swing
     / dew * (end ? 1.55 : power ? 1.02 : .87) * (1 + fatigue) * (1 + .43 * intent + .18 * field)
   let p6 = base.six * pace * six * (end ? 1.43 : power ? .96 : .81)
   let p4 = base.four * pace * four * (power ? 1.18 : end ? 1.08 : .94) * (1 + .2 * field)
@@ -456,6 +453,14 @@ export function bowl(g: Game, draw?: () => number): Game {
   if(outcome==='LB')Object.assign(event,{sector:'square leg',landing:{x:-13,z:-5}})
   if(f.target&&f.score>=f.target&&(outcome==='4'||outcome==='6'))event.winningBoundary=true
   if(shot)Object.assign(event,{cue:shot.cue,commentary:script(shot.cue).text,sector:shot.sector,landing:{x:shot.x,z:shot.z}})
+  if (dismissal === 'Caught' || dismissal === 'Stumped' || dismissal === 'Run out') {
+    const side = opposite(f.side)
+    const { keeper } = teamRoles(m, side)
+    // Station zero belongs to the keeper. Keep the nine other fielders in
+    // XI order, with the active bowler out of the ring. No extra random draw.
+    const ring = team(m, side).filter(p => p.id !== keeper.id && p.id !== b.id)
+    event.fielder = dismissal === 'Stumped' ? keeper.name : ring[wicketStation(event) - 1].name
+  }
   f.events = [...prev.events, event]
   const next = replaceFrame({ ...g, seed }, f)
   if (done) {

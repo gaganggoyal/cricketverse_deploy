@@ -1,6 +1,7 @@
 import type { BowlerAllocation, MatchSetup, Player } from '@/types'
 import { MAX_OVERS_PER_BOWLER } from '@/types'
 import { autoAssignOvers } from '@/lib/localSim'
+import { suggestedBattingOrder } from '@/game/battingOrder'
 import { formats } from '@/game/engine'
 import { teamRoles, type TeamRoles } from '@/game/roles'
 
@@ -146,7 +147,7 @@ export function fillLineups(input: Draft): MatchSetup {
     const rotation = Array.from(new Set([...retained.map(p => p.id), ...ids]))
     return {
       ...roles,
-      batting: batting && sameXI(batting, team.map(p => p.id)) ? batting : team,
+      batting: batting && sameXI(batting, team.map(p => p.id)) ? batting : suggestedBattingOrder(team),
       allocations,
       bowling: rotation.map(id => team.find(p => p.id === id)!),
     }

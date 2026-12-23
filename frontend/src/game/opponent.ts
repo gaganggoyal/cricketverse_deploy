@@ -1,4 +1,5 @@
 import type { PitchType, Player } from '@/types'
+import { finishCost } from '@/lib/localSim'
 import type { Frame, Game, Tactics, phaseOf } from './engine'
 
 // Decisions use the public scorecard and the delivery just completed. Neither
@@ -63,7 +64,6 @@ export function selectBowler({difficulty, frame: f, phase, ballsLeft}: Situation
   scheduled: Player, striker: Player, pitch: PitchType) {
   if (difficulty === 'Easy') return eligible.find(p => p.id === scheduled.id) ?? eligible[0]
   const hard = difficulty === 'Hard'
-  const finishCost = (p: Player) => (p.bowl_economy ?? 11) + (p.bowl_avg ?? 45) / 10 - (p.bowl_type === 'Fast' ? 1 : 0)
   const finisher = eligible.reduce((a, b) => finishCost(a) <= finishCost(b) ? a : b)
   if (ballsLeft <= 6 || eligible.length === 1) return finisher
   const remaining = f.schedule.slice(f.balls / 6)
