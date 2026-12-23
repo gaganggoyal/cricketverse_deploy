@@ -61,8 +61,10 @@
 .qc-mode strong {font-size:clamp(23px,2.1vw,31px)}
 .qc-mode-text>span {color:#c0ccdc;font-size:13px;font-weight:510}
 .qc-mode svg {margin-left:auto;align-self:flex-end;margin-bottom:4px}
-.qc-home footer {margin-top:36px;gap:20px;padding:22px 0 32px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
+.qc-home footer {margin-top:36px;gap:4px 20px;flex-wrap:wrap;padding:22px 0 32px;border-top:1px solid var(--border);color:var(--muted);font-size:12px}
 .qc-home footer span {margin-right:auto}
+.qc-home footer a {display:inline-flex;align-items:center;min-height:44px;min-width:44px}
+.qc-home footer a:hover {color:var(--lime)}
 .qc-resume {gap:12px;border-radius:10px;padding:12px 16px;color:#c4cfe1;background:#1c2a3f;margin-bottom:18px;font-size:14px}
 .qc-resume svg:last-child {margin-left:auto}
 .qc-modal {margin:auto;padding:24px;border-radius:16px;background:var(--card);color:var(--cream);width:min(94%,440px);border:1px solid var(--border)}
@@ -74,6 +76,8 @@
 .qc-options button {flex:auto;padding:10px 6px;color:var(--muted);font-weight:650}
 .qc-options button[aria-pressed=true] {border-color:var(--lime);color:var(--lime);background:#bdff4710}
 .qc-modal .qc-action {width:100%;margin-top:20px}
+.qc-home .qc-modal :is(button,select),.qc-home .qc-subhead a,.qc-home .qc-account {min-height:44px}
+.qc-home .qc-modal .qc-icon {width:44px}
 @media(max-width:940px){
  .qc-wrap {width:94%}.qc-header>div {gap:32px}.qc-header nav {gap:18px}
  .qc-mode {padding:12px;aspect-ratio:1.22}.qc-mode svg {display:none}
@@ -92,12 +96,25 @@
  .qc-home .qc-buttons .qc-action,.qc-home .qc-buttons .qc-ghost {padding:0 9px;flex:1;min-height:46px;font-size:13px;gap:6px}
  .qc-subhead {margin:24px 0 14px}.qc-subhead h2 {font-size:25px}
  .qc-modes {grid-template-columns:1fr 1fr}.qc-mode {aspect-ratio:1.35;border-radius:12px}
- .qc-mode strong {font-size:clamp(18px,5vw,25px)}.qc-mode-text>span {font-size:11px}
- .qc-home footer {gap:15px;font-size:11px;flex-wrap:wrap}.qc-home footer span {width:100%}.qc-resume {gap:7px;padding:11px;font-size:12px}
+ .qc-mode strong {font-size:clamp(18px,5vw,25px)}.qc-mode-text>span,.qc-home .qc-kicker {font-size:12px}
+ .qc-home footer {column-gap:16px}.qc-home footer span {width:100%}.qc-resume {gap:7px;padding:11px;font-size:12px}
+ .qc-home .qc-modal select {font-size:16px}
 }
 @media(max-width:390px){
  .qc-intro {padding-inline:12px}.qc-hero:before {background-position:54% top}
  .qc-home .qc-buttons svg {display:none}.qc-mode {padding:9px}
+}
+@media(orientation:landscape) and (max-height:500px){
+ .qc-home .qc-header {margin-bottom:8px}.qc-home .qc-header>div {min-height:50px}
+ .qc-home .qc-resume {min-height:44px;padding-block:6px;margin-bottom:8px}
+ .qc-home .qc-hero {min-height:clamp(220px,70svh,312px);align-items:center}
+ .qc-home .qc-hero:before {background-size:cover;background-position:48% 24%}
+ .qc-home .qc-intro {padding-block:16px}
+ .qc-home .qc-kicker {display:none}
+ .qc-home h1 {margin:0 0 14px;font-size:clamp(42px,7vw,68px)}
+ .qc-home h1 em {display:inline}
+ .qc-home .qc-place {margin-top:8px}
+ .qc-home .qc-buttons {margin-top:14px;max-width:380px}
 }
 
 .qc-watch .qc-wrap {width:min(95%,1480px)}
@@ -194,6 +211,8 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-caption {border-left:3px solid var(--lime);font-size:15px;line-height:1.5;margin:22px 0;padding:3px 14px;color:#e6ecf8;min-height:30px}
 .qc-producer {border-top:1px solid var(--border);padding-top:14px;flex-wrap:wrap;gap:14px}
 .qc-producer .qc-options {margin:0}.qc-producer .qc-options button {padding:9px 14px;font-size:13px}
+.qc-producer .qc-cameras {max-width:100%;flex-wrap:wrap}
+.qc-producer .qc-cameras button {width:auto;flex:1 0 auto}
 .qc-producer select {width:auto;font-size:13px;padding:9px}
 .qc-auto-replay {display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;min-height:38px;color:var(--muted)}
 .qc-auto-replay[aria-pressed=true] {color:var(--lime)}
@@ -222,15 +241,19 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-mix input[type=range] {accent-color:var(--lime);padding:4px 0;cursor:pointer}
 .qc-mixes {display:flex;gap:6px 16px;align-items:center;flex-wrap:wrap;font-size:13px;margin-top:14px;color:var(--muted)}
 .qc-mixes a {color:var(--lime);text-decoration:underline;text-underline-offset:3px;padding:5px 0}
-.qc-side {align-self:start;display:flex;flex-direction:column;max-height:clamp(600px,48vw,822px)}
+.qc-side {--side-height:clamp(600px,48vw,822px);align-self:start;display:flex;flex-direction:column;max-height:var(--side-height)}
 .qc-side nav {display:flex;align-items:center;justify-content:space-evenly;border-bottom:1px solid var(--border)}
 .qc-side nav button {padding:16px 4px;font-size:13px;color:#b3c0d6;font-weight:640;border-bottom:2px solid transparent}
 .qc-side nav button[aria-pressed=true] {color:var(--lime);border-color:currentColor}
 .qc-captain,.qc-cards,.qc-rail {overflow:auto;padding:14px 17px}
 .qc-situation {padding:16px 18px;border-bottom:1px solid var(--border)}
-.qc-report {overflow:auto;padding:15px 16px;border-bottom:1px solid var(--border);background:linear-gradient(150deg,#18283e,#101926 55%);overflow-wrap:anywhere}
+/* Give the summary its natural height. Only deliveries scroll, with room
+   for at least one even if long names make the summary taller. */
+.qc-side:has(>.qc-report) {min-height:var(--side-height);max-height:none}
+.qc-report+.qc-rail {flex:1 0 160px}
+.qc-report {flex:none;padding:15px 16px;border-bottom:1px solid var(--border);background:linear-gradient(150deg,#18283e,#101926 55%);overflow-wrap:anywhere}
 .qc-report h2 {font-size:24px;line-height:1.05;text-wrap:balance}
-.qc-report small {display:block;text-transform:uppercase;color:var(--muted);font-size:10px;letter-spacing:1px;font-weight:700}
+.qc-report small {display:block;text-transform:uppercase;color:var(--muted);font-size:12px;letter-spacing:.5px;font-weight:700}
 .qc-report>small,.qc-award small {color:var(--lime);margin-bottom:3px}
 .qc-report p {font-size:13px;color:var(--muted);margin-top:6px}
 .qc-report p b {color:var(--lime)}
@@ -241,7 +264,7 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-report-innings {border-top:1px solid var(--border);margin-top:10px;padding-top:10px}
 .qc-report-score {border-left:5px solid;padding-left:9px;line-height:1.15;font-size:14px}
 .qc-report-score b {margin-left:auto;font:italic 800 29px/1 var(--display);white-space:nowrap}
-.qc-report-score span {color:var(--muted);font-size:11px;text-align:right;white-space:nowrap}
+.qc-report-score span {color:var(--muted);font-size:12px;text-align:right;white-space:nowrap}
 .qc-performer {width:100%;text-align:left;font-size:13px;min-height:44px;line-height:1.3}
 .qc-performer small {width:36px;flex:none}
 .qc-performer b {margin-left:auto;white-space:nowrap}
@@ -265,10 +288,10 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-rail .qc-action {width:100%;margin-bottom:18px}
 .qc-rail>button:not(.qc-action) {width:100%;text-align:left;padding:12px 0;border-bottom:1px solid var(--border);font-size:12px;color:#b6c6da}
 .qc-rail button:disabled {opacity:1}.qc-rail button:not(:disabled):hover b {color:var(--lime)}
-.qc-rail button small {min-width:32px;text-align:center}.qc-rail b {color:#f0f4fa;font-size:12px;display:block;margin-bottom:3px}
+.qc-rail button small {min-width:32px;font-size:12px;text-align:center}.qc-rail b {color:#f0f4fa;font-size:12px;display:block;margin-bottom:3px}
 .qc-rail p,.qc-captain p {margin:12px 0;color:var(--muted);font-size:13px;line-height:1.6}
-.qc-cards {padding:10px;display:grid;gap:10px}
-.qc-cards>div {overflow:auto}
+.qc-cards {padding:10px;display:grid;gap:10px;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content}
+.qc-cards>div {overflow-x:auto}
 .qc-captain h3 {margin:18px 0 8px}.qc-captain .qc-options {margin:0;flex-wrap:wrap}
 .qc-captain .qc-options button {width:auto;font-size:12px;padding-inline:9px}
 @media(max-width:1020px){
@@ -282,16 +305,16 @@ body:has(.qc-panel.wide) {overflow:hidden}
  .qc-caption {font-size:13px;margin:13px 0;padding:0 10px}
  .qc-producer {padding-top:8px;gap:7px}.qc-producer .qc-options button,.qc-producer select {font-size:12px;padding:8px}
  .qc-ground {font-size:11px;margin:4px 0 8px}.qc-skip button {font-size:12px}
- .qc-side {width:100%;max-height:680px}.qc-side nav button {padding:12px 6px}
+ .qc-side {width:100%;--side-height:680px}.qc-side nav button {padding:12px 6px}
 }
 @media(max-width:540px){
  .qc-watch .qc-brand {font-size:22px;gap:3px}.qc-watch .qc-brand svg {width:30px}
- .qc-watch .qc-account {font-size:11px;padding:7px;gap:3px}.qc-fixture {font-size:11px;gap:5px}
+ .qc-watch .qc-account {font-size:12px;padding:7px;gap:3px;min-height:44px}.qc-fixture {font-size:12px;gap:5px}
  .qc-controls {gap:2px;padding:6px}
  .qc-controls .qc-action,.qc-controls .qc-ghost {font-size:12px;padding-inline:10px}
  .qc-controls .qc-icon {width:40px;font-size:12px}
  .qc-controls button:not(.qc-icon) svg {display:none}
- .qc-skip {gap:7px}.qc-skip button {font-size:11px;gap:2px}.qc-skip svg {width:12px}
+ .qc-skip {gap:7px}.qc-skip button {font-size:12px;gap:2px}.qc-skip svg {width:12px}
 }
 @media(max-width:385px){
  .qc-watch .qc-fixture {display:none}.qc-controls .qc-icon {width:clamp(32px,10.6vw,40px)}.qc-controls .qc-action,.qc-controls .qc-ghost {padding-inline:6px}
@@ -332,7 +355,6 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-tracking select {margin:10px 0}
 .qc-tracking svg {width:100%;height:auto;background:#0b1321;border-radius:8px;margin-top:12px}
 .qc-side nav button {font-size:12px;padding-inline:2px}
-@media(max-width:365px){.qc-side nav button {font-size:11px}}
 
 /* Final-over premiere and local commentary studio */
 .qc-feature,.qc-air,.qc-air-action,.qc-takes,.qc-takes label,.qc-listen,.qc-lines button,.qc-lines h2 {display:flex;align-items:center;gap:12px}
@@ -370,15 +392,17 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-restore {font-size:13px;text-decoration:underline;text-underline-offset:4px}
 @media(max-width:700px){
  .qc-feature {padding:15px 13px;gap:12px;flex-wrap:wrap}.qc-air {border:0;padding:0;font-size:12px}
- .qc-air-action {font-size:12px}.qc-feature small {font-size:11px}.qc-feature strong {font-size:22px}
- .qc-producer .qc-cameras {width:100%}.qc-producer .qc-cameras button {padding:10px 2px;width:auto}
+ .qc-air-action {font-size:12px}.qc-feature small {font-size:12px}.qc-feature strong {font-size:22px}
+ .qc-producer .qc-cameras {width:100%;display:grid;grid-template-columns:repeat(6,1fr)}
+ .qc-producer .qc-cameras button {padding:10px 4px;min-width:max-content;min-height:44px}
  .qc-takes {gap:10px}.qc-takes a {margin-left:0}
  .qc-desk {grid-template-columns:minmax(0,1fr);gap:12px;margin-top:16px}
  .qc-lines {padding:8px}.qc-lines>div {display:flex;gap:6px;overflow:auto}
  .qc-lines button {width:auto;white-space:nowrap}.qc-lines h2 {padding:6px 10px}
  .qc-studio .qc-header>div {gap:10px}
 }
-@media(max-width:455px){.qc-air {display:none}.qc-feature {gap:6px}.qc-air-action {font-size:11px}}
+@media(max-width:455px){.qc-air {display:none}.qc-feature {gap:6px}}
+@media(max-width:350px){.qc-producer .qc-cameras {grid-template-columns:repeat(3,1fr)}}
 
 
 .qc-session,.qc-session button,.qc-session a,.qc-filter {display:flex;align-items:center;gap:8px}
@@ -412,7 +436,7 @@ body:has(.qc-panel.wide) {overflow:hidden}
 
 /* Match tactics */
 .qc-plan {container-type:inline-size;padding-block:10px}
-.qc-plan-title,.qc-plan-row,.qc-plan-odds dl,.qc-plan-pause {display:flex;align-items:center;gap:8px}
+.qc-plan-title,.qc-plan-row,.qc-plan-odds dl,.qc-plan .qc-plan-pause {display:flex;align-items:center;gap:8px}
 .qc-plan-title,.qc-plan-row,.qc-plan-odds dl {justify-content:space-between}
 .qc-plan-title strong {font-size:14px;line-height:1.25}
 .qc-plan-title span {font:italic 800 25px/1 var(--display);color:var(--lime)}
@@ -442,7 +466,7 @@ body:has(.qc-panel.wide) {overflow:hidden}
 .qc-plan-odds dl {margin-top:4px}
 .qc-plan-odds dt {color:#b8c9df;font-size:11px}
 .qc-plan-odds dd {font-weight:700;font-size:15px}
-.qc-plan-pause {margin-top:6px;padding:6px 0;font-size:12px;color:#d5e5f8;cursor:pointer}
+.qc-plan .qc-plan-pause {margin:6px 0 0;padding:6px 0;font-size:12px;color:#d5e5f8;cursor:pointer}
 .qc-plan .qc-plan-pause input {width:17px;height:17px;accent-color:var(--lime);flex:none}
 @media(prefers-reduced-motion:no-preference){
  .qc-plan-fielder {transition:transform .35s ease-out}

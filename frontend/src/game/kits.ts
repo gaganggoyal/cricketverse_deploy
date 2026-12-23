@@ -1,4 +1,4 @@
-import type { MatchSetup } from '@/types'
+import type { Franchise, MatchSetup } from '@/types'
 import { FRANCHISES } from '@/data/teams'
 
 export const kits = {
@@ -6,7 +6,11 @@ export const kits = {
   Violet: '#632C99', Orange: '#F26522', Pink: '#EA1A85', Sky: '#00A5E4',
 } as const
 
-export const franchise = (name:string) => FRANCHISES.find(t=>t.name===name||t.name+' ('+t.league+')'===name)
+const qualifiedName = (t:Franchise) => t.name+' ('+t.league+')'
+export const franchise = (name:string) => FRANCHISES.find(t=>t.name===name||qualifiedName(t)===name)
+
+// Preserve the short code and kit when a WPL side shares an IPL name.
+export const franchiseName = (t:Franchise) => franchise(t.name)?.id===t.id ? t.name : qualifiedName(t)
 
 function base(name:string|undefined, choice:string|undefined, fallback:string) {
   if(choice && Object.hasOwn(kits,choice))return kits[choice as keyof typeof kits]

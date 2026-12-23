@@ -19,6 +19,7 @@ export default function Home() {
   const [draft, setDraft] = useState(config)
   const dialog = useRef<HTMLDialogElement>(null)
   const league = FRANCHISE_BY_ID[draft.a].league
+  const sameTeam = draft.a === draft.b
   const ground = FALLBACK_STADIUMS[config.ground]
   useEffect(() => { setRecent(persisted()) }, [])
   function play() {
@@ -69,18 +70,31 @@ export default function Home() {
         </button>)}
       </section>
       <InstallAppButton />
-      <footer><span>QuickCric · Simulated matches</span><Link href="/studio">Commentary studio</Link><a href="/arena/final-over.mp3" target="_blank" rel="noreferrer">Hear commentary</a><a href="/arena/credits.txt" target="_blank" rel="noreferrer">Production credits</a><Link href="/privacy">Privacy</Link><a href="mailto:indiaoffers.in@gmail.com">Contact</a></footer>
+      <footer>
+        <span>QuickCric · Simulated matches</span>
+        <a href="/arena/final-over.mp3" target="_blank" rel="noreferrer">Hear commentary</a>
+        <a href="/arena/credits.txt" target="_blank" rel="noreferrer">Production credits</a>
+        <Link href="/terms">Terms</Link>
+        <Link href="/privacy">Privacy</Link>
+        <a href="mailto:indiaoffers.in@gmail.com">Contact</a>
+      </footer>
     </main>
     <dialog className="qc-modal" ref={dialog} aria-labelledby="settings">
       <div className="qc-subhead"><h2 id="settings">Match settings</h2><button className="qc-icon" aria-label="Close" onClick={()=>dialog.current?.close()}><X/></button></div>
       <div className="qc-options">{['IPL','WPL'].map(l => <button key={l} aria-pressed={league===l} onClick={()=>setDraft({...draft,...(l==='IPL'? {a:'MI',b:'CSK'} : {a:'MIW',b:'DCW'})})}>{l}</button>)}</div>
       {(['a','b'] as const).map(side => <label key={side}>{side === 'a' ? 'Batting first' : 'Chasing'}
-        <select value={draft[side]} onChange={e=>setDraft({...draft,[side]:e.target.value})}>
+        <select value={draft[side]} aria-invalid={sameTeam} aria-describedby={sameTeam?'team-error':undefined}
+          onChange={e=>setDraft({...draft,[side]:e.target.value})}>
           {FRANCHISES.filter(t=>t.league===league).map(t=><option key={t.id} value={t.id} disabled={t.id===draft[side==='a'?'b':'a']}>{t.name}</option>)}
         </select></label>)}
+      {sameTeam&&<p className="qc-warning" id="team-error" role="alert">Choose two different teams.</p>}
       <label>Venue<select value={draft.ground} onChange={e=>setDraft({...draft,ground:+e.target.value})}>{FALLBACK_STADIUMS.map((s,i)=><option key={s.id} value={i}>{s.name} · {s.city}</option>)}</select></label>
       <div className="qc-options">{(Object.keys(formats) as Format[]).map(format=><button key={format} aria-pressed={draft.format===format} onClick={()=>setDraft({...draft,format})}>{format}</button>)}</div>
-      <button className="qc-action" onClick={()=>{setConfig(draft); dialog.current?.close()}}>Apply settings</button>
+      <button className="qc-action" disabled={sameTeam} onClick={()=>{
+        if (sameTeam) return
+        setConfig(draft)
+        dialog.current?.close()
+      }}>Apply settings</button>
     </dialog>
   </div>
 }

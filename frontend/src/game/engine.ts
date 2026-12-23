@@ -1,4 +1,5 @@
 import { teamRoles } from './roles'
+import { franchiseName } from './kits'
 import { FRANCHISE_BY_ID } from '@/data/teams'
 import { PLAYER_BY_ID } from '@/data/players'
 import { FALLBACK_STADIUMS } from '@/data/stadiums'
@@ -75,7 +76,7 @@ export function quickSetup(a = 'MI', b = 'CSK', format: Format = 'T5', ground = 
   const stadium = FALLBACK_STADIUMS[ground]
   return {
     format, total_overs: formats[format], stadium, pitch: stadium.pitch_bias, time_of_play: 'night',
-    team_a, team_b, team_a_name: home.name, team_b_name: away.name,
+    team_a, team_b, team_a_name: franchiseName(home), team_b_name: franchiseName(away),
     captain_a: team_a[0], captain_b: team_b[0],
     batting_order_a: team_a, batting_order_b: team_b,
     bowling_plan_a: [], bowling_plan_b: [], bowling_order_a: [], bowling_order_b: [],

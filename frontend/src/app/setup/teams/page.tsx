@@ -6,14 +6,13 @@ import { useSetupStore } from '@/lib/store'
 import { WizardHeader, WizardFooter } from '@/components/setup/WizardShell'
 import { SearchDropdown } from '@/components/setup/SearchDropdown'
 import { TeamShirt } from '@/components/setup/TeamShirt'
-import { kits, matchKits } from '@/game/kits'
+import { franchise, franchiseName, kits, matchKits } from '@/game/kits'
 import { editXI, fillLineups, squadIssue } from '@/components/setup/plan'
 import { ALL_PLAYERS, PLAYER_BY_ID } from '@/data/players'
 import { FRANCHISES, FRANCHISE_BY_ID } from '@/data/teams'
 import type { Player, Franchise } from '@/types'
 
 const roster = (f: Franchise) => f.playerIds.slice(0, 11).map(id => PLAYER_BY_ID[id])
-const franchiseName = (f: Franchise) => f.name + ' (' + f.league + ')'
 
 function PlayerProfile({ player }: { player: Player }) {
   return <details className="setup-profile">
@@ -39,10 +38,12 @@ function TeamPicker({ side }: { side: 'a' | 'b' }) {
   const setTeam = side === 'a' ? setTeamA : setTeamB
   const label = side === 'a' ? 'Your XI' : 'Opposition'
   const [custom, setCustom] = useState(() => !!(players.length || teamName) && !FRANCHISES.some(f =>
-    franchiseName(f) === teamName && players.length === 11 && players.every((p, i) => f.playerIds[i] === p.id)))
+    (f.name === teamName || franchise(teamName)?.id === f.id) &&
+    players.length === 11 && players.every((p, i) => f.playerIds[i] === p.id)))
   const unavailable = (p: Player) => opponents.some(x => p.name === x.name || p.id === x.id)
   const disabled = (p: Player) => unavailable(p) || players.some(x => x.name === p.name || x.id === p.id)
   const bowling = players.filter(p => p.role === 'Bowler' || p.role === 'All-rounder').length
+  const keepers = players.filter(p => p.role === 'WK-Batter').length
 
   function replaceTeam(next: Player[], name: string) {
     const unchanged = next.length === players.length && next.every(p => players.some(x => x.id === p.id))
@@ -97,7 +98,7 @@ function TeamPicker({ side }: { side: 'a' | 'b' }) {
       {side === 'b' && strip.changed && <p className="setup-hint" role="status">
         Wearing {colour === kits.Gold ? 'gold' : 'royal blue'} to distinguish the two sides.
       </p>}
-      <p className="setup-hint">{bowling} bowling options · {players.filter(p => p.role === 'WK-Batter').length} specialist keepers</p>
+      <p className="setup-hint">{bowling} bowling option{bowling === 1 ? '' : 's'} · {keepers} specialist keeper{keepers === 1 ? '' : 's'}</p>
       <p className="setup-hint">Select a player to see their in-game stats.</p>
       {players.length === 11 && bowling < 5 && <p className="setup-hint">Part-time bowlers will be needed to cover all overs.</p>}
       <ol className="setup-list">
