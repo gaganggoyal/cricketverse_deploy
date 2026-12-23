@@ -1,5 +1,6 @@
 import { Vector3 as V } from '@babylonjs/core/Maths/math.vector'
 import type { Delivery } from '@/game/engine'
+import { keeperDepth, secureTake } from '@/game/keeper'
 import { actionTimes, contact, decisionTime, field, finish, keeperStart, lerp, outsideLimit, playback, returnHold, secondsAt, trajectory, unit, type Point } from '@/game/flight'
 
 const ease=(x:number)=>unit(x)**2*(3-2*unit(x))
@@ -189,6 +190,10 @@ export function fieldingPlan(e:Delivery,power:boolean) {
   const pickup=high||!collect?outfield:Math.max(.75,Math.min(outfield,deadline-flight-transfer))
   const release=pickup+transfer
   const arrival=release+flight
+  const depth=keeperDepth(e)
+  const distanceIn=Math.hypot(receiver.x-keeperStart,depth-receiver.z)
+  const approachTime=Math.min(arrival-.8,.64+distanceIn/6.2)
+  const runYaw=Math.atan2(receiver.x-keeperStart,receiver.z-depth)
 
   // In the simulation a sector can be farther from the stock field than a
   // human can run. Set the relevant sweeper in that sector BEFORE delivery,
@@ -270,16 +275,27 @@ export function fieldingPlan(e:Delivery,power:boolean) {
       if(!high&&elapsed>=release) ball.splice(0,3,...airborne(elapsed))
       else V.Lerp(centre,held,shift).toArray(ball)
     }
-    const move=ease((elapsed-.24)/1.22)
-    const keeper=kind==='return'?{
-      x:lerp(keeperStart,receiver.x,move),z:lerp(14,receiver.z,move),yaw:turn(Math.PI,receiveYaw,move),
-      hands:ease((elapsed-release+.16)/.41),gloves,
-    }:undefined
+    // Come up to cover the stumps, braking before turning to take the
+    // return. A spin keeper already standing up only needs a short step.
+    const keeper=kind==='return'?receive(elapsed):undefined
+    if(keeper&&elapsed>=arrival)along(receiver,receiveYaw,keeper.gloves).toArray(ball)
     const trail=(age:number)=>{
       if(elapsed<=pickup)return outgoing(elapsed-age)
       if(!high&&collect&&elapsed>=release+age&&elapsed<arrival)return airborne(elapsed-age)
     }
     return {kind,index,position,facing,run,pose,dive,throwTurn,metres:metres*fraction,ball,end,elapsed,pickup,release,arrival,keeper,trail}
+  }
+
+  function receive(elapsed:number){
+    const {fraction,speed}=approach(elapsed-.18,approachTime)
+    const line=turn(Math.PI,runYaw,(elapsed-.05)/.38)
+    const {lift,settle,reach}=secureTake(elapsed-arrival)
+    return {
+      x:lerp(keeperStart,receiver.x,fraction),z:lerp(depth,receiver.z,fraction),
+      yaw:turn(line,receiveYaw,(elapsed-approachTime+.08)/.68),
+      metres:distanceIn*fraction,run:speed*unit(distanceIn/2.5),
+      hands:ease((elapsed-arrival+.52)/.4),lift,gloves:new V(.123*settle,gloves.y+lift*.15-settle*.155,reach)
+    }
   }
 }
 export type FieldingPlay=ReturnType<NonNullable<ReturnType<typeof fieldingPlan>>>

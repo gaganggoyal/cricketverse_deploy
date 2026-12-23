@@ -75,6 +75,35 @@ test('TV cuts follow the physical events through the hands, throw, crease, signa
   }
 })
 
+test('the TV lens includes the far boards and holds the striker with the departing ball for half a second',()=>{
+  const viewport=new Viewport(0,0,1,1)
+  for(const e of [dot,drive,single,square,six,caught,saved,runout]){
+    const plan=fieldingPlan(e,false)
+    for(const angle of [false,'player']){
+      const lens=t=>direct(e,t,angle,t>contact&&plan?plan(t).ball:trajectory(e,t),
+        [e.landing.x,0,-e.landing.z],true,plan?.(t))
+      const start=lens(contact)
+      for(const t of [release,contact,...Array.from({length:30},(_,i)=>at(e,(i+1)/60))]){
+        if(angle==='player'&&t===release)continue
+        const {name,eye,focus,fov}=lens(t)
+        assert.equal(name,start.name)
+        assert.deepEqual(eye,start.eye)
+        const view=Matrix.LookAtLH(V.FromArray(eye),V.FromArray(focus),V.Up())
+        const projection=Matrix.PerspectiveFovLH(fov,16/9,.1,340)
+        const ball=t>contact&&plan?plan(t).ball:trajectory(e,t)
+        const points=[ball,[0,1.8,8.94],[0,0,8.94]]
+        if(!angle&&t<=contact)points.push([0,1,69])
+        for(const point of points){
+          const {x,y,z}=V.Project(V.FromArray(point),Matrix.Identity(),view.multiply(projection),viewport)
+          assert.ok(x>0&&x<1&&y>0&&y<.82&&z>0&&z<1,[name,e.outcome,t,point,x,y,z].join(' '))
+        }
+      }
+      if(e.runs>=4||e===caught)assert.equal(lens(at(e,.52)).name,'track')
+      assert.deepEqual(lens(contact),start)
+    }
+  }
+})
+
 test('fast shots stay in view from impact to the tracker and through ground pickups',()=>{
   const viewport=new Viewport(0,0,1,1)
   const sample=current(advance(createGame(quickSetup('MI','CSK','T20'),'timing',9),'innings')).events

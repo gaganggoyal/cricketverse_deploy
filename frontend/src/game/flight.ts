@@ -1,5 +1,8 @@
 import type { Delivery } from './engine'
 import { impactZ, ricochet } from './bowled'
+import { keeperDepth, keeperRead, keeperStart, keeperTake } from './keeper'
+
+export { keeperStart, keeperDepth }
 
 export const release = .295
 export const contact = .46
@@ -59,15 +62,14 @@ export function playback(e:Delivery, fraction:number) {
   return lerp(finish,1,(elapsed-hit-outfield)/(total-hit-outfield))
 }
 export const keeperBall=(e:Delivery)=>['WD','NB'].includes(e.outcome)||e.wicket_type==='Stumped'
-export const keeperStart=-.83
 export function keeperStation(e:Delivery|undefined,t:number):Point {
   if(e?.wicket_type==='Stumped'){
     const {keeperX,keeperZ}=stumping(t)
     return [keeperX,0,keeperZ]
   }
-  if(!e||!keeperBall(e))return [keeperStart,0,14]
-  const step=unit((t-contact+.056)/.126)
-  return [lerp(keeperStart,e.outcome==='WD'?-.75:0,step*step*(3-2*step)),0,14]
+  if(!e)return [keeperStart,0,14]
+  const {x,z}=keeperRead(e,secondsAt(e,t)-actionTimes(e).hit)
+  return [x,0,z]
 }
 // Stand up to the spinner. The ball passes outside off stump, is taken in
 // both gloves, then swept back across the bails at the striker's end.
@@ -170,8 +172,10 @@ export function trajectory(e: Delivery, t: number): Point {
     return [lerp(x,ball[0],take),lerp(height,ball[1],take),lerp(8.15,ball[2],take)]
   }
   if(keeperBall(e)){
-    const k=unit(s*6)
-    return [lerp(x,wide?-.75:0,k),lerp(height,.65,k),lerp(8.15,13.63,k)]
+    const elapsed=secondsAt(e,t)-actionTimes(e).hit
+    const take=keeperTake(e,elapsed,height)
+    const k=unit(elapsed/take.travel)
+    return [lerp(x,take.x,k),lerp(height,take.y,k)+.5*gravity*take.travel**2*k*(1-k),lerp(8.15,take.z,k)]
   }
   if(e.wicket_type==='Run out')return [6*Math.sin(s*Math.PI),lerp(height,.38,s),lerp(8.15,-10.06,s)]
   const aerial=e.outcome==='6'||e.wicket_type==='Caught'

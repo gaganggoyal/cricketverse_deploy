@@ -1,8 +1,9 @@
 import type { Delivery } from '@/game/engine'
-import { contact, finish, keeperBall, lerp, release, unit, type Point } from '@/game/flight'
+import { actionTimes, contact, finish, keeperBall, lerp, release, unit, type Point } from '@/game/flight'
 import type { FieldingPlay } from './fielding'
 import { betweenWickets, sprintProgress, strikerZ } from './running'
 import { reaction } from './reactions'
+import { keeperDepth } from '@/game/keeper'
 
 export type CameraPosition = boolean | 'opening' | 'aerial' | 'stumps' | 'player'
 
@@ -22,6 +23,27 @@ export function ballScale({eye,focus,fov,scale}:ReturnType<typeof shot>,ball:Poi
   return Math.max(scale,Math.min(12,minimum))
 }
 
+const endOn:Point=[2.25,3.57,-67]
+const striker:Point=[-6.7,1.06,-22]
+
+// Project the departing ball onto the vertical plane through the striker.
+// Ease the lens out just enough to see both the follow-through and the ball
+// above the score strip, even when the ball travels towards the camera.
+function holdStroke(player:boolean,[x,y,z]:Point,seconds:number){
+  const eye=player?striker:endOn
+  const [cx,cy,cz]=player?[-.18,.69,8.64]:[0,.8,8.85]
+  const dx=cx-eye[0],dz=cz-eye[2],distance=Math.hypot(dx,dz)
+  const projection=distance**2/((x-eye[0])*dx+(z-eye[2])*dz)
+  const u=((x-cx)*dz-(z-cz)*dx)*projection/distance
+  const v=eye[1]+(y-eye[1])*projection
+  const pan=Math.sign(u)*Math.max(0,Math.abs(u)-.6)/2
+  const top=Math.max(1.9+.48*smooth(seconds/.2),v+.22)
+  const bottom=Math.min(0,v-.16)
+  const half=Math.max(distance*Math.tan((player?.084:.049)/2),(top-bottom)/1.5,(Math.abs(u)+1)/3)
+  const aim=Math.max(top-.93*half,Math.min(cy,bottom+.57*half))
+  return shot(player?'stroke':'bowler',eye,[cx+pan*dz/distance,aim,cz-pan*dx/distance],2*Math.atan(half/distance))
+}
+
 // Each camera is fixed in the stadium. Pan and zoom are functions of the
 // recorded action, so a backwards seek gets the same framing as live play.
 export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:Point,
@@ -35,13 +57,16 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
   const [x,y,z]=ball
   const [tx,,tz]=target
   const post=unit((t-contact)/(finish-contact))
-  // A lofted shot can clear the tight crease framing in a single frame.
-  // Use one cut point for both lenses so the player view goes straight
-  // to the tracker without flashing back to the bowler.
   const catching=e?.wicket_type==='Caught'
   const trackAfter=catching || (e?.runs??0)>=4 || play ? .006 : .03
   const side=angle===true
   const live=angle===false
+  if((live||angle==='player')&&e&&t>contact&&
+      (catching||e.wicket_type==='Run out'||!e.is_wicket&&!['WD','NB','B','LB'].includes(e.outcome))){
+    const seconds=post*actionTimes(e).outfield
+    // Include frame 30 at 60 Hz even after rounding through the pose clock.
+    if(seconds<=.5+1e-9)return holdStroke(!live,ball,seconds)
+  }
   const azimuth=Math.atan2(tx,tz)
   const sx=Math.sin(azimuth),sz=Math.cos(azimuth)
   const overRope=e?.outcome==='6' && Math.hypot(x,z)>71
@@ -92,7 +117,7 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
     if(post<=trackAfter||e.outcome==='0'&&!e.is_wicket){
       const settle=smooth((flight-.13)/.87)
       const reset=e.outcome==='0'&&!e.is_wicket?smooth((post-.32)/.68):0
-      return shot('stroke',[-6.7,lerp(1.06,3.36,reset),-22],
+      return shot('stroke',[striker[0],lerp(striker[1],3.36,reset),striker[2]],
         [lerp(1.46,-.18,settle),lerp(.69,1.29,reset),8.64],
         lerp(lerp(.168,.084,settle),.041,reset))
     }
@@ -128,8 +153,11 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
       return shot('bails',[-18,2.8,14],[0,.72,10.07],.127)
     }
     if(keeperBall(e) && post>.03){
-      const close=e.wicket_type==='Stumped'
-      return shot('keeper',[-26,2.1,11],[0,.8,close?9.65:11.3],close?.124:.176)
+      if(e.wicket_type==='Stumped')return shot('keeper',[-26,2.1,11],[0,.8,9.65],.124)
+      // Follow the ball across the pitch, settling on the gloves at the
+      // actual depth. The pace bowler's keeper is well behind the wicket.
+      const depth=keeperDepth(e)
+      return shot('keeper',[-26,2.1,lerp(11,depth,.5)],[x,.84,Math.min(z+1.25,depth-.15)],.151)
     }
     if(e.outcome==='0'&&post>.05){
       if(live&&t>.89)return shot('reset',[-8,2.1,-8],[-.12,1.02,8.84],.145)
@@ -178,9 +206,9 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
     // Start wide enough to see the front foot at release. Pan with the ball
     // and hold through contact so that the bat face remains visible.
     return shot('square',[-34,3.7,6],[0,.89,lerp(lerp(-5,-6,gather),8.8,flight)],
-      lerp(lerp(.575,.374,gather),.116,smooth(flight)),1.12)
+      lerp(lerp(.575,.374,gather),.116,smooth(flight)),lerp(1.12,1,smooth(flight)))
   }
   const progress=smooth(flight)
-  return shot('bowler',[1.44,10.7,-57],[0,lerp(.22,.8,progress),lerp(lerp(-6.2,-3.8,gather),8.85,progress)],
-    lerp(lerp(.229,.163,gather),.056,progress),lerp(1.42,1.04,progress))
+  return shot('bowler',endOn,[0,lerp(.22,.8,progress),lerp(lerp(-6.2,-3.8,gather),8.85,progress)],
+    lerp(lerp(.192,.138,gather),.049,progress),lerp(1.42,1,progress))
 }

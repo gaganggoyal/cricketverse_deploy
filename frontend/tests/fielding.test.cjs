@@ -296,7 +296,8 @@ test('keeper clears the batter, gathers wides and no balls, and misses byes that
   assert.ok(Math.abs(game.keeper.node.position.x-game.batsman.node.position.x)>.7)
   for(const outcome of ['WD','NB']){
     const e={...dot,outcome,runs:1}
-    game.draw(e,.54)
+    // Fast wides now have to reach the keeper behind the striker.
+    game.draw(e,at(e,.7))
     near(palms(game.keeper),game.ball.position)
   }
   const {bowl,chances}=require('../src/game/engine')

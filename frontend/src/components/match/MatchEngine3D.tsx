@@ -15,8 +15,9 @@ import { MeshBuilder as M } from '@babylonjs/core/Meshes/meshBuilder'
 import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial'
 import { broadcastTexture } from './broadcastTexture'
 import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture'
-import { contact, decisionTime, field, finish, keeperBall, keeperStation, lerp, release, secondsAt, stumping, trajectory, unit, type Point } from '@/game/flight'
+import { actionTimes, contact, decisionTime, deliveryPhysics, field, finish, keeperBall, keeperStation, lerp, release, secondsAt, stumping, trajectory, unit, type Point } from '@/game/flight'
 import { brokenWicket, stumpWidth, wicketZ } from '@/game/bowled'
+import { keeperRead, keeperTake } from '@/game/keeper'
 import { runningPose, sculpt, shortHair, skinTone } from './athlete'
 import { bowlingPose, deliveryStride } from './bowling'
 import { battingPose, charge, chargeStep } from './batting'
@@ -507,21 +508,25 @@ export class CricketEngine {
       const carry=isBat?unit(metres/1.9):0
       const stance=striker?battingPose(e,t,shirtNumber(activeName),carry):undefined
       const load=stance?.load??0
-      const crouching=keeper?unit((t-.18)*10)*(1-unit((t-contact+.055)/.17)):0
       const breath=.008*Math.sin(t*13+index*3)*(1-blend)
       const close=keeper&&e?.wicket_type==='Stumped'?stumping(t):undefined
-      const take=keeper&&e&&keeperBall(e)?unit((t-contact+.036)/(close?.079:.106)):0
+      const receive=keeper?play?.keeper:undefined
+      const elapsed=keeper&&e?play?.elapsed??secondsAt(e,t)-actionTimes(e).hit:0
+      const shuffle=keeper&&e&&!close&&!receive?keeperRead(e,elapsed):undefined
+      const gatherBall=shuffle&&e&&keeperBall(e)?keeperTake(e,elapsed,deliveryPhysics(e).height,shuffle):undefined
+      const take=close?unit((t-contact+.036)/.079):gatherBall?.hands??receive?.hands??0
+      const crouching=keeper?unit((t-.18)*10)*(1-(close?unit((t-contact+.055)/.17):smooth((elapsed+.067)/.27))):0
+      const rise=keeper&&!close?(gatherBall?.lift??receive?.lift??smooth((elapsed+.025)/.4)):0
       const fielding=kind==='fielder'?play?.pose:undefined
       const dive=kind==='fielder'?play?.dive:undefined
       const diving=dive?.weight??0
       const transfer=fielding&&play?.throwTurn
       const lunge=fielding?.lunge
-      const receive=keeper?play?.keeper:undefined
       const gather=fielding?.gather??0
       const crouch=fielding?.crouch??(passive?[.18,.41,.065,.27][index%4]:0)
       const followThrough=fielding?.follow??0
       const dip=lunge?.brace ? .14-.085*running+.025*lunge.reach+.151*lunge.sink-.08*gather*(1-lunge.reach) :
-        keeper?.384+.063*crouching-take*.12-(receive?.hands??0)*.12:isBat?(striker?.082:.046)-.042*running:ump?0:bowler?.025:
+        keeper?.384+.063*crouching-take*.12-rise*(.19-.048*take):isBat?(striker?.082:.046)-.042*running:ump?0:bowler?.025:
         .14-.085*running+.35*crouch-.085*gather*(1-crouch)+.06*followThrough
       const gaitHeight=(gait(0,0).y+gait(1,0).y)/2
       const height=lerp(.975-dip + Math.abs(stride)*.049 - (stance?.dip??0)+breath+.041*open,gaitHeight,blend)
@@ -540,7 +545,7 @@ export class CricketEngine {
         (bowler?1:-1)*track
       for(const eye of eyes)eye.scaling.y=1-.94*blink
       const action=bowler?bowlingPose(e,t,gait,legBlend,appeal):undefined
-      const lean=keeper?.598+.15*crouching-.15*take+(close?.take??0)*.28:ump?.035:action?action.lean:
+      const lean=keeper?lerp(.598+.15*crouching-.15*take+(close?.take??0)*.28-.24*rise,.21,run):ump?.035:action?action.lean:
         isBat?lerp(stance?.lean??.121,.18,carry)+.42*groundBat:
         .166+crouch*1.035+followThrough*.34-(fielding?.windup??0)*.29+.32*groundBat
       body.position.set(stance?.hipX??0,waist,keeper?-.073:stance?.hipZ??0)
@@ -617,6 +622,11 @@ export class CricketEngine {
         const advance=i*stride
         const foot=v(i*(isBat?.132:keeper?.333:.123),.118+Math.max(0,-advance)*.32,
           isBat?-i*(stance?.width??.196):advance*.51)
+        if(keeper){
+          const step=shuffle?.foot(i)
+          foot.x+=step?.offset??0
+          foot.y=(node.position.z<11.6?.118:.098)+(step?.lift??0)
+        }
         if(stance){
           const step=i<0?stance.front:stance.rear
           foot.x+=step*(i<0?.078:.061)
@@ -726,7 +736,8 @@ export class CricketEngine {
           bend=arm.bend
           handAxis=arm.axis
         } else if(keeper) {
-          grip=v(i*(.117-.061*take),lerp(.379-.1*crouching,.65,take),.55-take*.18)
+          grip=v(i*(.117-.061*take)+(gatherBall?.across??0),lerp(.379-.1*crouching+.31*rise,gatherBall?.y??.65,take),
+            lerp(.55-.12*rise,gatherBall?.reach??.37,take))
           if(close){
             const [gx,gy,gz]=close.ball
             grip=V.Lerp(grip,v(i*.066+close.keeperX-gx,gy,close.keeperZ-gz),take)
@@ -734,7 +745,7 @@ export class CricketEngine {
           if(receive)grip=V.Lerp(grip,receive.gloves.add(v(i*.065,0,0)),receive.hands)
           bend=elbowAt(shoulder,grip,v(i*.85,-.64,-.4))
         }
-        const pump=kind==='fielder'?blend*(1-gather)*(1-diving):0
+        const pump=keeper?blend:kind==='fielder'?blend*(1-gather)*(1-diving):0
         const step=legBlend*(1-brace)*(i>0&&pivot?1-pivot.plant:1)*(1-diving)
         const pelvis=V.Lerp(hip,gait(j,0),blend*(1-diving))
         // Retain the sampled side-to-side rock about the braced waist.
@@ -746,7 +757,7 @@ export class CricketEngine {
         move(pelvis,V.Lerp(knee,gait(j,1),step),V.Lerp(foot,ankle,step),
           V.Lerp(shoulder,gait(j,4),pump),V.Lerp(bend,gait(j,5),pump),V.Lerp(grip,gait(j,6),pump),
           handAxis,carry,step,swing,miss?0:stance?.front??0,
-          isBat?1-running:bowler?1:transfer?gather:unit(3*diving),brace&&delivery?delivery.roll:1.27*diving,footTurn)
+          isBat||keeper?1-running:bowler?1:transfer?gather:unit(3*diving),brace&&delivery?delivery.roll:1.27*diving,footTurn)
       }
       uniform.pose(body,joints,build)
       if(updateShadow){
@@ -855,13 +866,12 @@ export class CricketEngine {
       player.setEnabled(i!==play?.index)
       player.position.set(...point)
       if(i===0){
-        player.position.set(...keeperStation(e,t))
         player.rotation.y=pi
         if(play?.keeper){
           player.position.set(play.keeper.x,0,play.keeper.z)
           player.rotation.y=play.keeper.yaw
-        }
-        this.keeper.pose(t,e,0,0,play)
+        }else player.position.set(...keeperStation(e,t))
+        this.keeper.pose(t,e,play?.keeper?.run,play?.keeper?.metres,play)
         return
       }
       player.rotation.y=Math.atan2(-player.position.x,8-player.position.z)
