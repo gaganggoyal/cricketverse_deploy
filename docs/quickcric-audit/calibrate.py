@@ -10,6 +10,8 @@ from pathlib import Path
 
 from benchmark import ROOT, fixtures
 
+REFERENCE_YEARS = range(2023, 2027)
+
 
 @dataclass
 class Match:
@@ -31,14 +33,14 @@ def innings(card):
     return sum(scores) + sum(card.get("penalty_runs", {}).values()), wickets, scores, illegal
 
 
-def historical(archive):
+def historical(archive, years=REFERENCE_YEARS):
     with zipfile.ZipFile(archive) as data:
         for filename in sorted(data.namelist()):
             if not filename.endswith(".json"):
                 continue
             game = json.loads(data.read(filename))
             info, cards = game["info"], game["innings"]
-            if not 2023 <= int(info["dates"][0][:4]) <= 2026 or info["overs"] != 20:
+            if int(info["dates"][0][:4]) not in years or info["overs"] != 20:
                 continue
             if len(cards) < 2 or "method" in info["outcome"] or info["outcome"].get("result") == "no result":
                 continue
@@ -100,8 +102,18 @@ def summarize(rows):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reference", type=Path, help="Directory with ipl_json.zip and wpl_json.zip")
+    parser.add_argument("--ipl-holdout", type=int, metavar="YEAR",
+                        help="Also report IPL games from a calendar year outside the 2023–2026 reference")
     args = parser.parse_args()
     groups = defaultdict(list)
+    if args.ipl_holdout is not None:
+        year = args.ipl_holdout
+        if year in REFERENCE_YEARS:
+            parser.error(f"{year} already belongs to the calibration sample")
+        rows = list(historical(args.reference / "ipl_json.zip", (year,)))
+        if not rows:
+            parser.error(f"No qualifying IPL games for {year}")
+        groups["IPL", f"Cricsheet-{year}-holdout"] = rows
     for league in ("IPL", "WPL"):
         groups[league, "Cricsheet"].extend(historical(args.reference / (league.lower() + "_json.zip")))
     for league, name, row in models():
