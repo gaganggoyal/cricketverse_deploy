@@ -14,7 +14,7 @@ const {uniformWeights} = app('./src/components/match/uniform')
 const {blinkAt, portraitId} = app('./src/components/match/portrait')
 const {throatWeight} = app('./src/components/match/faceMotion')
 const {advance, current, showcase} = app('./src/game/engine')
-const {release, contact, secondsAt, playback, actionTimes, unit} = app('./src/game/flight')
+const {release, contact, finish, secondsAt, playback, actionTimes, unit} = app('./src/game/flight')
 const destination = path.resolve(process.argv[2] || '../assets/cricket/rig')
 const balls = current(advance(showcase('win'), 'innings')).events
 
@@ -105,12 +105,12 @@ function rigOf(player, ball) {
     attach('ball',rigid.get(player.handsOnBall[1]),ball)
     parts.push(ball,...ball.getChildMeshes())
     for (const seam of ball.getChildMeshes()) rigid.set(seam,rigid.get(ball))
-    // The sampled run has varying limb lengths. Scale only the fabric,
-    // keeping the child joints and equipment free of inherited shear.
-    for (let i=0;i<8;i++) {
-      deform.set(i,bones.length)
-      bones.push(['cloth_'+bones[i][0],i,null,player.uniform.frames[i].axis.length()])
-    }
+  }
+  // Both the single and the run-up use the sampled stride. Scale only the
+  // fabric, keeping child joints and equipment free of inherited shear.
+  for (let i=0;i<8;i++) {
+    deform.set(i,bones.length)
+    bones.push(['cloth_'+bones[i][0],i,null,player.uniform.frames[i].axis.length()])
   }
   const local = m => m.computeWorldMatrix(true).multiply(player.node.computeWorldMatrix(true).clone().invert())
   function snapshot() {
@@ -267,13 +267,16 @@ async function exportPlayer(tv,role,clips) {
     const animation = doc.createAnimation(name)
     const event = balls[delivery]
     const {total} = actionTimes(event)
-    const end = secondsAt(event, role === 'bowler' ? .62 : .74)
+    const running = name === 'Single'
+    const end = secondsAt(event, role === 'bowler' ? .62 : running ? finish : .74)
     // Always include release and impact even if they fall between samples.
     const times = [...new Set([secondsAt(event,release),secondsAt(event,contact),end,
       ...Array.from({length:Math.ceil(end*30)},(_,i)=>i/30)].map(Math.fround))].sort((a,b)=>a-b)
     const poses = times.map(time => {
       const t = playback(event,time/total)
-      if (role === 'bowler') tv.draw(event,t)
+      // draw supplies the match's stride, hand release and bat grounding.
+      // rig.snapshot removes the runner's travel down the pitch.
+      if (role === 'bowler' || running) tv.draw(event,t)
       else player.pose(t,event)
       return rig.snapshot().relative
     })
@@ -314,7 +317,7 @@ async function exportPlayer(tv,role,clips) {
 async function main() {
   const tv = match()
   try {
-    await exportPlayer(tv,'batsman',[['Yorker',0],['Drive',1],['Six',5]])
+    await exportPlayer(tv,'batsman',[['Yorker',0],['Drive',1],['Six',5],['Single',2]])
     await exportPlayer(tv,'bowler',[['Pace',0]])
   } finally {
     tv.dispose()

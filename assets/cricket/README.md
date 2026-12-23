@@ -10,12 +10,14 @@
 
 | Player | Pieces | Joints | Triangles | Animation clips |
 |---|---:|---:|---:|---|
-| [Ari Sethi, batter](rig/batsman.glb) | 15 | 18 | 36,767 | Yorker, Drive, Six |
+| [Ari Sethi, batter](rig/batsman.glb) | 15 | 26 | 36,767 | Yorker, Drive, Six, Single |
 | [Luca Fox, bowler](rig/bowler.glb) | 11 | 24 | 27,312 | Pace |
 
 Import a file using **File → Import → glTF 2.0**. Select the QuickCric armature and choose a clip in the Action Editor. **Rest Position** shows the neutral A-pose. Use **Pose Position** for playback. In the batter file, the helmet shell, grille, gloves, shoes, pads, handle and blade are individually selectable. The right hand drives the bat. Removing the helmet exposes hair shaped to fit under the shell.
 
-These are sampled match actions in player space. The bowler runs in place so the game can control travel. Each upper arm measures 34 cm and the elbow to grip distance is 36 cm. The leading arm pulls down as the bowling arm straightens through release. The ball follows the right hand until the fingers open, then travels relative to the moving bowler. Eight extra bones adjust the clothes during the stride. The game handles cloth smoothing and changing ends.
+These are sampled match actions in player space. Both players run in place so the game can control travel. On each rig, eight extra bones adjust the clothing during a stride. In [Single](../../docs/quickcric-audit/first-stride.mp4), watch both hands stay on the bat through impact. The left glove then lets go and the right carries the bat to the opposite crease. See the [six frames](../../docs/quickcric-audit/first-stride.jpg) for the transition into the run.
+
+Each upper arm measures 34 cm and the elbow to grip distance is 36 cm. The leading arm pulls down as the bowling arm straightens through release. The ball follows the right hand until the fingers open, then travels relative to the moving bowler. The game handles cloth smoothing and changing ends.
 
 The GLBs use up to four joint weights per vertex, vertex colours, a uniform print, face colour and normal maps, and fitted hair geometry. Each head has a **Blink** shape key. The bowler's hand has a **Release** shape key. When changing clips in Blender, select the matching action for the shape keys as well as the armature. The verification script switches these together. There are no individual finger bones, expression rig or professional cricket motion capture. The [credits](../../frontend/public/arena/credits.txt) cover the head, clothing and running sources.
 

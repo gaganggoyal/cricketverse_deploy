@@ -22,9 +22,9 @@ def select(arm, action):
 
 
 def check(scene, arm, role):
-    expected = {'Pace'} if role == 'bowler' else {'Yorker', 'Six', 'Drive'}
+    expected = {'Pace'} if role == 'bowler' else {'Yorker', 'Six', 'Drive', 'Single'}
     assert {a.name for a in bpy.data.actions} == expected
-    assert len(arm.data.bones) == (24 if role == 'bowler' else 18)
+    assert len(arm.data.bones) == (24 if role == 'bowler' else 26)
     pieces = [m for m in scene.objects if m.type == 'MESH' and m.find_armature() == arm]
     assert len(pieces) == (11 if role == 'bowler' else 15)
     assert sorted(tuple(im.size) for im in bpy.data.images if im.type == 'IMAGE') == [(1024, 1024)] * 3
@@ -55,6 +55,7 @@ def check(scene, arm, role):
         movement = 0
         blink = 0
         error = 0
+        free_hand = 0
         for frame in range(start, end+1):
             scene.frame_set(frame)
             blink = max(blink, lids.value)
@@ -64,8 +65,14 @@ def check(scene, arm, role):
                 # Verify that the distance to the grip centre and hand spacing
                 # survive animation export, interpolation and reimport.
                 right, left, bat = [joints[name].head for name in ('hand.R', 'hand.L', 'bat')]
-                error = max(error, abs((right-left).length-.112),
-                            abs((right-bat).length-.031), abs((left-bat).length-.081))
+                error = max(error, abs((right-bat).length-.031))
+                # In the single, contact is at 2.48 s and the top glove
+                # starts to separate at 2.75 s. Only the lower hand holds
+                # the grip on the run.
+                if action.name != 'Single' or frame <= 82:
+                    error = max(error, abs((right-left).length-.112), abs((left-bat).length-.081))
+                else:
+                    free_hand = max(free_hand, (left-bat).length)
             else:
                 separation = (joints['ball'].head-joints['hand.R'].head).length
                 if frame < 90:
@@ -92,6 +99,8 @@ def check(scene, arm, role):
                         gap = min((p-foot).length for p in current)
                         assert gap < .094, (frame,side,gap)
         print(f'{action.name} | {end-start+1} frames | body moved {movement:.3f} m | grip error {error*1000:.2f} mm')
+        if action.name == 'Single':
+            assert free_hand > .4, 'The top hand should be free of the bat on the run'
         assert .24 < movement < 2.8 and error < .004
         assert blink > .7, (action.name, blink)
 
@@ -143,6 +152,7 @@ def studio(scene, arm, role):
     if role == 'batsman':
         pose('Drive',0,'guard',(1.1,-5,1.66),(-.04,0,.89),2.03)
         pose('Six',127,'six',(1.55,-5,1.65),(-.21,0,1.08),2.43)
+        pose('Single',98,'single',(2.85,-4,1.28),(0,0,1),2.15)
         pose('Yorker',0,'striker',(-1,-5,2.05),(-.145,0,1.31),1.08)
     else:
         pose('Pace',92,'pace',(-2.8,-5,1.64),(0,0,1.11),2.52)
