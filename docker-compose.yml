@@ -43,8 +43,8 @@ services:
       - "3000:3000"
     env_file: .env
     environment:
-      NEXT_PUBLIC_SIM_URL: "http://localhost:8000"
-      NEXT_PUBLIC_MP_URL:  "ws://localhost:8001"
+      SIM_INTERNAL_URL: "http://sim-engine:8000"
+      MP_INTERNAL_URL: "http://multiplayer:8001"
       NEXT_PUBLIC_APP_URL: "http://localhost:3000"
     volumes:
       - ./frontend:/app

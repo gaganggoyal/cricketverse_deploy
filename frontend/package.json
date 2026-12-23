@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
+    "postbuild": "node tests/check-service-origins.cjs",
     "start": "next start",
     "lint": "next lint",
     "test": "node --import tsx --test tests/*.test.cjs",

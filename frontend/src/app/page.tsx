@@ -63,7 +63,7 @@ export default function Home() {
           {title:'Daily challenge', sub:'Chase 12 off 6', href:''},
           {title:'Custom match', sub:'Build your XI', href:'/setup'},
           {title:'Tournament', sub:'Play for the cup', href:'/tournament'},
-          {title:'Multiplayer', sub:'Challenge a friend', href:'/multiplayer'},
+          {title:'Multiplayer', sub:'Watch with a friend', href:'/multiplayer'},
         ].map(({title,sub,href},i) => <button className="qc-mode" key={title} onClick={() => router.push(href || daily())}>
           <span aria-hidden className={'qc-tile tile'+i}/>
           <span className="qc-mode-text"><strong>{title}</strong><span>{sub}</span></span><ChevronRight size={20}/>

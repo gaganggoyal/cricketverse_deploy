@@ -1,7 +1,7 @@
 {
-  "name": "QuickCric — AI Cricket Match Simulator",
+  "name": "QuickCric — Cricket Match Simulator",
   "short_name": "QuickCric",
-  "description": "Build any cricket match and watch it live in 3D — every ball simulated from real career stats.",
+  "description": "Choose your teams, set tactics and watch a simulated cricket match with ball-by-ball commentary.",
   "id": "/",
   "start_url": "/",
   "scope": "/",

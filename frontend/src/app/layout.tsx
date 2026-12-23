@@ -18,12 +18,12 @@ export const metadata: Metadata = {
   metadataBase: new URL(APP_URL),
   title: { default: 'QuickCric — Cricket Match Simulator', template: '%s | QuickCric' },
   description: APP_DESC,
-  keywords: ['cricket simulator','AI cricket','fantasy cricket','T20 cricket','Virat Kohli','IPL simulator'],
+  keywords: ['cricket simulator', 'T20 cricket', 'cricket match replays', 'cricket tactics'],
   openGraph: {
     type: 'website', siteName: 'QuickCric', title: 'QuickCric — Cricket Match Simulator',
     description: APP_DESC, images: [{ url: `${APP_URL}/arena/hero.webp`,  }],
   },
-  twitter: { card: 'summary_large_image', creator: '@cricketverse', images: [`${APP_URL}/arena/hero.webp`] },
+  twitter: { card: 'summary_large_image', images: [`${APP_URL}/arena/hero.webp`] },
   robots: { index: true, follow: true },
   manifest: '/manifest.json',
   icons: { icon: '/icons/icon-32.png', apple: '/icons/icon-180.png' },
@@ -41,7 +41,7 @@ const jsonLd = {
   '@context': 'https://schema.org', '@type': 'WebApplication',
   name: 'QuickCric', url: APP_URL, description: APP_DESC,
   applicationCategory: 'SportsApplication',
-  offers: { '@type': 'AggregateOffer', lowPrice: '0', highPrice: '799', priceCurrency: 'INR' },
+  offers: { '@type': 'Offer', price: '0', priceCurrency: 'INR' },
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

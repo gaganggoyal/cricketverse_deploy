@@ -9,8 +9,6 @@
   "env": {
     "NEXT_PUBLIC_SUPABASE_URL":      "@supabase_url",
     "NEXT_PUBLIC_SUPABASE_ANON_KEY": "@supabase_anon_key",
-    "NEXT_PUBLIC_SIM_URL":           "@sim_url",
-    "NEXT_PUBLIC_MP_URL":            "@mp_url",
     "NEXT_PUBLIC_APP_URL":           "@app_url",
     "STRIPE_SECRET_KEY":             "@stripe_secret_key",
     "STRIPE_WEBHOOK_SECRET":         "@stripe_webhook_secret",

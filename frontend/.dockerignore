@@ -8,3 +8,4 @@ out
 .env.*
 .npmrc
 .DS_Store
+archive

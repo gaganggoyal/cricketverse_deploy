@@ -47,8 +47,6 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        NEXT_PUBLIC_SIM_URL:           ${NEXT_PUBLIC_SIM_URL}
-        NEXT_PUBLIC_MP_URL:            ${NEXT_PUBLIC_MP_URL}
         NEXT_PUBLIC_APP_URL:           ${NEXT_PUBLIC_APP_URL}
         NEXT_PUBLIC_ADSENSE_CLIENT:    ${NEXT_PUBLIC_ADSENSE_CLIENT:-}
         NEXT_PUBLIC_ADSENSE_SLOT:      ${NEXT_PUBLIC_ADSENSE_SLOT:-}
@@ -57,6 +55,8 @@ services:
     # bundle, and no database credential appears among them. The browser
     # bundle now ships no key of any kind.
     env_file: .env
+    environment:
+      SIM_INTERNAL_URL: http://sim-engine:8000
     volumes:
       - /var/run/mysqld/mysqld.sock:/var/run/mysqld/mysqld.sock
     restart: unless-stopped

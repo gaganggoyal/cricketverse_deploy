@@ -18,7 +18,7 @@ from urllib.request import Request
 import websockets
 
 import check_room
-from check_preview import DEFAULT_PORT, LIVE, add_preview_port, client
+from check_preview import DEFAULT_PORT, LIVE, add_preview_port, check_redirects, client
 
 ROOT = Path(__file__).resolve().parents[2]
 CADDYFILE = ROOT / "deployment/vps/Caddyfile"
@@ -99,6 +99,9 @@ async def check(port=None, *, live=False):
                 raise
             await asyncio.sleep(0.25)
     print("Caddy routed the frontend, simulation health and open-room requests")
+
+    if not live:
+        check_redirects(origin)
 
     pair = check_room.quick_setup()
     match_id = str(uuid.uuid4())

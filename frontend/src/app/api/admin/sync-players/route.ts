@@ -11,9 +11,10 @@ export async function POST(req: NextRequest) {
 
   // Trigger sync on sim engine
   try {
-    const simUrl = process.env.NEXT_PUBLIC_SIM_URL ?? 'http://localhost:8000'
+    const simUrl = process.env.SIM_INTERNAL_URL || 'http://127.0.0.1:8000'
     const res    = await fetch(`${simUrl}/admin/sync-players`, {
       method:  'POST',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json',
                  'X-Admin-Key': process.env.ADMIN_SECRET_KEY ?? '' },
     })

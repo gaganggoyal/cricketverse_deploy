@@ -12,10 +12,8 @@ const NAV_LINKS = [
   { href: '/setup',        label: 'Play',        icon: '🏏' },
   { href: '/leaderboard',  label: 'Leaders',     icon: '🏆' },
   { href: '/multiplayer',  label: 'Versus',      icon: '⚔️' },
-  { href: '/fantasy',      label: 'Fantasy',     icon: '🧙' },
   { href: '/tournament',   label: 'Tournament',  icon: '🥇' },
-  { href: '/coach',        label: 'Coach',       icon: '🎯' },
-  { href: '/analytics',    label: 'Stats',       icon: '📊' },
+  { href: '/matches',      label: 'History',     icon: '📊' },
 ]
 
 export function GlobalNav({ transparent = false }: NavProps) {

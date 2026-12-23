@@ -3,7 +3,7 @@ import { useEffect, useRef, useCallback } from 'react'
 import { useLiveMatch } from '@/lib/store'
 import { WSMessage } from '@/types'
 
-const SIM_URL = process.env.NEXT_PUBLIC_SIM_URL ?? 'ws://localhost:8000'
+import { socketUrl } from '@/lib/socketUrl'
 
 export function useMatchWebSocket(matchId: string | null) {
   const ws = useRef<WebSocket | null>(null)
@@ -12,7 +12,7 @@ export function useMatchWebSocket(matchId: string | null) {
 
   const connect = useCallback(() => {
     if (!matchId) return
-    ws.current = new WebSocket(`${SIM_URL}/match/${matchId}/live`)
+    ws.current = new WebSocket(socketUrl('sim', matchId))
 
     ws.current.onopen = () => {
       console.log('[WS] connected to match', matchId)

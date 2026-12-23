@@ -1,19 +1,7 @@
 'use client'
-/**
- * QuickCric Admin Dashboard
- * ─────────────────────────────
- * Protected /admin route — requires a row in the admin_users table.
- * Features:
- *  - Real-time active matches monitor
- *  - User growth + revenue charts
- *  - Player data sync controls
- *  - System health checks
- *  - Feature flags
- */
-
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { getAdminOverview, searchPlayers } from '@/lib/api'
+import { getAdminOverview } from '@/lib/api'
 
 interface AdminStats {
   totalUsers:      number
@@ -22,7 +10,6 @@ interface AdminStats {
   matchesToday:    number
   proUsers:        number
   eliteUsers:      number
-  mrrUsd:          number
   avgMatchesPerUser: number
 }
 
@@ -33,56 +20,21 @@ interface SystemCheck {
   detail:  string
 }
 
-interface FeatureFlag {
-  key:     string
-  label:   string
-  enabled: boolean
-  desc:    string
-}
-
-const DEFAULT_FLAGS: FeatureFlag[] = [
-  { key: 'voice_commentary',  label: 'Voice Commentary',   enabled: true,  desc: 'Browser + ElevenLabs TTS on match page' },
-  { key: 'multiplayer',       label: 'Multiplayer Rooms',  enabled: true,  desc: '2-player real-time match rooms' },
-  { key: 'fantasy_cricket',   label: 'Fantasy XI',         enabled: true,  desc: 'Fantasy team builder + live points' },
-  { key: 'ai_coach',          label: 'AI Coach',           enabled: true,  desc: 'Claude-powered tactical assistant' },
-  { key: 'tournaments',       label: 'Tournaments',        enabled: true,  desc: 'Round robin / knockout mode' },
-  { key: 'share_replays',     label: 'Share Replays',      enabled: true,  desc: 'Public shareable match links' },
-  { key: 'odi_format',        label: 'ODI Format',         enabled: false, desc: 'Enable 50-over matches (Pro only)' },
-  { key: 'analytics_v2',      label: 'Analytics v2',       enabled: false, desc: 'Advanced shot chart + radar (beta)' },
-]
-
 export default function AdminPage() {
   const router    = useRouter()
   const [stats,   setStats]   = useState<AdminStats | null>(null)
   const [checks,  setChecks]  = useState<SystemCheck[]>([])
-  const [flags,   setFlags]   = useState<FeatureFlag[]>(DEFAULT_FLAGS)
   const [users,   setUsers]   = useState<any[]>([])
-  const [tab,     setTab]     = useState<'overview'|'users'|'system'|'flags'>('overview')
+  const [tab,     setTab]     = useState<'overview'|'users'|'system'>('overview')
   const [loading, setLoading] = useState(true)
   const [syncing, setSyncing] = useState(false)
   const [syncLog, setSyncLog] = useState('')
 
   useEffect(() => {
-    checkAdminAccess().then(ok => {
-      if (!ok) { router.replace('/dashboard'); return }
-      loadAll()
-    })
+    void loadAll()
   }, [])
 
-  // The real gate is server-side: /api/admin/* calls requireAdmin(), which
-  // checks the admin_users table. This only decides whether to render the
-  // page, so a non-admin who forces their way here gets 403s and no data.
-  // The old check ran entirely in the browser against a `plan` column and
-  // was trivially bypassable.
-  const checkAdminAccess = async () => {
-    try {
-      await getAdminOverview()
-      return true
-    } catch {
-      return false
-    }
-  }
-
+  // The overview endpoint requires an explicit admin grant.
   const loadAll = async () => {
     setLoading(true)
     try {
@@ -96,12 +48,14 @@ export default function AdminPage() {
         matchesToday:      totals.matches_today,
         proUsers:          totals.pro_users,
         eliteUsers:        totals.elite_users,
-        mrrUsd:            totals.pro_users * 3.49 + totals.elite_users * 9.49,
         avgMatchesPerUser: totals.total_users ? Math.round(totals.matches_total / totals.total_users * 10) / 10 : 0,
       })
       runHealthChecks()
     } catch (e) {
-      setStats(DEMO_STATS)
+      setStats(null)
+      setUsers([])
+      setChecks([])
+      if (e instanceof Error && 'status' in e && (e.status === 401 || e.status === 403)) router.replace('/dashboard')
     } finally {
       setLoading(false)
     }
@@ -110,20 +64,14 @@ export default function AdminPage() {
   const runHealthChecks = async () => {
     const results: SystemCheck[] = []
 
-    // MySQL, probed through the API rather than from the browser
-    const t0 = Date.now()
-    try {
-      await searchPlayers({ limit: 1 })
-      results.push({ name: 'MySQL', status: 'ok', latency: Date.now() - t0, detail: 'Connected & responding' })
-    } catch {
-      results.push({ name: 'MySQL', status: 'error', latency: Date.now() - t0, detail: 'Connection failed' })
-    }
-
+    // The protected overview query above already checked MySQL.
     // Sim engine
     const t1 = Date.now()
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_SIM_URL ?? 'http://localhost:8000'}/health`, { signal: AbortSignal.timeout(3000) })
+      const res = await fetch('/sim/health', { redirect: 'error', signal: AbortSignal.timeout(3000) })
+      if (!res.ok) throw new Error()
       const d   = await res.json()
+      if (!Number.isFinite(d.active_matches)) throw new Error()
       results.push({ name: 'Sim engine', status: 'ok', latency: Date.now() - t1, detail: `${d.active_matches ?? 0} active matches` })
     } catch {
       results.push({ name: 'Sim engine', status: 'warn', latency: Date.now() - t1, detail: 'Unreachable (may be starting)' })
@@ -132,14 +80,14 @@ export default function AdminPage() {
     // Multiplayer
     const t2 = Date.now()
     try {
-      const res = await fetch(`${process.env.NEXT_PUBLIC_MP_URL?.replace('ws','http') ?? 'http://localhost:8001'}/rooms/open`, { signal: AbortSignal.timeout(3000) })
-      results.push({ name: 'Multiplayer', status: 'ok', latency: Date.now() - t2, detail: `${(await res.json()).length} open rooms` })
+      const res = await fetch('/mp/rooms/open', { redirect: 'error', signal: AbortSignal.timeout(3000) })
+      const rooms = await res.json()
+      if (!res.ok || !Array.isArray(rooms)) throw new Error()
+      results.push({ name: 'Multiplayer', status: 'ok', latency: Date.now() - t2, detail: `${rooms.length} open rooms` })
     } catch {
       results.push({ name: 'Multiplayer', status: 'warn', latency: Date.now() - t2, detail: 'Unreachable' })
     }
 
-    results.push({ name: 'Stripe', status: 'ok', latency: 0, detail: 'Webhooks active' })
-    results.push({ name: 'Anthropic API', status: 'ok', latency: 0, detail: 'Key configured' })
     setChecks(results)
   }
 
@@ -155,11 +103,6 @@ export default function AdminPage() {
     } finally {
       setSyncing(false)
     }
-  }
-
-  const toggleFlag = (key: string) => {
-    setFlags(f => f.map(x => x.key === key ? { ...x, enabled: !x.enabled } : x))
-    // In production: persist to the feature_flags table
   }
 
   const statusDot = (s: SystemCheck['status']) =>
@@ -185,6 +128,7 @@ export default function AdminPage() {
         </button>
       </div>
 
+      {!stats && <p role="alert">Could not load the admin overview. Refresh to try again.</p>}
       {/* KPI bar */}
       {stats && (
         <div className="grid grid-cols-4 gap-2 mb-5">
@@ -192,7 +136,7 @@ export default function AdminPage() {
             { val: stats.totalUsers, lbl: 'Total users' },
             { val: stats.activeToday, lbl: 'Active today' },
             { val: stats.matchesToday, lbl: 'Matches today' },
-            { val: `$${stats.mrrUsd.toFixed(0)}`, lbl: 'MRR (USD)' },
+            { val: stats.avgMatchesPerUser, lbl: 'Matches per user' },
           ].map(({ val, lbl }) => (
             <div key={lbl} className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 text-center">
               <div className="font-mono text-lg font-medium text-[var(--gold)]">{val}</div>
@@ -204,7 +148,7 @@ export default function AdminPage() {
 
       {/* Tabs */}
       <div className="flex gap-2 mb-4">
-        {(['overview','users','system','flags'] as const).map(t => (
+        {(['overview','users','system'] as const).map(t => (
           <button key={t} onClick={() => setTab(t)}
             className={`flex-1 py-1.5 text-xs rounded-lg border capitalize transition-all ${tab === t ? 'border-[var(--gold)] text-[var(--gold)] bg-[rgba(22,115,199,0.08)]' : 'border-[var(--border)] text-[var(--muted)]'}`}>
             {t}
@@ -265,7 +209,7 @@ export default function AdminPage() {
       )}
 
       {/* ── USERS ─────────────────────────────────────────── */}
-      {tab === 'users' && (
+      {stats && tab === 'users' && (
         <div className="space-y-2">
           {users.slice(0, 20).map(u => (
             <div key={u.id} className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-3 flex items-center gap-3">
@@ -287,7 +231,7 @@ export default function AdminPage() {
       )}
 
       {/* ── SYSTEM ─────────────────────────────────────────── */}
-      {tab === 'system' && (
+      {stats && tab === 'system' && (
         <div className="space-y-3">
           {checks.map(c => (
             <div key={c.name} className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex items-center gap-3">
@@ -310,29 +254,6 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* ── FEATURE FLAGS ─────────────────────────────────── */}
-      {tab === 'flags' && (
-        <div className="space-y-2">
-          {flags.map(f => (
-            <div key={f.key} className="bg-[var(--card)] border border-[var(--border)] rounded-xl p-4 flex items-center gap-3">
-              <div className="flex-1">
-                <div className="text-sm font-medium text-[var(--cream)]">{f.label}</div>
-                <div className="text-[10px] text-[var(--muted)]">{f.desc}</div>
-                <div className="text-[9px] text-[var(--muted)] mt-0.5 font-mono">{f.key}</div>
-              </div>
-              <button onClick={() => toggleFlag(f.key)}
-                className={`w-11 h-6 rounded-full transition-colors relative flex-shrink-0 ${f.enabled ? 'bg-[var(--gold)]' : 'bg-[var(--border)]'}`}>
-                <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${f.enabled ? 'translate-x-5' : 'translate-x-0.5'}`} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   )
-}
-
-const DEMO_STATS: AdminStats = {
-  totalUsers: 847, activeToday: 124, matchesTotal: 3241, matchesToday: 89,
-  proUsers: 142, eliteUsers: 38, mrrUsd: 142 * 3.49 + 38 * 9.49, avgMatchesPerUser: 3.8,
 }

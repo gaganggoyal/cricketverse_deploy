@@ -7,7 +7,7 @@ from http.client import HTTPSConnection
 from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, unquote, urlsplit
+from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 FRONTEND = Path(__file__).resolve().parents[2] / "frontend"
@@ -17,7 +17,7 @@ PAGES = [
     "/", "/setup", "/setup/teams", "/setup/captain", "/setup/batting-order",
     "/setup/bowling-overs", "/setup/bowling-order", "/setup/toss", "/setup/review",
     "/match/showcase", "/match/showcase?view=players", "/matches", "/tournament",
-    "/multiplayer", "/studio", "/privacy", "/auth/login", "/result/probe",
+    "/multiplayer", "/studio", "/terms", "/privacy", "/auth/login", "/result/probe",
 ]
 
 
@@ -50,6 +50,35 @@ def add_preview_port(group):
                        help="local frontend port on 127.0.0.1 (default: %(default)s)")
 
 
+RETIRED = {
+    "/billing": "/", "/referral": "/", "/watch": "/match/showcase",
+    "/analytics": "/matches", "/fantasy": "/setup", "/coach": "/setup",
+}
+
+
+def check_redirects(origin, *, forwarded=False):
+    # Connect only to origin. A simulated HTTPS hostname exercises proxy
+    # routing on loopback without making DNS or network requests to that host.
+    public = "https://preview.example.invalid" if forwarded else origin
+    headers = {"Host": urlsplit(public).netloc, "X-Forwarded-Proto": "https"} if forwarded else {}
+    expected = {**RETIRED, "/dashboard": "/auth/login", "/leaderboard": "/auth/login"}
+    for path, destination in expected.items():
+        for method in ("GET", "HEAD"):
+            try:
+                req = Request(origin + path, method=method, headers=headers)
+                with client.open(req, timeout=10) as response:
+                    raise AssertionError((path, method, "missing redirect", response.status))
+            except HTTPError as redirect:
+                with redirect:
+                    assert redirect.code == 307, (path, method, redirect.code)
+                    target = urlsplit(urljoin(public, redirect.headers["Location"]))
+                    assert target[:2] == urlsplit(public)[:2], (path, method, target)
+                    assert target.path == destination, (path, method, target)
+                    query = {"redirect": [path]} if destination == "/auth/login" else {}
+                    assert parse_qs(target.query) == query, (path, method, target)
+    print(f"Passed GET and HEAD redirects for {len(expected)} routes on {public}")
+
+
 def check(live=False, *, port=DEFAULT_PORT):
     # Reuse a single TLS connection for the hundreds of sequential asset checks.
     connection = HTTPSConnection(urlsplit(LIVE).hostname, timeout=15) if live else None
@@ -76,6 +105,10 @@ def check(live=False, *, port=DEFAULT_PORT):
 
     try:
         check_routes(get, live)
+        origin = LIVE if live else f"http://127.0.0.1:{port}"
+        check_redirects(origin)
+        if not live:
+            check_redirects(origin, forwarded=True)
     finally:
         if connection:
             connection.close()
@@ -118,17 +151,23 @@ def check_routes(get, live):
     assets.paths.update(calls)
     print(f"Checking {len(assets.paths)} resources, including {sum(p.endswith('.mp3') for p in assets.paths)} audio ranges")
     for path in sorted(assets.paths):
-        _, headers = get(path)
+        body, headers = get(path)
+        if path.endswith(".js") and not live:
+            for address in (b"quickcric.online/mp", b"quickcric.online/sim"):
+                assert address not in body, (path, "embedded live service", address)
         assert headers.get_content_type() != "text/html", path
-    try:
-        get("/dashboard")
-    except HTTPError as redirect:
-        with redirect:
-            assert redirect.code == 307
-            target = urlsplit(redirect.headers["Location"])
-            assert target.path == "/auth/login" and parse_qs(target.query) == {"redirect": ["/dashboard"]}
-    else:
-        raise AssertionError("Missing guest dashboard redirect")
+    for path in ["/result", "/player", "/share", "/match3d.html", "/this-page-does-not-exist"]:
+        try:
+            get(path)
+        except HTTPError as error:
+            with error:
+                assert error.code == 404 and b"Page not found" in error.read(), path
+        else:
+            raise AssertionError(("Missing 404", path))
+    sitemap = get("/sitemap.xml")[0]
+    for path in RETIRED:
+        assert (LIVE + path + "</loc>").encode() not in sitemap, path
+    assert b"/terms</loc>" in sitemap
     assert json.loads(get("/api/auth/me")[0])["user"] is None
     try:
         get("/api/match-history")
@@ -144,7 +183,7 @@ def check_routes(get, live):
         if path.startswith("/api/players"):
             assert len(rows) == 11
         print(path, len(rows), headers.get("X-QuickCric-Source", "database"))
-    print(f"Passed {len(PAGES)} pages, dashboard redirect, {len(assets.paths)} resources and 4 guest API checks")
+    print(f"Passed {len(PAGES)} pages, 5 missing pages, sitemap, {len(assets.paths)} resources and 4 guest API checks")
 
 
 if __name__ == "__main__":

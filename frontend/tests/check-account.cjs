@@ -25,6 +25,19 @@ function scorecard(seed) {
 async function exercise(origin, db) {
   const http = global.fetch
   let cookie = '', loseAck = false
+  async function account(signedIn) {
+    for (const path of ['/dashboard', '/leaderboard']) {
+      const response = await http(origin + path, { headers: {cookie}, redirect: 'manual', signal: AbortSignal.timeout(10000) })
+      assert.equal(response.status, signedIn ? 200 : 307, path)
+      if (!signedIn) {
+        const target = new URL(response.headers.get('location'), origin)
+        assert.equal(target.origin, origin)
+        assert.equal(target.pathname, '/auth/login')
+        assert.equal(target.searchParams.get('redirect'), path)
+      }
+      await response.text()
+    }
+  }
   const data = new Map()
   global.window = {}
   global.localStorage = {
@@ -50,8 +63,13 @@ async function exercise(origin, db) {
   const password = randomUUID()
   const guest = scorecard(1), saved = scorecard(2), retry = scorecard(3)
   assert.equal((await fetch(path)).status, 401)
+  await account(false)
   await saveMatch(guest)
   const first = await auth.signUp(email, password)
+  await account(true)
+  const checkout = await fetch('/api/stripe/checkout', {method:'POST', body:JSON.stringify({plan:'pro'})})
+  assert.equal(checkout.status, 410)
+  assert.match((await checkout.json()).error, /checkout is closed/i)
   assert.deepEqual(await getMatchHistory(), { matches:[guest], retry:false })
   await saveMatch(saved)
   assert.equal(data.has('quickcric_matches'), false)
@@ -61,6 +79,7 @@ async function exercise(origin, db) {
   assert.equal(JSON.parse(data.get('quickcric_matches'))[0].pendingAccount, first.id)
   loseAck = false
   await auth.signOut()
+  await account(false)
   assert.equal((await fetch(path)).status, 401)
   assert.deepEqual(await getMatchHistory(), { matches:[], retry:false })
 
@@ -83,6 +102,7 @@ async function exercise(origin, db) {
 
   await auth.signOut()
   await auth.signIn(email, password)
+  await account(true)
   const expected = { matches:[retry, saved, guest], retry:false }
   assert.deepEqual(await getMatchHistory(), expected)
   assert.equal(data.has('quickcric_matches'), false)
@@ -95,7 +115,7 @@ async function exercise(origin, db) {
   assert.equal(recent.matches.length, 10)
   assert.ok(recent.matches.every(m => m.id !== saved.id))
   assert.deepEqual(await getMatchHistory(undefined, saved.id), {matches:[saved], retry:false})
-  console.log('Passed guest adoption, save, lost acknowledgement, retry, re-login, both innings, archived lookup, account isolation, rollback and admin grants')
+  console.log('Passed account redirects, closed checkout, guest adoption, save, lost acknowledgement, retry, re-login, both innings, archived lookup, account isolation, rollback and admin grants')
 }
 
 async function main() {
