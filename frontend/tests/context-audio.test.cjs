@@ -25,6 +25,25 @@ function device(t) {
   return {booth,read,calls,errors}
 }
 
+test('device commentary prefers a matching voice and keeps playback alive when speech fails',t=>{
+  const {booth,read,calls,errors}=device(t)
+  const synth=window.speechSynthesis
+  const hindi={lang:'hi_IN'}
+  synth.getVoices=()=>[{lang:'en-US'},{lang:'hi'},hindi]
+  read('hi','level')
+  assert.equal(calls[0].voice,hindi)
+  booth.say('pa','level')
+  assert.match(errors.pop(),/Punjabi/)
+  assert.equal(calls.length,1)
+  synth.getVoices=()=>[]
+  read('pa','level')
+  synth.cancel=()=>{throw Error('Voice disconnected')}
+  synth.speak=synth.cancel
+  booth.say('hi','level')
+  assert.match(errors.pop(),/Hindi/)
+  assert.deepEqual(errors,[])
+})
+
 test('Hindi and Punjabi use the scored dismissal or milestone before the number of runs',t=>{
   const {read,errors}=device(t)
   const single={outcome:'1',variant:0}

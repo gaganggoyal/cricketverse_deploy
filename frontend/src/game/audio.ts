@@ -155,7 +155,9 @@ export class Booth {
     this.audio?.pause()
     if(this.objectURL)URL.revokeObjectURL(this.objectURL)
     this.objectURL=undefined
-    if(this.spoken) window.speechSynthesis?.cancel()
+    if(this.spoken){
+      try { window.speechSynthesis?.cancel() } catch { /* Device speech service disconnected. */ }
+    }
     this.spoken=false
   }
   mute() {
@@ -208,17 +210,30 @@ export class Booth {
     }
     const text=deviceLine(lang,call,event)
     if(!text) return
-    const utterance=new SpeechSynthesisUtterance(text)
-    utterance.volume=this.commentary
-    utterance.rate=speed>1?1.22:1
-    utterance.lang=lang+'-IN'
-    utterance.onend=()=>{if(generation===this.generation)this.spoken=false}
-    utterance.onerror=()=>{
+    const failed=()=>{
       if(generation!==this.generation)return
       this.spoken=false
-      this.error('Check the language voices installed on this device.')
+      this.error('Check the '+(lang==='hi'?'Hindi':'Punjabi')+' voice on this device. English audio is built in.')
     }
-    this.spoken=true
-    window.speechSynthesis.speak(utterance)
+    try {
+      const synth=window.speechSynthesis
+      const utterance=new SpeechSynthesisUtterance(text)
+      utterance.volume=this.commentary
+      utterance.rate=speed>1?1.22:1
+      utterance.lang=lang+'-IN'
+      // Some engines read an unsupported script with their default voice.
+      // An empty list is normal while the device is discovering voices.
+      const voices=synth.getVoices?.()??[]
+      if(voices.length){
+        const candidates=voices.filter(v=>v.lang.toLowerCase().split(/[-_]/)[0]===lang)
+        const voice=candidates.find(v=>v.lang.replace('_','-').toLowerCase()===lang+'-in')??candidates[0]
+        if(!voice)return failed()
+        utterance.voice=voice
+      }
+      utterance.onend=()=>{if(generation===this.generation)this.spoken=false}
+      utterance.onerror=failed
+      this.spoken=true
+      synth.speak(utterance)
+    } catch { failed() }
   }
 }

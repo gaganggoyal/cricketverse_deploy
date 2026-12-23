@@ -342,6 +342,28 @@ test('only the Player close-up moves the result below the face and offers a reac
   }
 })
 
+test('Punjabi calls the actual last-ball play for each showcase finish',t=>{
+  const spoken=[]
+  global.SpeechSynthesisUtterance=class {constructor(text){this.text=text}}
+  window.speechSynthesis={speak(line){spoken.push(line)},cancel(){}}
+  t.after(()=>{
+    delete global.SpeechSynthesisUtterance
+    delete window.speechSynthesis
+  })
+  for(const [ending,line] of [['win',/ਛੱਕਾ/],['catch',/ਕੈਚ/],['saved',/ਬਾਊਂਡਰੀ ਬਚਾ ਲਈ/]]){
+    let game=showcase(ending)
+    for(let i=0;i<5;i++)game=bowl(game)
+    const {click,view,unmount}=mount(game)
+    try{
+      act(()=>view.root.findByProps({'aria-label':'Commentary language'}).props.onChange({target:{value:'pa'}}))
+      click('Next ball')
+      act(()=>tick(performance.now()+15000))
+      assert.equal(spoken.at(-1).lang,'pa-IN')
+      assert.match(spoken.at(-1).text,line)
+    }finally{unmount()}
+  }
+})
+
 test('TV plays each final-over ending to completion and the extra angle never duplicates a call',()=>{
   const realTimer=global.setTimeout
   let between

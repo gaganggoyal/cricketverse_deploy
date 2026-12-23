@@ -226,8 +226,8 @@ export function Arena({initial,navigate}:{initial:Game;navigate:(url:string)=>vo
       const callAt=callTime(clip.e)
       if(sound&&!clip.alternate&&prev<callAt&&p>=callAt) {
         const r=clip.next&&result(clip.next)
-        if(r&&!(clip.e.cue&&(lang==='en'||lang==='hi'))) booth.current?.say(lang,!r.side?'tie':r.side===clip.frame.side?'finish':'defend')
-        else if(clip.duration>1500||clip.e.runs>=4||clip.e.is_wicket)
+        if(r&&!clip.e.cue) booth.current?.say(lang,!r.side?'tie':r.side===clip.frame.side?'finish':'defend')
+        else if(r||clip.duration>1500||clip.e.runs>=4||clip.e.is_wicket)
           booth.current?.say(lang,clip.e.call,clip.e,timing(clip.e)/clip.duration)
       }
       if(fraction<1)handle=requestAnimationFrame(run)
