@@ -298,35 +298,17 @@ export function chances(g: Game): [Outcome, number][] {
   return [...weights.map(([o, w]): [Outcome, number] => [o, w * Math.min(1, .93 / mass)]), ['0', 1 - Math.min(.93, mass)]]
 }
 
-
-// Randomness is confined to the delivery. Watching it twice never rolls again.
-export function bowl(g: Game, draw?: () => number): Game {
-  if (g.state !== 'playing') return g
-  let seed = g.seed
-  const random = draw ?? (() => {
-    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
-    return seed / 4294967296
-  })
-  function pick<T>(items: T[]) { return items[Math.floor(random() * items.length)] }
-  const prev = current(g), m = g.setup, b = nextBowler(g)
+// The same scoring rules apply to live play and checking a saved journal.
+// This step never draws a new outcome or changes the recorded deliveries.
+export function scoreDelivery(m: MatchSetup, prev: Frame, bowler: string, outcome: Outcome, dismissal?: string) {
   const f: Frame = { ...prev, bowling: prev.bowling.slice(), batting: prev.batting.slice(), extras: { ...prev.extras } }
   const bat = { ...f.batting[f.striker] }
   f.batting[f.striker] = bat
-  let dice = random()
-  const shot=take(g,f.balls)
-  const outcome = shot?.outcome ?? chances(g).find(([,weight]) => (dice -= weight) < 0)?.[0] ?? '0'
   const extra = outcome in f.extras, valid = legal(outcome), out = outcome === 'W'
   const runs = extra ? 1 : out ? 0 : Number(outcome)
-  const spin = b.bowl_type === 'Spin'
-  const dismissal = !out ? undefined : shot?.wicket ?? (f.freeHit ? 'Run out' as const :
-    pick(['Caught','Caught','Caught','Caught','Caught','Bowled','Bowled','LBW',spin ? 'Stumped' : 'Caught','Run out'] as const satisfies (keyof typeof lines)[]))
-  const type = shot?.type ?? (g.tactics.length === 'Auto'
-    ? pick(spin ? ['Arm ball','Leg break','Flighted','Slider'] : ['Seam up','Outswing','Yorker','Short','Full','Change-up'])
-    : g.tactics.length)
-  const speed = shot?.speed ?? Math.floor((spin ? 78 : b.bowl_type === 'Fast' ? 134 : 118) + random() * 13 - (type === 'Change-up' ? (spin ? 8 : 18) : 0))
   const over = Math.floor(f.balls / 6), ball = f.balls % 6 + 1
-  const index = f.bowling.findIndex(p => p.name === b.name)
-  const fig = { ...(f.bowling[index] ?? { name: b.name, overs: '0.0', runs: 0, wickets: 0, economy: 0 }) }
+  const index = f.bowling.findIndex(p => p.name === bowler)
+  const fig = { ...(f.bowling[index] ?? { name: bowler, overs: '0.0', runs: 0, wickets: 0, economy: 0 }) }
   const [ov, rem] = fig.overs.split('.').map(Number)
   const delivered = ov * 6 + rem + Number(valid)
   fig.overs = overs(delivered)
@@ -354,6 +336,31 @@ export function bowl(g: Game, draw?: () => number): Game {
     }
   }
   if (!done && valid && (runs % 2 === 1) !== (ball === 6)) [f.striker, f.partner] = [f.partner, f.striker]
+  return { f, bat, fig, extra, runs, over, ball, delivered, done }
+}
+
+// Randomness is confined to the delivery. Watching it twice never rolls again.
+export function bowl(g: Game, draw?: () => number): Game {
+  if (g.state !== 'playing') return g
+  let seed = g.seed
+  const random = draw ?? (() => {
+    seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+    return seed / 4294967296
+  })
+  function pick<T>(items: T[]) { return items[Math.floor(random() * items.length)] }
+  const prev = current(g), m = g.setup, b = nextBowler(g)
+  let dice = random()
+  const shot=take(g,prev.balls)
+  const outcome = shot?.outcome ?? chances(g).find(([,weight]) => (dice -= weight) < 0)?.[0] ?? '0'
+  const out = outcome === 'W'
+  const spin = b.bowl_type === 'Spin'
+  const dismissal = !out ? undefined : shot?.wicket ?? (prev.freeHit ? 'Run out' as const :
+    pick(['Caught','Caught','Caught','Caught','Caught','Bowled','Bowled','LBW',spin ? 'Stumped' : 'Caught','Run out'] as const satisfies (keyof typeof lines)[]))
+  const type = shot?.type ?? (g.tactics.length === 'Auto'
+    ? pick(spin ? ['Arm ball','Leg break','Flighted','Slider'] : ['Seam up','Outswing','Yorker','Short','Full','Change-up'])
+    : g.tactics.length)
+  const speed = shot?.speed ?? Math.floor((spin ? 78 : b.bowl_type === 'Fast' ? 134 : 118) + random() * 13 - (type === 'Change-up' ? (spin ? 8 : 18) : 0))
+  const { f, bat, fig, extra, runs, over, ball, delivered, done } = scoreDelivery(m, prev, b.name, outcome, dismissal)
 
   let call: keyof typeof lines = dismissal ?? (outcome === 'W' ? 'Caught' : outcome)
   if (out && !shot && g.mode !== 'daily' && f.wickets === 1 && over === 0 && ball <= 3) call = 'first'

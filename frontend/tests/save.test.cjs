@@ -1,6 +1,6 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
-const { createGame, quickSetup, advance, bowl, current, startChase } = require('../src/game/engine')
+const { createGame, quickSetup, advance, bowl, current, startChase, options, setBowler } = require('../src/game/engine')
 const { persisted, remember } = require('../src/game/save')
 const data = new Map()
 const prefix = 'quickcric.tv.'
@@ -72,6 +72,16 @@ test('a broken replay, target or score is ignored without deleting the underlyin
     f=>{f.events[0].ball=7},
     f=>{f.target++},
     f=>{f.partner=f.striker},
+    f=>{f.batting[0].runs+=100},
+    f=>{f.bowling[0].wickets++},
+    f=>{f.extras.NB++},
+    f=>{f.freeHit=!f.freeHit},
+    f=>{f.events[0].outcome='W';f.events[0].is_wicket=false},
+    f=>{f.events[0].free_hit=true},
+    f=>{f.events[0].bowler='Wrong bowler'},
+    f=>{f.events[0].batter=f.events[0].non_striker},
+    f=>{f.schedule[2]=f.schedule[1]},
+    f=>{f.schedule.reverse()},
   ]){
     const g=JSON.parse(JSON.stringify(chase))
     corrupt(current(g))
@@ -79,6 +89,42 @@ test('a broken replay, target or score is ignored without deleting the underlyin
     assert.equal(persisted(g.id),null)
     assert.equal(persisted().id,good.id)
     assert.equal(data.get(prefix+g.id),JSON.stringify(g))
+  }
+})
+
+test('an invalid second attack cannot strand the player at the innings break',()=>{
+  data.clear()
+  const good=game('usable')
+  remember(good)
+  const interval=advance(game('invalid'),'innings')
+  for(const damage of [
+    m=>{m.bowling_plan_a=[{player_id:m.team_a[0].id,overs:1}]},
+    m=>{m.batting_order_b[1]=m.batting_order_b[0]},
+    m=>{m.keeper_b=m.team_b.find(p=>p.id===current(interval).schedule[0])},
+  ]){
+    const bad=structuredClone(interval)
+    damage(bad.setup)
+    assert.ok(remember(bad))
+    assert.equal(persisted(bad.id),null)
+    assert.equal(persisted().id,good.id)
+    assert.equal(data.get(prefix+bad.id),JSON.stringify(bad))
+  }
+})
+
+test('a changed opening bowler and free hit through extras survive a reload without rolling again',()=>{
+  data.clear()
+  for(const mode of ['daily','match']){
+    const g=createGame(quickSetup(),mode,83,mode)
+    const alternative=options(g).find(p=>p.id!==current(g).schedule[0])
+    const switched=setBowler(g,alternative.id)
+    let saved=bowl(switched,()=>.033)
+    saved=bowl(saved,()=>.001)
+    assert.deepEqual(current(saved).events.map(e=>e.outcome),['NB','WD'])
+    assert.equal(current(saved).freeHit,true)
+    assert.ok(remember(saved))
+    const loaded=persisted(saved.id)
+    assert.deepEqual(loaded,JSON.parse(JSON.stringify(saved)))
+    assert.deepEqual(bowl(loaded),bowl(JSON.parse(JSON.stringify(saved))))
   }
 })
 

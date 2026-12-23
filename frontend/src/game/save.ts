@@ -1,6 +1,6 @@
 import { v4 as uuid } from 'uuid'
 import { computePlayerOfMatch, type InningsCard, type SavedMatch } from '@/lib/matchHistory'
-import { batting, createGame, current, formats, legal, opposite, overs, team, quickSetup, result, type Frame, type Game, type Mode } from './engine'
+import { batting, createGame, current, formats, opposite, team, quickSetup, result, scoreDelivery, startChase, type Frame, type Game, type Mode } from './engine'
 import { loadCup } from './cup'
 import type { MatchSetup } from '@/types'
 
@@ -26,28 +26,55 @@ function recentIds(): string[] {
   return ids
 }
 
-// Check the journal without simulating again. Old games retain their decisions
+function sameStats<T extends object>(expected: T, saved: T) {
+  return !!saved && (Object.keys(expected) as (keyof T)[]).every(key => expected[key] === saved[key])
+}
+
+function sameRows<T extends object>(expected: T[], saved: T[]) {
+  return Array.isArray(saved) && expected.length === saved.length &&
+    expected.every((row, i) => sameStats(row, saved[i]))
+}
+
+// Rebuild the card from recorded outcomes. Old games retain their decisions
 // even when the current engine would produce a different shot from the seed.
-function consistentFrame(f: Frame, limit: number) {
-  if (!Array.isArray(f.events) || !Array.isArray(f.batting)
-    || f.striker === f.partner || typeof f.teamName !== 'string'
-    || !f.batting[f.striker] || !f.batting[f.partner]
-    || !f.batting.every(row => typeof row.name === 'string' && Number.isInteger(row.runs) && Number.isInteger(row.balls))
-    || !f.extras || !Array.isArray(f.bowling)
-    || f.bowling.some(b => !b.name || typeof b.overs !== 'string' || !Number.isFinite(b.economy))) return false
-  let balls = 0, score = 0, wickets = 0
-  for (const e of f.events) {
-    if (e.over !== Math.floor(balls / 6) || e.ball !== balls % 6 + 1 || balls >= limit * 6
-      || wickets >= 10 || (f.target && score >= f.target) || !e.batter || !e.bowler
+function consistentFrame(m: MatchSetup, opening: Frame, saved: Frame) {
+  if (saved.side !== opening.side || saved.teamName !== opening.teamName || saved.target !== opening.target
+    || !Array.isArray(saved.events) || !Array.isArray(saved.schedule) || saved.schedule.length !== m.total_overs) return false
+  // A captain may reorder the attack. Only an explicitly selected keeper
+  // rules out an older schedule that predates the keeper picker.
+  const attack = opposite(saved.side)
+  const keeper = attack === 'A' ? m.keeper_a : m.keeper_b
+  const plan = attack === 'A' ? m.bowling_plan_a : m.bowling_plan_b
+  const players = new Map(team(m, attack).map(p => [p.id, p.name]))
+  const allocated = new Map<string, number>()
+  for (let i = 0; i < saved.schedule.length; i++) {
+    const id = saved.schedule[i]
+    const count = (allocated.get(id) ?? 0) + 1
+    if (!players.has(id) || id === keeper?.id || id === saved.schedule[i - 1] ||
+      count > Math.ceil(m.total_overs / 5)) return false
+    allocated.set(id, count)
+  }
+  if (plan?.length && m.total_overs > 1 && plan.some(p => (allocated.get(p.player_id) ?? 0) !== p.overs)) return false
+
+  let card = opening, done = false
+  for (const e of saved.events) {
+    const out = e.outcome === 'W'
+    if (done || e.batter !== card.batting[card.striker].name || e.non_striker !== card.batting[card.partner].name
+      || e.bowler !== players.get(saved.schedule[e.over]) || e.free_hit !== card.freeHit
       || !Number.isFinite(e.landing?.x) || !Number.isFinite(e.landing?.z)
       || !['0','1','2','3','4','6','W','WD','NB','B','LB'].includes(e.outcome)
-      || !Number.isSafeInteger(e.runs) || e.runs < 0) return false
-    balls += Number(legal(e.outcome))
-    score += e.runs
-    wickets += Number(e.outcome === 'W')
-    if (e.score !== score || e.wickets !== wickets) return false
+      || e.is_wicket !== out || (out && card.freeHit && e.wicket_type !== 'Run out')
+      || (out ? !['Caught','Bowled','LBW','Run out','Stumped'].includes(e.wicket_type ?? '') : e.wicket_type != null)) return false
+    const next = scoreDelivery(m, card, e.bowler, e.outcome, e.wicket_type)
+    card = next.f
+    done = next.done
+    if (e.over !== next.over || e.ball !== next.ball || e.runs !== next.runs
+      || e.score !== card.score || e.wickets !== card.wickets) return false
   }
-  return f.score === score && f.wickets === wickets && f.balls === balls && f.overs === overs(balls)
+  return saved.score === card.score && saved.wickets === card.wickets && saved.balls === card.balls &&
+    saved.overs === card.overs && saved.freeHit === card.freeHit && saved.partnership === card.partnership &&
+    saved.striker === card.striker && saved.partner === card.partner && sameStats(card.extras, saved.extras) &&
+    sameRows(card.batting, saved.batting) && sameRows(card.bowling, saved.bowling)
 }
 
 // Only restore games that can supply a valid next bowler, batting pair and
@@ -63,20 +90,20 @@ function readGame(id: string): Game | null {
       || typeof m.team_a_name !== 'string' || typeof m.team_b_name !== 'string') return null
     for (const side of ['A','B'] as const) {
       const xi = team(m, side), order = batting(m, side)
-      if (xi.length !== 11 || order.length !== 11 || !xi.every(p => p.id && p.name)
-        || !order.every(p => xi.some(x => x.id === p.id))) return null
+      if (xi.length !== 11 || order.length !== 11 || new Set(order.map(p => p.id)).size !== 11
+        || !xi.every(p => p.id && p.name) || !order.every(p => xi.some(x => x.id === p.id && x.name === p.name))) return null
     }
-    for (const f of g.innings) {
-      if (!['A','B'].includes(f.side) || !consistentFrame(f, limit)
-        || !Array.isArray(f.schedule) || f.schedule.length !== limit
-        || !f.schedule.every(id => team(m, opposite(f.side)).some(p => p.id === id))) return null
+    // Validate both bowling plans up front. A broken second attack would
+    // otherwise load successfully and throw only when starting the chase.
+    const opening = createGame(m, id, g.initialSeed, g.mode)
+    const [first, second] = g.innings
+    if (!consistentFrame(m, current(opening), first)) return null
+    if (second) {
+      if (g.mode === 'daily' || (first.balls < limit * 6 && first.wickets < 10)) return null
+      const chase = startChase({ ...opening, state: 'break', innings: [first] })
+      if (!consistentFrame(m, current(chase), second)) return null
     }
     const f = current(g)
-    const first = g.innings[0]
-    if (g.mode === 'daily') {
-      if (g.innings.length !== 1 || f.target !== 12) return null
-    } else if (first.target || (f !== first && (f.side === first.side || f.target !== first.score + 1
-      || (first.balls < limit * 6 && first.wickets < 10)))) return null
     const done = f.balls === limit * 6 || f.wickets === 10 || (f.target && f.score >= f.target)
     if (g.state !== (done ? f.target ? 'complete' : 'break' : 'playing')) return null
     return g
