@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { pitchNames, timeNames } from '../src/components/setup/plan'
 import { FRANCHISE_BY_ID } from '../src/data/teams'
 import { advance, createGame, current, quickSetup, startChase } from '../src/game/engine'
-import type { League, PitchType, Stadium, TimeOfPlay } from '../src/types'
+import type { League, PitchType, Player, Stadium, TimeOfPlay } from '../src/types'
 
 type Fixture = {
   league: League
@@ -15,6 +15,34 @@ type Fixture = {
   time: TimeOfPlay
   seed: number
   format?: 'T20'
+  fixture?: string
+}
+
+type PriorPlayer = Pick<Player, 'id' | 'name' | 'country' | 'roster_league' | 'role' |
+  'bat_avg' | 'bat_sr' | 'bat_style' | 'bat_vs_spin' | 'bat_vs_pace' | 'bat_weakness' |
+  'bowl_avg' | 'bowl_economy' | 'bowl_type' | 'bowl_variations' | 'stamina' |
+  'form' | 'pressure_handling' | 'fitness'>
+type Lineup = { defending: PriorPlayer[], chasing: PriorPlayer[], bowlers: string[] }
+
+function archiveSetup(lineup: Lineup, league: League) {
+  const player = (p: PriorPlayer): Player => {
+    assert(p.roster_league === league && p.id && p.name, 'Missing or mismatched player')
+    assert([p.bat_avg, p.bat_sr, p.form, p.stamina].every(Number.isFinite), 'Missing player rates')
+    return { ...p, country_code: '', flag_emoji: '', formats: ['T20'], bat_preferred_shots: [],
+      home_flat: 1, home_spin: 1, home_seam: 1, home_bouncy: 1 }
+  }
+  const team_a = lineup.defending.map(player), team_b = lineup.chasing.map(player)
+  assert(team_a.length === 11 && team_b.length === 11, 'Expected two complete XIs')
+  assert(new Set([...team_a, ...team_b].map(p => p.id)).size === 22, 'Duplicate historical player')
+  assert(lineup.bowlers.length === 5 && new Set(lineup.bowlers).size === 5, 'Expected five bowlers')
+  const bowling_plan_a = lineup.bowlers.map(player_id => {
+    const p = team_a.find(p => p.id === player_id)
+    assert(p && [p.bowl_avg, p.bowl_economy].every(rate =>
+      typeof rate === 'number' && Number.isFinite(rate) && rate > 0), 'Missing defending bowler or rates')
+    return { player_id, overs: 4 }
+  })
+  return { team_a, team_b, batting_order_a: team_a, batting_order_b: team_b,
+    captain_a: team_a[0], captain_b: team_b[0], bowling_plan_a }
 }
 
 function replay(row: Fixture, index: number) {
@@ -37,17 +65,31 @@ function replay(row: Fixture, index: number) {
     pitch_bias: pitch, avg_first_innings_score: 170, dew_factor: true,
   }
   const setup = { ...quickSetup(defending, chasing, format), pitch, time_of_play: time, stadium }
+  if (lineups || row.fixture !== undefined) {
+    assert(lineups && row.fixture && Object.hasOwn(lineups, row.fixture), 'Missing historical lineup')
+    Object.assign(setup, archiveSetup(lineups[row.fixture], league))
+  }
   // Only the side and score from the interval are needed. Leave the random
   // stream untouched so the supplied seed starts the chase itself.
   const game = createGame(setup, id, seed)
   const opening = { ...current(game), score: target - 1 }
   const chase = startChase({ ...game, state: 'break', innings: [opening] })
   assert(current(chase).side === 'B' && current(chase).target === target, `${id}: invalid chase`)
+  if (lineups && row.fixture) {
+    const { bowlers } = lineups[row.fixture]
+    assert.deepEqual(current(chase).schedule, Array(4).fill(bowlers).flat())
+  }
   const { score, wickets, balls } = current(advance(chase, 'innings'))
   assert(score >= target || wickets === 10 || balls === 120, `${id}: incomplete chase`)
   return { runs: score, wickets, balls }
 }
 
-const fixtures: unknown = JSON.parse(readFileSync(0, 'utf8'))
+const input: Fixture[] | { fixtures: Fixture[], lineups: Record<string, Lineup> } =
+  JSON.parse(readFileSync(0, 'utf8'))
+if (!Array.isArray(input)) {
+  assert(input?.lineups && typeof input.lineups === 'object' && !Array.isArray(input.lineups),
+    'Expected a historical lineup map')
+}
+const { fixtures, lineups } = Array.isArray(input) ? { fixtures: input, lineups: undefined } : input
 assert(Array.isArray(fixtures), 'Expected an array of T20 fixtures')
 console.log(JSON.stringify(fixtures.map(replay)))

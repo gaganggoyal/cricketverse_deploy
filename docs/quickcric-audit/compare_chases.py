@@ -24,17 +24,21 @@ def scenarios(league, matches, squads):
                            target=match.runs + 1, pitch=pitch.value, time=time.value, seed=seeds.getrandbits(32))
 
 
-def python_chase(case, teams):
+def python_chase(case, teams, lineup=None):
     random.seed(case["seed"])
-    sim = CricketSimulator(teams[case["defending"]], teams[case["chasing"]], total_overs=20,
+    defending, chasing = ((lineup.defending, lineup.chasing) if lineup else
+                          (teams[case["defending"]], teams[case["chasing"]]))
+    sim = CricketSimulator(defending, chasing, total_overs=20,
+                           bowling_schedules={"A": lineup.bowlers * 4} if lineup else None,
                            pitch=PitchType(case["pitch"]), time_of_play=TimeOfPlay(case["time"]))
     end = sim.simulate_innings("B", target=case["target"])
     return dict(runs=end["total"], wickets=end["wickets"], balls=end["balls"])
 
 
-def frontend_chases(cases):
+def frontend_chases(cases, lineups=None):
+    payload = cases if lineups is None else {"fixtures": cases, "lineups": lineups}
     raw = subprocess.check_output(["node", "--import", "tsx", "tests/replay-targets.ts"],
-                                  input=json.dumps(cases), cwd=ROOT / "frontend", text=True)
+                                  input=json.dumps(payload), cwd=ROOT / "frontend", text=True)
     results = json.loads(raw)
     if len(results) != len(cases):
         raise ValueError("Frontend returned the wrong number of chases")
