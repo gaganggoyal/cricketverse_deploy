@@ -110,14 +110,14 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
     // leading arm rises so the full delivery arc clears the top edge.
     const flight=unit((t-release)/(contact-release))
     if(flight<.13){
-      const open=smooth((t-.16)/.08)
+      const open=smooth((t-.135)/.075)
       const {x,z}=bowlingRun(e,t)
       // As the wider run crosses the umpire's line, frame both players
       // before centring the lens on the bowler for the front-foot plant.
       const pan=.85*smooth((t-.16)/.06)*smooth((-z-10.5)/3)
       const distance=Math.hypot(x+4.3,z+1)
-      return shot('run-up',[-4.3,lerp(1.04,2.84,open),-1],[x+pan,lerp(1.37,1.09,open),z],
-        2*Math.atan(lerp(.57,1.34,open)/distance))
+      return shot('run-up',[-4.3,lerp(1.04,2.84,open),-1],[x+pan,lerp(1.37,.97,open),z],
+        2*Math.atan(lerp(.57,1.58,open)/distance))
     }
     // Long lens just outside the bowler's line. Leave room for the score
     // strip under the bat, then hold the finish of the stroke on dot balls.
@@ -207,10 +207,22 @@ export function direct(e:Delivery|undefined,t:number,angle:CameraPosition,ball:P
       const close=smooth((post-.57)/.415)
       const high=y>3?Math.min(1.2,(y-3)*.25):0
       const end=catching?.067:e.runs===4?.115:.164
-      return shot(catching&&post>.83?'catch':'track',
-        [-flank*sz*54,live?14:reverse?3.6:6,flank*sx*54],
-        [x,Math.max(.47,y-high+(catching?-.1*close:.12)),z],
-        lerp(.275,end,close),lerp(1.85,1.25,close))
+      const eye:Point=[-flank*sz*54,live?14:reverse?3.6:6,flank*sx*54]
+      const focus:Point=[x,Math.max(.47,y-high+(catching?-.1*close:.12)),z]
+      let fov=lerp(.275,end,close)
+      if(play?.kind==='catch'&&post>.68){
+        // Share the frame between the descending ball and the fielder.
+        // Leave the bottom fifth for the score, including the last stride.
+        const weight=smooth((post-.68)/.16)
+        const {position:p}=play
+        focus[0]=lerp(x,p.x,.5*weight)
+        focus[2]=lerp(z,p.z,.5*weight)
+        focus[1]=lerp(focus[1],Math.max(.93,.37*y+.38),weight)
+        const distance=Math.hypot(focus[0]-eye[0],focus[2]-eye[2])
+        const half=Math.max((y+1.2)/1.4,(Math.hypot(x-p.x,z-p.z)+2)/3)
+        fov=Math.max(fov,2*Math.atan(half*weight/distance))
+      }
+      return shot(catching&&post>.83?'catch':'track',eye,focus,fov,lerp(1.85,1.25,close))
     }
   }
   const flight=unit((t-release)/(contact-release))

@@ -105,7 +105,8 @@ export class CricketEngine {
   private verticalExpansion=1
 
   constructor(canvas: HTMLCanvasElement, bat: string, bowl: string, private night: boolean, renderer?: Engine, private women=false, private quality:Quality='Auto', cast?: Cast, private onFailure?:()=>void) {
-    this.engine = renderer ?? new Engine(canvas, quality!=='Compact', { stencil:false, preserveDrawingBuffer:false })
+    // Thin crease and ring markings need edge smoothing even at Compact's lower resolution.
+    this.engine = renderer ?? new Engine(canvas, true, { stencil:false, preserveDrawingBuffer:false })
     try {
       this.density=new RenderDensity(quality)
       this.resizeBuffer()

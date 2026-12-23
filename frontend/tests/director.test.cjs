@@ -274,6 +274,27 @@ test('the ball clears the score strip at release, bounce, impact and every decis
   const viewport=new Viewport(0,0,1,1)
   const misses=[]
   for(const angle of [false,'player']){
+    // The score strip is outside the WebGL canvas. Check the soles,
+    // including the forward toe, rather than just the ankle joint.
+    for(const [e,actor,poses] of [
+      [dot,tv.bowler,[.24,.27,.29,release,.31]],
+      [stumped,tv.bowler,[release]],
+      [six,tv.batsman,[contact,.47,.48]],
+      [caught,tv.runner,[.82,.83,.84,.85,.86,.87,.88,.89,.9]],
+    ]){
+      for(const t of poses){
+        tv.draw(e,t,angle)
+        const matrix=tv.scene.getTransformMatrix()
+        for(const foot of actor.feet){
+          const vertices=foot.getVerticesData('position')
+          const world=foot.getWorldMatrix()
+          for(let i=0;i<vertices.length;i+=3){
+            const {x,y}=V.Project(V.FromArray(vertices,i),world,matrix,viewport)
+            if(x<.01||x>.99||y<.01||y>.82)assert.fail([e.cue,angle,t,x,y].join(' '))
+          }
+        }
+      }
+    }
     const actor=tv.batsman
     const project=mesh=>V.Project(mesh.getAbsolutePosition(),Matrix.Identity(),tv.scene.getTransformMatrix(),viewport)
     let before
