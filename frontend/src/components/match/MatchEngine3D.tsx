@@ -291,7 +291,8 @@ export class CricketEngine {
     let build=(women?.92:1)*[1,.975,.95,1.025,1.06][index%5]
     const uniform=makeUniform(this.scene,node,kit,skin,ump?navy:kit,build,passive?256:named?1024:512)
     collar(this.scene,body,kit)
-    const updateShadow=passive?undefined:contactShadows(this.scene,node,this.night)
+    const updateShadow=passive?undefined:contactShadows(this.scene,node,this.night,isBat)
+    const headCentre=V.Zero()
     const neck=detailed?attach(playerNeck(this.scene),body):oval(skin,0,.564,.008,.069,.103,.074)
     if(detailed)neck.material=this.mat(skin)
     else{
@@ -559,6 +560,7 @@ export class CricketEngine {
         hands.copyFrom(V.Lerp(hands,v(.275,lerp(waist-.05,.04+.78*Math.cos(angle),groundBat),
           lerp(-.12,.39,groundBat)),carry))
       }
+      const torsoRotation=Quaternion.FromEulerVector(body.rotation)
       for(const [j,move] of Array.from(limbs.entries())){
         const i=j*2-1
         const advance=i*stride
@@ -602,7 +604,7 @@ export class CricketEngine {
           knee.x+=i*(.033*lunge.brace+.072*lunge.sink)
           knee.z+=.04*lunge.reach+.063*lunge.sink
         }
-        const shoulder=v(.197*i*build,.454,0).applyRotationQuaternionInPlace(Quaternion.FromEulerVector(body.rotation)).add(body.position)
+        const shoulder=v(.197*i*build,.454,0).applyRotationQuaternionInPlace(torsoRotation).add(body.position)
         // Raise the shoulder girdle together as the front leg braces, so
         // the bowling arm alone doesn't have to make up the drop in height.
         if(delivery)shoulder.y+=.045*delivery.settle
@@ -680,7 +682,10 @@ export class CricketEngine {
           isBat?1-running:bowler?1:0,brace&&delivery?delivery.roll:0)
       }
       uniform.pose(body,joints,build)
-      updateShadow?.(feet[0].position,feet[1].position,body.position,joints)
+      if(updateShadow){
+        headCentre.copyFrom(head.position).applyRotationQuaternionInPlace(torsoRotation).addInPlace(body.position)
+        updateShadow(feet,body.position,joints,headCentre,hands,dir)
+      }
       if(handle&&blade){
         handle.position.copyFrom(hands.add(dir.scale(.025)))
         blade.position.copyFrom(hands.add(dir.scale(.49)))

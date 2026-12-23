@@ -1,6 +1,6 @@
 import type { Scene } from '@babylonjs/core/scene'
 import type { DirectionalLight } from '@babylonjs/core/Lights/directionalLight'
-import type { Vector3 } from '@babylonjs/core/Maths/math.vector'
+import { Vector3, type Quaternion } from '@babylonjs/core/Maths/math.vector'
 import type { TransformNode } from '@babylonjs/core/Meshes/transformNode'
 import { ShaderMaterial } from '@babylonjs/core/Materials/shaderMaterial'
 import { CreateGround } from '@babylonjs/core/Meshes/Builders/groundBuilder'
@@ -11,6 +11,7 @@ interface Joints {
   bend:Vector3
   grip:Vector3
 }
+interface Boot { position:Vector3; rotationQuaternion:Quaternion|null }
 
 // One translucent surface per moving player. Computing the union in the
 // fragment shader avoids dark bands where the projected limbs overlap.
@@ -18,17 +19,27 @@ const vertexSource = `
 attribute vec3 position;
 uniform mat4 worldViewProjection;
 uniform vec4 bounds;
+uniform vec4 sole[4];
+varying vec4 leftHeel, leftToe, rightHeel, rightToe;
 varying vec2 point;
 void main() {
   point = bounds.xy + position.xz * bounds.zw;
+  leftHeel = sole[0];
+  rightHeel = sole[1];
+  leftToe = sole[2];
+  rightToe = sole[3];
   gl_Position = worldViewProjection * vec4(position, 1.);
 }`
 
 const fragmentSource = `
 precision highp float;
 varying vec2 point;
+varying vec4 leftHeel, leftToe, rightHeel, rightToe;
+#ifdef CRICKET_BAT
+uniform vec4 joint[15];
+#else
 uniform vec4 joint[13];
-uniform vec4 sole[2];
+#endif
 uniform float density;
 
 // xy is the projected joint, z the radius, w the penumbra.
@@ -39,10 +50,11 @@ float limb(vec4 a, vec4 b) {
   float d = length(point - p.xy) - p.z;
   return (1. - smoothstep(-p.w, p.w, d)) * min(1., p.z / p.w);
 }
-float shoe(vec4 foot) {
-  vec2 d = point - foot.xy;
-  d.y -= clamp(d.y, -.078, .09);
-  return foot.z * (1. - smoothstep(.015, foot.w, length(d)));
+float shoe(vec4 heel, vec4 toe) {
+  vec2 axis = toe.xy - heel.xy;
+  float t = clamp(dot(point - heel.xy,axis) / max(dot(axis,axis),.00001), 0., 1.);
+  vec4 foot = mix(heel,toe,t);
+  return foot.z * (1. - smoothstep(.015, foot.w, length(point - foot.xy)));
 }
 void main() {
   float silhouette = limb(joint[4],joint[11]);
@@ -56,15 +68,20 @@ void main() {
   silhouette = max(silhouette, limb(joint[6],joint[8]));
   silhouette = max(silhouette, limb(joint[7],joint[9]));
   silhouette = max(silhouette, limb(joint[8],joint[10]));
-  float contact = max(shoe(sole[0]), shoe(sole[1]));
+#ifdef CRICKET_BAT
+  silhouette = max(silhouette, limb(joint[10],joint[13]));
+  silhouette = max(silhouette, limb(joint[13],joint[14]));
+#endif
+  float contact = max(shoe(leftHeel,leftToe), shoe(rightHeel,rightToe));
   float opacity = 1. - (1. - contact) * (1. - density * silhouette);
   gl_FragColor = vec4(.035, .047, .078, opacity);
 }`
 
-export function contactShadows(scene:Scene,node:TransformNode,night:boolean) {
+export function contactShadows(scene:Scene,node:TransformNode,night:boolean,bat=false) {
   const light = scene.getLightByName('key') as DirectionalLight | null
   const material = new ShaderMaterial('player shadow', scene, {vertexSource,fragmentSource}, {
     attributes:['position'], uniforms:['worldViewProjection','bounds','joint','sole','density'],
+    defines:bat?['#define CRICKET_BAT']:[],
     needAlphaBlending:true
   })
   material.disableDepthWrite = true
@@ -73,10 +90,13 @@ export function contactShadows(scene:Scene,node:TransformNode,night:boolean) {
   mesh.parent = node
   mesh.material = material
   mesh.isPickable = false
-  const joint = new Array<number>(52), sole = new Array<number>(8), bounds = new Array<number>(4)
+  // Supply the four boot endpoints through the vertex shader. Even the
+  // batting variant fits the WebGL 1 minimum of 16 fragment uniform vectors.
+  const joint = new Array<number>(bat?60:52), sole = new Array<number>(16), bounds = new Array<number>(4)
+  const sample=Vector3.Zero()
   material.setArray4('joint',joint).setArray4('sole',sole).setArray4('bounds',bounds)
 
-  return (leftFoot:Vector3,rightFoot:Vector3,pelvis:Vector3,joints?:readonly Joints[]) => {
+  return (feet:readonly Boot[],pelvis:Vector3,joints:readonly Joints[],head:Vector3,hands:Vector3,dir:Vector3) => {
     // Undo the player's yaw to keep the light fixed in the stadium as the
     // batter turns or a fielder changes direction during a chase.
     const cos = Math.cos(node.rotation.y), sin = Math.sin(node.rotation.y)
@@ -96,38 +116,37 @@ export function contactShadows(scene:Scene,node:TransformNode,night:boolean) {
       include(x,z,r+blur)
     }
     project(4,pelvis.x,pelvis.y,pelvis.z,.17)
+    const floor=Math.abs(node.position.x)<1.8&&Math.abs(node.position.z)<11.6?.02:0
     for(let i=0;i<2;i++){
-      const foot=i ? rightFoot : leftFoot
-      const side=i ? 1 : -1
-      const pose=joints?.[i]
-      // The sole is 67 mm below the boot centre. The contact patch
-      // broadens and fades as the trailing shoe leaves the surface.
-      const lift=Math.max(0,foot.y-.087)
-      sole[4*i]=foot.x; sole[4*i+1]=foot.z
-      sole[4*i+2]=.52*Math.max(0,1-lift/.21)**2
-      sole[4*i+3]=.138+Math.min(.14,lift)
-      include(foot.x,foot.z,sole[4*i+3]+.09)
-      project(i,foot.x,foot.y,foot.z,.083)
-      if(pose){
-        const {knee,shoulder,bend,grip}=pose
-        project(2+i,knee.x,knee.y,knee.z,.092)
-        project(5+i,shoulder.x,shoulder.y,shoulder.z,.107)
-        project(7+i,bend.x,bend.y,bend.z,.067)
-        project(9+i,grip.x,grip.y,grip.z,.063)
-      }else{
-        project(2+i,(foot.x+pelvis.x)/2,(foot.y+pelvis.y)/2,(foot.z+pelvis.z)/2,.092)
-        project(5+i,pelvis.x+.19*side,pelvis.y+.44,pelvis.z,.107)
-        project(7+i,pelvis.x+.24*side,pelvis.y+.16,pelvis.z,.067)
-        project(9+i,pelvis.x+.26*side,pelvis.y-.12,pelvis.z,.063)
+      const {position:foot,rotationQuaternion}=feet[i]
+      // Keep the shadow under the studs during turns and let the heel
+      // fade before the toe when the bowler pushes off.
+      for(let end=0;end<2;end++){
+        sample.set(0,-.067,end?.105:-.086)
+        if(rotationQuaternion)sample.applyRotationQuaternionInPlace(rotationQuaternion)
+        sample.addInPlace(foot)
+        const lift=Math.max(0,sample.y-floor)
+        const k=4*(i+2*end)
+        sole[k]=sample.x; sole[k+1]=sample.z
+        sole[k+2]=.52*Math.max(0,1-lift/.21)**2
+        sole[k+3]=.118+Math.min(.14,lift)
+        include(sample.x,sample.z,sole[k+3])
       }
+      const {knee,shoulder,bend,grip}=joints[i]
+      project(i,foot.x,foot.y,foot.z,.083)
+      project(2+i,knee.x,knee.y,knee.z,.092)
+      project(5+i,shoulder.x,shoulder.y,shoulder.z,.107)
+      project(7+i,bend.x,bend.y,bend.z,.067)
+      project(9+i,grip.x,grip.y,grip.z,.063)
     }
-    // Extend the spine through the shoulders to follow crouches and dives.
-    const a=joints?.[0]?.shoulder,b=joints?.[1]?.shoulder
-    const x=a&&b ? (a.x+b.x)/2 : pelvis.x
-    const y=a&&b ? (a.y+b.y)/2 : pelvis.y+.44
-    const z=a&&b ? (a.z+b.z)/2 : pelvis.z
-    project(11,x,y,z,.163)
-    project(12,x+.52*(x-pelvis.x),y+.52*(y-pelvis.y),z+.52*(z-pelvis.z),.126)
+    const a=joints[0].shoulder,b=joints[1].shoulder
+    project(11,(a.x+b.x)/2,(a.y+b.y)/2,(a.z+b.z)/2,.163)
+    project(12,head.x,head.y,head.z,bat?.144:.126)
+    if(bat){
+      // Project the blade shoulder and toe from the same grip as the mesh.
+      project(13,hands.x+dir.x*.25,hands.y+dir.y*.25,hands.z+dir.z*.25,.047)
+      project(14,hands.x+dir.x*.78,hands.y+dir.y*.78,hands.z+dir.z*.78,.049)
+    }
 
     // Restrict fragment work to the silhouette and clear the painted lines.
     const nearPitch=Math.abs(node.position.x)<2.8 && Math.abs(node.position.z)<12.8

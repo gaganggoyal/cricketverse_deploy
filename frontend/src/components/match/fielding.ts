@@ -59,12 +59,16 @@ function boundaryCatch(delta:number,look:number):FieldingPose {
 // hand then keeps possession up to the overarm release. Off-hand points
 // towards the keeper during the transfer, then tucks across the body.
 function fieldingPose(delta:number,high:boolean,duration:number,look:number):FieldingPose {
-  const gather=ease(1+delta/(high?.67:.45))
+  const preparation=high?.67:.45
+  const gather=ease(1+delta/preparation)
   const up=ease(delta/(duration*.49))
   const windup=ease((delta/duration-.45)/.33)
   const fire=ease((delta/duration-.78)/.22)
   const follow=ease((delta-duration)/.34)
-  const secure=V.Lerp(high?catchPoint:scoop,new V(0,1.16,.305),up)
+  // Lower the hand target with the shoulders as the sprint ends. A fixed
+  // target on the turf pulls the arms straight before the knees have bent.
+  const height=delta<0&&!high?unit(-delta/preparation):up
+  const secure=V.Lerp(high?catchPoint:scoop,new V(0,1.16,.305),height)
   const right=secure.add(new V(.051,.034*(1-up)*Number(!high),0))
   const left=secure.add(new V(-.051,.034*(1-up)*Number(!high),0))
   if(high){
@@ -75,6 +79,11 @@ function fieldingPose(delta:number,high:boolean,duration:number,look:number):Fie
       right:V.Lerp(right,new V(.38,1.92,.13),lift)}
   }
   const cocked=V.Lerp(right,new V(.32,1.66,-.475),windup)
+  // Carry the ball out around the shoulder. A straight line through that
+  // joint folds the forearm back on itself and flips the elbow mid-throw.
+  const sweep=4*windup*(1-windup)
+  cocked.x+=.39*sweep
+  cocked.z+=.15*sweep
   const arc=V.Lerp(cocked,throwingHand,fire)
   arc.y+=Math.sin(Math.PI*fire)*.195
   return {gather,crouch:gather*(1-up),windup:windup*(1-fire),follow,look,

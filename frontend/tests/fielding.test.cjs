@@ -44,6 +44,8 @@ test('pickup, transfer, overarm release and return connect to the rendered hands
     near(game.ball.position,end)
     near(palms(game.runner),game.ball.position,.036)
     const hands=game.runner.handsOnBall.map(world)
+    draw(pickup+.6*(release-pickup))
+    near(world(game.runner.handsOnBall[1]),game.ball.position)
     draw(release-.05)
     near(world(game.runner.handsOnBall[1]),game.ball.position)
     draw(release)
@@ -57,6 +59,33 @@ test('pickup, transfer, overarm release and return connect to the rendered hands
     near(game.runner.node.position,position)
     near(game.ball.position,end)
     game.runner.handsOnBall.forEach((mesh,i)=>near(world(mesh),hands[i]))
+  }
+})
+
+test('fielders reach the turf without stretching and take the ball around the throwing shoulder',t=>{
+  const game=stadium()
+  t.after(()=>game.dispose())
+  const {runner}=game
+  for(const e of [single,square,saved,runout]){
+    const plan=fieldingPlan(e,false)
+    const {pickup,release}=plan(0)
+    let previous
+    // Sample the rig at 120 Hz in player coordinates to isolate the arm
+    // motion from the sprint and the turn towards the receiving wicket.
+    for(let tick=-54;tick<=(release-pickup)*120;tick++){
+      const time=at(e,pickup+tick/120)
+      const play=plan(time)
+      runner.pose(time,e,play.run,play.metres,play)
+      for(const {shoulder,bend,grip} of runner.joints){
+        assert.ok(V.Distance(shoulder,bend)<.365&&V.Distance(bend,grip)<.365,'arm stretch at '+tick)
+      }
+      const {shoulder,bend,grip}=runner.joints[1]
+      if(tick>=0){
+        assert.ok(V.Distance(shoulder,grip)>.25,'ball folded into shoulder at '+tick)
+        if(previous)assert.ok(V.Distance(previous,bend)<.09,'elbow jumped at '+tick)
+        previous=bend.clone()
+      }
+    }
   }
 })
 
