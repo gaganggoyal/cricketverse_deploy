@@ -30,9 +30,8 @@ class ModeSample extends Sample {
 }
 const samples=()=>({Auto:new ModeSample(),Compact:new ModeSample(),Full:new ModeSample()})
 
-// Only count frames drawn for active deliveries. An uninterrupted pair of
-// draws within the same clip is one frame interval. Ignore menu time, pauses,
-// camera changes, replay seeking and the director's holds between clips.
+// Keep the browser clock separate from actual 3D draws. A callback during
+// a hold tells us the page is responsive, even if the scene hasn't moved.
 export class FrameMeter {
   source:Source='Loading'
   width=0
@@ -44,6 +43,16 @@ export class FrameMeter {
   private modes=samples()
   private quality:Quality='Auto'
   private fallbacks=0
+  private browser=new Sample()
+  private lastTick?:number
+  tick(now?:number){
+    if(now!==undefined&&this.lastTick!==undefined&&now>this.lastTick)
+      this.browser.add(now-this.lastTick)
+    this.lastTick=now
+  }
+  session(){
+    return {...this.browser.read(),longest:Math.round(this.browser.longest)}
+  }
   setup(source:Source,fans=0,quality:Quality='Auto') {
     this.restart()
     if(source==='Fallback'&&this.source!=='Fallback')this.fallbacks++
@@ -58,6 +67,8 @@ export class FrameMeter {
   }
   reset(){
     this.restart()
+    this.tick()
+    this.browser=new Sample()
     this.modes=samples()
     this.fallbacks=0
   }
@@ -107,19 +118,26 @@ export class FrameMeter {
   }
   report(){
     const {rows,fallbacks}=this.comparison()
-    return ['QuickCric · Active 3D playback including replays',
+    const session=this.session()
+    return ['QuickCric · Playback report',
+      ...(rows.length?['Active 3D playback including replays']:[]),
       ...rows.map(r=>[
         r.quality,r.seconds.toFixed(1)+' s',r.fps===undefined?'under 0.5 s':r.fps+' fps',
         r.slow+'/'+r.frames+' over 50 ms',r.longest+' ms longest',
         r.width+' × '+r.height+' last',r.changes+' resizes',
       ].join(' · ')),
       '3D fallbacks · '+fallbacks,
+      ...(session.frames?[
+        'Browser frames · '+session.seconds.toFixed(1)+' s · '+
+        session.slow+'/'+session.frames+' over 50 ms · '+session.longest+' ms longest',
+        'Includes camera changes and time between balls during continuous play. Excludes pauses and hidden tabs.',
+      ]:[]),
     ].join('\n')
   }
 }
 
-function Comparison({meter,summary,reset}:{
-  meter:FrameMeter; summary:ReturnType<FrameMeter['comparison']>; reset:()=>void
+function Comparison({meter,summary,session,reset}:{
+  meter:FrameMeter; summary:ReturnType<FrameMeter['comparison']>; session:ReturnType<FrameMeter['session']>; reset:()=>void
 }){
   const [copied,setCopied]=useState(false)
   const [manual,setManual]=useState('')
@@ -142,6 +160,8 @@ function Comparison({meter,summary,reset}:{
     }
   }
   return <div className="qc-comparison">
+    {session.frames>0&&<p><b>Browser frames</b> · {session.seconds.toFixed(1)} s · {session.slow} / {session.frames} over 50 ms · {session.longest} ms longest.
+      {' '}Includes camera changes and time between balls during continuous play. Paused and hidden time is excluded.</p>}
     {!!summary.rows.length&&<table>
       <caption>Active 3D play and replays across picture sizes</caption>
       <thead><tr><th>Mode</th><th>Time</th><th>Avg fps</th><th>Over 50 ms</th></tr></thead>
@@ -157,17 +177,42 @@ function Comparison({meter,summary,reset}:{
   </div>
 }
 
-export function Picture({meter,quality,change,locked,mix,muted}:{
-  meter:FrameMeter; quality:Quality; change:(mode:Quality)=>void; locked:boolean
+export function Picture({meter,quality,change,locked,mix,muted,monitor=false}:{
+  meter:FrameMeter; quality:Quality; change:(mode:Quality)=>void; locked:boolean; monitor?:boolean
   mix:(voice:number,stadium:number)=>void; muted:boolean
 }){
   const [open,toggle]=useState(false)
-  const snapshot=()=>({...meter.read(),summary:meter.comparison()})
+  const snapshot=()=>({...meter.read(),summary:meter.comparison(),session:meter.session()})
   const [stats,show]=useState(snapshot)
   const [levels,setLevels]=useState({Commentary:100,Stadium:100})
+  // This clock survives camera cuts, automatic resizing and clip changes.
+  // Don't drive render density from these callbacks or rerender React per tick.
+  useEffect(()=>{
+    if(!monitor||typeof window==='undefined'||typeof document==='undefined'||typeof window.requestAnimationFrame!=='function')return
+    let frame:number|undefined
+    const measure=(now:number)=>{
+      meter.tick(now)
+      frame=window.requestAnimationFrame(measure)
+    }
+    const stop=()=>{
+      if(frame!==undefined)window.cancelAnimationFrame(frame)
+      frame=undefined
+      meter.tick()
+    }
+    const visibility=()=>{
+      stop()
+      if(!document.hidden)frame=window.requestAnimationFrame(measure)
+    }
+    visibility()
+    document.addEventListener('visibilitychange',visibility)
+    return ()=>{
+      document.removeEventListener('visibilitychange',visibility)
+      stop()
+    }
+  },[monitor,meter])
   useEffect(()=>{
     if(!open)return
-    const update=()=>show({...meter.read(),summary:meter.comparison()})
+    const update=()=>show({...meter.read(),summary:meter.comparison(),session:meter.session()})
     update()
     const id=setInterval(update,750)
     return ()=>clearInterval(id)
@@ -201,8 +246,8 @@ export function Picture({meter,quality,change,locked,mix,muted}:{
         </div>
         <p>Measured over {stats.seconds.toFixed(1)} s of play at the current picture size.</p>
       </>:<p>{stats.source==='Field'?'Choose a 3D camera to measure playback.':stats.source==='Fallback'?'3D unavailable. Showing the overhead tracker.':'Preparing the stadium…'}</p>}
-      {(stats.summary.rows.length>0||stats.summary.fallbacks>0)&&
-        <Comparison meter={meter} summary={stats.summary} reset={()=>{meter.reset();show(snapshot())}}/>}
+      {(stats.session.frames>0||stats.summary.rows.length>0||stats.summary.fallbacks>0)&&
+        <Comparison meter={meter} summary={stats.summary} session={stats.session} reset={()=>{meter.reset();show(snapshot())}}/>}
     </>}
   </details>
 }

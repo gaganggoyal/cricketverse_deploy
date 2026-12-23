@@ -1,6 +1,7 @@
 global.React=require('react')
 const test=require('node:test')
 const assert=require('node:assert/strict')
+const {getEventListeners}=require('node:events')
 const {act,create}=require('react-test-renderer')
 const {FrameMeter,Picture}=require('../src/components/arena/Picture')
 
@@ -98,4 +99,96 @@ test('a denied clipboard leaves a selectable snapshot that will not shift during
   const field=view.root.findByType('textarea')
   assert.equal(field.props.readOnly,true)
   assert.equal(field.props.value,report)
+})
+
+function browserPlayback(t){
+  const meter=new FrameMeter()
+  const pending=new Map()
+  let id=0,view
+  global.document=Object.assign(new EventTarget(),{hidden:false})
+  global.window={
+    requestAnimationFrame(callback){pending.set(++id,callback);return id},
+    cancelAnimationFrame(handle){pending.delete(handle)},
+  }
+  t.after(()=>{
+    act(()=>view?.unmount())
+    delete global.window
+    delete global.document
+  })
+  function monitor(enabled,quality='Auto'){
+    const picture=React.createElement(Picture,{meter,quality,monitor:enabled})
+    act(()=>{if(view)view.update(picture);else view=create(picture)})
+    assert.equal(pending.size,enabled?1:0)
+  }
+  function frame(now){
+    assert.equal(pending.size,1)
+    const [run]=pending.values()
+    pending.clear()
+    act(()=>run(now))
+  }
+  function visibility(hidden){
+    document.hidden=hidden
+    act(()=>document.dispatchEvent(new Event('visibilitychange')))
+  }
+  monitor(true)
+  return {meter,view,monitor,frame,visibility,pending}
+}
+
+test('browser frames include gaps between deliveries, resizes and quality modes while the panel is closed',t=>{
+  const {meter,monitor,frame}=browserPlayback(t)
+  const clip={}
+  meter.setup('3D',3312,'Auto')
+  frame(0)
+  meter.draw(clip,0,960,540)
+  frame(50)
+  meter.draw(clip,50,960,540)
+  frame(100)
+  meter.draw(clip,100,768,432)
+  meter.pause() // The renderer stops drawing between deliveries.
+  frame(340.75)
+  assert.equal(meter.session().fps,undefined)
+  meter.setup('3D',1296,'Compact')
+  monitor(true,'Compact')
+  frame(500)
+  meter.draw({},500,480,270)
+  assert.deepEqual(meter.session(),{frames:4,slow:2,seconds:.5,longest:241,fps:8})
+  assert.match(meter.report(),/Active 3D playback including replays/)
+  assert.match(meter.report(),/Browser frames · 0.5 s · 2\/4 over 50 ms · 241 ms longest/)
+  assert.match(meter.report(),/Includes camera changes and time between balls/)
+  assert.deepEqual(meter.comparison().rows.map(r=>[r.quality,r.frames,r.slow]),[['Auto',1,0]])
+})
+
+test('hidden tabs and pauses break the browser sample and unmount removes the clock and listener',t=>{
+  const {meter,view,monitor,frame,visibility,pending}=browserPlayback(t)
+  frame(300)
+  frame(316)
+  visibility(true)
+  assert.equal(pending.size,0)
+  visibility(false)
+  frame(1500)
+  frame(1520)
+  monitor(false)
+  monitor(true)
+  frame(10000)
+  frame(10050)
+  assert.deepEqual(meter.session(),{frames:3,slow:0,seconds:.086,longest:50,fps:undefined})
+  assert.doesNotMatch(meter.report(),/Active 3D playback/)
+  act(()=>view.unmount())
+  assert.equal(pending.size,0)
+  assert.equal(getEventListeners(document,'visibilitychange').length,0)
+})
+
+test('Reset clears both measurements and the next browser frame starts a fresh interval',t=>{
+  const {meter,view,frame}=browserPlayback(t)
+  play(meter,'Auto',20,30)
+  frame(0)
+  frame(600)
+  act(()=>view.root.findByType('details').props.onToggle({currentTarget:{open:true}}))
+  act(()=>view.root.findAllByType('button').find(b=>b.children[0]==='Reset').props.onClick())
+  assert.deepEqual(meter.comparison().rows,[])
+  assert.deepEqual(meter.session(),{frames:0,slow:0,seconds:0,longest:0,fps:undefined})
+  assert.doesNotMatch(meter.report(),/Browser frames/)
+  frame(1800)
+  frame(1825)
+  assert.deepEqual(meter.session(),{frames:1,slow:0,seconds:.025,longest:25,fps:undefined})
 })

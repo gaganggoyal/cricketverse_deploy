@@ -564,7 +564,7 @@ function Broadcast({initial,navigate,conflict}:ArenaProps & {conflict:()=>void})
           </div>}
           {(issue||unsaved)&&<p className="qc-warning" role="status">{issue} {unsaved&&<>Browser storage unavailable. Progress may be lost on refresh. <button className="underline" onClick={()=>retrySave(n=>n+1)}>Retry save</button></>}</p>}
           <div className="qc-ground">{m.stadium?.name} · {m.pitch} pitch · {m.time_of_play} · {phaseOf(handoff)} · <a className="underline" target="_blank" rel="noreferrer" href="/arena/credits.txt">Production credits</a></div>
-          <Picture meter={meter} quality={quality} change={setQuality} locked={playing}
+          <Picture meter={meter} quality={quality} change={setQuality} locked={playing} monitor={(busy||auto)&&!paused}
             mix={(voice,stadium)=>booth.current?.levels(voice,stadium)} muted={!sound}/>
         </section>
         <aside className="qc-side">
